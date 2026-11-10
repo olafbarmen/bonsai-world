@@ -21,6 +21,8 @@ struct LibraryLocationsFile: Codable, Hashable, Sendable {
 enum LibraryLocationRepositoryError: Error, LocalizedError, Sendable {
     case encodeFailed
     case writeFailed(String)
+    /// Refuses to replace a non-empty on-disk catalog with an empty in-memory one.
+    case refusedEmptyOverwrite
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +30,8 @@ enum LibraryLocationRepositoryError: Error, LocalizedError, Sendable {
             return "The location catalog could not be encoded."
         case .writeFailed(let detail):
             return "The location catalog could not be saved (\(detail))."
+        case .refusedEmptyOverwrite:
+            return "Kept existing locations — refused to save an empty catalog over them."
         }
     }
 }
@@ -51,7 +55,16 @@ final class LibraryLocationRepository: LocationRepository {
     }
 
     /// Replaces the entire on-disk catalog in one atomic write.
+    /// Never writes an empty catalog over a file that already has locations
+    /// (iCloud load races must not wipe the shared list). Intentional wipes use
+    /// ``LibraryEmptyPersonalService`` / ``discardPersistedCatalog()``.
     func replaceCatalog(with locations: [LocationReference]) throws {
+        if locations.isEmpty {
+            let existing = loadLocationsFromDisk()
+            if !existing.isEmpty {
+                throw LibraryLocationRepositoryError.refusedEmptyOverwrite
+            }
+        }
         try persistAllLocationsToDisk(locations)
     }
 

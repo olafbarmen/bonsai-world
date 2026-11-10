@@ -45,7 +45,7 @@ struct MobileImagesBrowseView: View {
         }
         .background(BonsaiWorldColors.canvas)
         .navigationTitle("Images")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $isViewerPresented) {
             MobilePhotoViewer(pages: viewerPages, startIndex: viewerStartIndex)
         }

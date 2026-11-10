@@ -16,6 +16,8 @@ struct IdentitySection: View {
     let cultivarName: String
     /// Acquisition origin glance (method or source) — full ownership remains in Ownership.
     let origin: String
+    /// Parent Yamadori trip when Origin is Yamadori (same layout after Move to My Trees).
+    var trip: String = ""
     @Binding var propagation: TreePropagation?
     let propagationTitle: String
     @Binding var countryOfOrigin: String
@@ -76,6 +78,12 @@ struct IdentitySection: View {
 
             DetailLabeledRow(label: "Origin", value: origin)
                 .help("Where this tree came from — see Ownership for full acquisition details")
+
+            let tripTrimmed = trip.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tripTrimmed.isEmpty {
+                DetailLabeledRow(label: "Trip", value: tripTrimmed)
+                    .help("Yamadori trip where this tree was found")
+            }
 
             if isEditing {
                 DetailEditableTextRow(

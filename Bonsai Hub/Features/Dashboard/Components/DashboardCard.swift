@@ -71,6 +71,8 @@ struct DashboardMetricRow: View {
     var value: String? = nil
     var detail: String? = nil
     var systemImage: String? = nil
+    /// Overrides the default accent on the leading symbol (e.g. weather warning triangle).
+    var systemImageColor: Color? = nil
     var isEmphasized: Bool = false
     var compact: Bool = false
 
@@ -80,7 +82,7 @@ struct DashboardMetricRow: View {
                 Image(systemName: systemImage)
                     .font(.system(size: compact ? FaloIconSize.row : FaloIconSize.informational, weight: .medium))
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .foregroundStyle(systemImageColor ?? BonsaiWorldColors.accent)
                     .frame(width: compact ? 22 : 24, alignment: .center)
                     .accessibilityHidden(true)
             }

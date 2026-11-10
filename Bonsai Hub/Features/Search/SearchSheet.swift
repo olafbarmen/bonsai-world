@@ -105,6 +105,9 @@ struct SearchSheet: View {
                 let workName = taskService.workType(id: occurrence.workTypeID)?.name ?? "Task"
                 let treeName: String = {
                     if occurrence.libraryInventoryKind == .soilStocktake { return "Soil" }
+                    if let kind = occurrence.libraryInventoryKind, kind.isSeasonalPrep {
+                        return "Library prep"
+                    }
                     guard let treeID = occurrence.treeID else { return "" }
                     return treeService.getTree(id: treeID)?.bonsaiName ?? ""
                 }()

@@ -24,6 +24,7 @@ struct MobileHandbookChapterListView: View {
                         NavigationLink(value: MobileRoute.handbookChapter(chapter)) {
                             Label(chapter.title, systemImage: chapter.systemImage)
                         }
+                        .listRowBackground(BonsaiWorldColors.surface)
                     }
                 }
             } else if searchHits.isEmpty {
@@ -41,19 +42,24 @@ struct MobileHandbookChapterListView: View {
                     ) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(hit.numberedTitle)
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
+                                .fontWeight(.semibold)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                             Text(hit.chapterTitle)
                                 .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textSecondary)
                         }
                     }
+                    .listRowBackground(BonsaiWorldColors.surface)
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(BonsaiWorldColors.canvas)
         .searchable(text: $searchText, prompt: "Search")
         .navigationTitle("Bonsai Handbook")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -69,7 +75,8 @@ struct MobileHandbookLessonListView: View {
             NavigationLink(value: MobileRoute.handbookLesson(chapter, lesson.id)) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lesson.numberedTitle)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     if !lesson.summary.isEmpty {
                         Text(lesson.summary)
@@ -80,9 +87,13 @@ struct MobileHandbookLessonListView: View {
                 }
                 .padding(.vertical, FaloSpacing.xSmall)
             }
+            .listRowBackground(BonsaiWorldColors.surface)
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(BonsaiWorldColors.canvas)
         .navigationTitle(chapter.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -100,13 +111,14 @@ struct MobileHandbookLessonView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: FaloSpacing.xLarge) {
                         Text(lesson.numberedTitle)
-                            .font(FaloTypography.pageTitle)
+                            .font(FaloTypography.caption)
+                            .fontWeight(.semibold)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                             .accessibilityAddTraits(.isHeader)
 
                         if !lesson.summary.isEmpty {
                             Text(lesson.summary)
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textSecondary)
                         }
 
@@ -117,10 +129,13 @@ struct MobileHandbookLessonView: View {
                     .padding(FaloSpacing.large)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .background(BonsaiWorldColors.canvas)
                 .navigationTitle(lesson.title)
+                .navigationBarTitleDisplayMode(.inline)
             } else {
                 ContentUnavailableView("Lesson not found", systemImage: "book.closed")
                     .navigationTitle(chapter.title)
+                    .navigationBarTitleDisplayMode(.inline)
             }
         }
     }
@@ -129,27 +144,29 @@ struct MobileHandbookLessonView: View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             if section.heading != lesson?.title {
                 Text(section.heading)
-                    .font(FaloTypography.sectionHeading)
+                    .font(FaloTypography.caption)
+                    .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
             }
             ForEach(section.paragraphs, id: \.self) { paragraph in
                 Text(paragraph)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
             }
             ForEach(section.bullets, id: \.self) { bullet in
                 Text("· \(bullet)")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
             }
             ForEach(section.callouts) { callout in
                 VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                     Text(callout.title)
-                        .font(FaloTypography.sectionHeading)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     Text(callout.body)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                 }
                 .padding(FaloSpacing.medium)

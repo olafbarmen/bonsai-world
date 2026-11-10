@@ -14,7 +14,12 @@ struct NewInventoryItemView: View {
     var onCreated: (UUID) -> Void
 
     @State private var name: String = ""
-    @State private var kind: InventoryStockKind = .consumable
+    @State private var kind: InventoryStockKind
+
+    init(initialKind: InventoryStockKind = .consumable, onCreated: @escaping (UUID) -> Void) {
+        self.onCreated = onCreated
+        _kind = State(initialValue: initialKind)
+    }
     @State private var quantityText: String = "1"
     @State private var minimumText: String = "0"
 
@@ -37,7 +42,7 @@ struct NewInventoryItemView: View {
             Form {
                 Section {
                     TextField("Name", text: $name)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Name")
 
@@ -49,13 +54,13 @@ struct NewInventoryItemView: View {
                     .accessibilityLabel("Kind")
 
                     TextField("Quantity", text: $quantityText)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .keyboardType(.decimalPad)
                         .accessibilityLabel("Quantity")
 
                     TextField("Minimum", text: $minimumText)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .keyboardType(.decimalPad)
                         .accessibilityLabel("Minimum")

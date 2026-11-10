@@ -27,6 +27,7 @@ struct YamadoriFindDetailView: View {
     @State private var savedIndicatorTask: Task<Void, Never>?
     @State private var isTransferPresented = false
     @State private var isCollectPresented = false
+    @State private var isDuplicatePresented = false
     @State private var isObservationPresented = false
     @State private var observationText = ""
     @State private var errorMessage: String?
@@ -93,6 +94,19 @@ struct YamadoriFindDetailView: View {
                 .environment(referenceData)
             }
         }
+        .sheet(isPresented: $isDuplicatePresented) {
+            if let find {
+                DuplicateFindInfoSheet(
+                    findID: find.id,
+                    onPrepare: { flushAutoSaveIfNeeded() }
+                ) { created in
+                    if let last = created.last {
+                        appState.selectedYamadoriFindID = last.id
+                    }
+                }
+                .environment(yamadoriService)
+            }
+        }
         .sheet(isPresented: $isObservationPresented) {
             observationSheet
         }
@@ -131,8 +145,16 @@ struct YamadoriFindDetailView: View {
                 VStack(alignment: .leading, spacing: TreeDetailSpacing.cardGap) {
                     if !appState.isYamadoriFindWorkspaceWindow {
                         Button("Back to Trip") {
-                            finishEditing()
-                            appState.showYamadoriTrip(tripID: find.yamadoriID)
+                            let tripID = find.yamadoriID
+                            // Persist lightly, then navigate on the next turn so Map/list
+                            // teardown does not block the button (felt like a hang).
+                            if isEditing {
+                                flushAutoSaveIfNeeded()
+                                leaveEditing()
+                            }
+                            Task { @MainActor in
+                                appState.showYamadoriTrip(tripID: tripID)
+                            }
                         }
                         .buttonStyle(.borderless)
                     }
@@ -525,8 +547,13 @@ struct YamadoriFindDetailView: View {
         }
 
         autoSaveStatus = .saving
+        let beforeFind = find
         do {
             try yamadoriService.applyFindDraft(id: find.id, draft: currentDraft)
+            if let afterFind = yamadoriService.getFind(id: find.id) {
+                appState.libraryUndo.noteFindEdit(before: beforeFind, after: afterFind)
+                appState.libraryUndo.closeFindEdit(find.id)
+            }
             if let updated = yamadoriService.getFind(id: find.id) {
                 let refreshed = YamadoriFindDetailDraft(from: updated)
                 draft = refreshed
@@ -586,6 +613,10 @@ struct YamadoriFindDetailView: View {
             }
         case .markCollected:
             isCollectPresented = true
+        case .duplicateFind:
+            // Persist Edit draft first — duplicate reads the saved Find, not the in-memory draft.
+            flushAutoSaveIfNeeded()
+            isDuplicatePresented = true
         case .transferToTree:
             isTransferPresented = true
         case .abandon:
@@ -616,6 +647,7 @@ struct YamadoriFindDetailView: View {
         guard let find else { return }
         do {
             try yamadoriService.deleteFind(id: find.id)
+            appState.libraryUndo.noteFindDeleted(find)
             appState.selectedYamadoriFindID = nil
             appState.yamadoriDetailInteractionMode = .viewing
         } catch {

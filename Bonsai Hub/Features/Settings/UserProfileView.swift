@@ -41,14 +41,7 @@ struct UserProfileView: View {
                     .onChange(of: profile.email) { _, _ in
                         profile.noteProfileFieldsChanged()
                     }
-                Picker("Language", selection: $profile.language) {
-                    ForEach(AppLanguage.allCases) { language in
-                        Text(language.menuTitle).tag(language)
-                    }
-                }
-                .onChange(of: profile.language) { _, _ in
-                    profile.noteProfileFieldsChanged()
-                }
+                // Language deferred — Documentation/Project/DeferredSettingsFeatures.md
             } header: {
                 Text("General")
             } footer: {

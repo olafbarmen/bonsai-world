@@ -31,6 +31,7 @@ struct TreeDetailView: View {
     @Environment(WeatherService.self) private var weatherService
     @Environment(AppSettings.self) private var appSettings
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.undoManager) private var undoManager
 
     var mode: EditorMode
     var showsCollectionBackButton: Bool = false
@@ -66,7 +67,11 @@ struct TreeDetailView: View {
     @State private var duplicateFailed = false
     @State private var duplicateErrorMessage = "Tree info could not be duplicated. Try again."
     @State private var isFertilizationExpanded = false
-    @State private var isFoundAtExpanded = false
+    @State private var isCollectionsExpanded = false
+    @State private var isAdditionalInfoExpanded = false
+    @State private var isHealthCareExpanded = false
+    @State private var isNextWorkExpanded = false
+    @State private var isTimelineExpanded = false
 
     private var treeID: UUID? {
         mode.editingID ?? appState.selectedTreeID
@@ -113,13 +118,20 @@ struct TreeDetailView: View {
                                 appState.treeDetailSegment = .overview
                             }
                         }
+                        pruneOrphanGalleryIDsIfNeeded(for: tree)
                         syncSelectedImage(for: tree, reason: .treeOpened)
                         migrateMeasurementsIfNeeded(for: tree)
                     }
-                    .onChange(of: tree.id) { _, _ in
+                    .onChange(of: tree.id) { _, newID in
                         discardDraftAndReturnToViewing()
-                        syncSelectedImage(for: tree, reason: .treeOpened)
-                        migrateMeasurementsIfNeeded(for: tree)
+                        // Resolve the newly selected tree — do not use a stale `tree` capture.
+                        if let opened = treeService.getTree(id: newID) {
+                            pruneOrphanGalleryIDsIfNeeded(for: opened)
+                            syncSelectedImage(for: opened, reason: .treeOpened)
+                            migrateMeasurementsIfNeeded(for: opened)
+                        } else {
+                            selectedImageID = nil
+                        }
                     }
                     .onChange(of: tree.isInCare) { _, inCare in
                         // Stay in Edit while finishing disposal fields (date, notes, …).
@@ -405,14 +417,22 @@ struct TreeDetailView: View {
     private func performDeleteTree() {
         guard let id = treeID else { return }
         discardDraftAndReturnToViewing()
+        let undo = appState.treeDeleteUndoTarget
+        guard let snapshot = undo.captureSnapshot(treeID: id) else {
+            deleteErrorMessage = "The tree could not be deleted. Try again."
+            deleteFailed = true
+            return
+        }
         do {
             // Pot must unlink while the Tree still exists (clears Tree.currentPotID).
-            try? potService.unassignCurrentPot(fromTreeID: id)
-            taskService.unlinkDeletedTree(id)
-            yamadoriService.clearLinkedTreeReference(treeID: id)
-            measurementHistory.removeAll(for: id)
+            undo.unlinkDependencies(treeID: id)
             try treeService.deleteTree(id: id)
             appState.selectedTreeID = nil
+
+            undoManager?.registerUndo(withTarget: undo) { target in
+                target.restore(snapshot, undoManager: undoManager)
+            }
+            undoManager?.setActionName("Delete Tree")
         } catch {
             deleteErrorMessage = error.localizedDescription.isEmpty
                 ? "The tree could not be deleted. Try again."
@@ -532,6 +552,29 @@ struct TreeDetailView: View {
         }
 
         autoSaveStatus = .saving
+        let beforeTree = tree
+        let beforeMembership = Set(
+            treeService.collections(for: tree.id).filter(\.isManual).map(\.id)
+        )
+        let touchedPhotoIDs = Set(currentDraft.photoNames.keys)
+            .union(currentDraft.photoCaptureDates.keys)
+        var photoBefore: [UUID: LibraryPhotoStamp] = [:]
+        var photoAfter: [UUID: LibraryPhotoStamp] = [:]
+        for id in touchedPhotoIDs {
+            let currentName = imageService.photoName(for: id)
+            let currentDate = imageService.captureDate(for: id)
+            photoBefore[id] = LibraryPhotoStamp(name: currentName, captureDate: currentDate)
+            photoAfter[id] = LibraryPhotoStamp(
+                name: currentDraft.photoNames[id] ?? currentName,
+                captureDate: currentDraft.photoCaptureDates[id] ?? currentDate
+            )
+        }
+        var deletedPhotos: [LibraryDeletedPhoto] = []
+        for id in currentDraft.pendingDeletedImageIDs {
+            if let shot = await imageService.snapshotDeletedPhoto(id) {
+                deletedPhotos.append(shot)
+            }
+        }
         do {
             for (id, name) in currentDraft.photoNames {
                 imageService.updatePhotoName(id: id, photoName: name)
@@ -556,6 +599,16 @@ struct TreeDetailView: View {
 
             if let updated = treeService.getTree(id: tree.id) {
                 let membership = Set(treeService.collections(for: updated.id).filter(\.isManual).map(\.id))
+                appState.libraryUndo.noteTreeEdit(
+                    beforeTree: beforeTree,
+                    afterTree: updated,
+                    beforeMembership: beforeMembership,
+                    afterMembership: membership,
+                    photoBefore: photoBefore,
+                    photoAfter: photoAfter,
+                    deletedPhotos: deletedPhotos
+                )
+                appState.libraryUndo.closeTreeEdit(updated.id)
                 let refreshed = TreeDetailDraft.capture(from: updated, collectionIDs: membership)
                 draft = refreshed
                 lastPersistedDraft = refreshed
@@ -698,8 +751,6 @@ struct TreeDetailView: View {
         let locationTitle = locationDisplayName(for: tree)
         let imageIDs = displayedImageIDs(for: tree)
         let plan = fertilizationPlan(for: tree)
-        let sourceFind = sourceYamadoriFind(for: tree)
-
         VStack(alignment: .leading, spacing: gap) {
             // Hero pads inside the raised surface — columns must fit the *inner* width
             // or the card overflows and the trailing corners look square when clipped.
@@ -715,69 +766,107 @@ struct TreeDetailView: View {
             )
             .frame(width: fullWidth, alignment: .topLeading)
 
-            // Row 1 — Tree Information: Photos (2) + Collections (1) + Additional Information (1).
-            FaloEqualHeightRow(spacing: gap) {
-                TreeOverviewPhotosCard(
-                    imageIDs: imageIDs,
-                    imageService: imageService,
-                    allowsEditing: allowsEditing,
-                    onSelectImage: { selectedImageID = $0 },
-                    onAddPhoto: { handleQuickAction(.addImage) },
-                    onDropImageFiles: allowsEditing
-                        ? { sources in Task { await importDroppedGalleryImages(sources) } }
-                        : nil,
-                    onViewAll: imageIDs.isEmpty
-                        ? nil
-                        : { handleQuickAction(.viewImages) },
-                    fillsRowHeight: true
+            if let assignedPot = TreeCurrentPotDisplay.resolvedInventoryPot(for: tree, potService: potService) {
+                TreeAssignedPotLine(
+                    name: inventoryPotDisplayName(for: tree),
+                    imageID: assignedPot.listImageID,
+                    onOpen: { appState.showInventoryPot(assignedPot.id) }
                 )
-                .frame(width: span2)
-
-                TreeOverviewCollectionsCard(
-                    items: memberships.map { ($0.id, $0.name) },
-                    onSelect: { appState.showCollection($0) },
-                    fillsRowHeight: true
-                )
-                    .frame(width: column)
-
-                TreeOverviewAdditionalInfoCard(
-                    acquired: overviewAcquiredLabel(for: tree),
-                    source: overviewSourceLabel(for: tree),
-                    value: overviewValueLabel(for: tree),
-                    fillsRowHeight: true
-                )
-                .frame(width: column)
+                .frame(width: heroColumn, alignment: .leading)
             }
 
-            // Row 2 — Work & Care: Health & Care (1) + Next Work (2) + Fertilization (1).
+            HStack(spacing: FaloSpacing.medium) {
+                Button("Photos") {
+                    handleQuickAction(.viewImages)
+                }
+                .buttonStyle(.bordered)
+                if !imageIDs.isEmpty {
+                    Text(imageIDs.count == 1 ? "1 photo" : "\(imageIDs.count) photos")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(width: fullWidth, alignment: .leading)
+
+            // Tree Information — summary + Show more (same pattern as Fertilization).
             FaloEqualHeightRow(spacing: gap) {
-                TreeOverviewHealthCareCard(
-                    healthTitle: tree.healthStatus.title,
-                    healthSystemImage: tree.healthStatus.systemImage,
-                    healthNeedsAttention: tree.healthStatus == .needsAttention
-                        || tree.healthStatus == .recovering,
-                    healthCause: tree.healthCause,
-                    placementStrategy: tree.placementStrategy,
-                    onPlacementStrategyChange: allowsEditing
-                        ? { newValue in setPlacementStrategy(newValue, for: tree.id) }
-                        : nil,
-                    seasonPlacement: tree.seasonPlacement,
-                    onSeasonPlacementChange: allowsEditing
-                        ? { newValue in setSeasonPlacement(newValue, for: tree.id) }
-                        : nil,
-                    lastWateredLabel: overviewRelativeDateLabel(lastWateredAt(for: tree)),
-                    lastFertilizedLabel: overviewRelativeDateLabel(lastFertilizedAt(for: tree)),
-                    fillsRowHeight: true
-                )
+                ExpandableSection(
+                    title: "Collections",
+                    summaryRows: overviewCollectionsSummary(memberships),
+                    chrome: .overview,
+                    fillsRowHeight: true,
+                    isExpanded: $isCollectionsExpanded
+                ) {
+                    TreeOverviewCollectionsCard(
+                        items: memberships.map { ($0.id, $0.name) },
+                        onSelect: { appState.showCollection($0) },
+                        showsModuleChrome: false
+                    )
+                }
                 .frame(width: column)
 
-                TreeUpcomingTasksSection(
-                    treeID: tree.id,
+                ExpandableSection(
+                    title: "Additional Information",
+                    summaryRows: overviewAdditionalInfoSummary(for: tree),
+                    chrome: .overview,
+                    fillsRowHeight: true,
+                    isExpanded: $isAdditionalInfoExpanded
+                ) {
+                    TreeOverviewAdditionalInfoCard(
+                        acquired: overviewAcquiredLabel(for: tree),
+                        source: overviewSourceLabel(for: tree),
+                        value: overviewValueLabel(for: tree),
+                        showsModuleChrome: false
+                    )
+                }
+                .frame(width: span2)
+            }
+
+            // Work & Care
+            FaloEqualHeightRow(spacing: gap) {
+                ExpandableSection(
+                    title: "Health & Care",
+                    summaryRows: overviewHealthCareSummary(for: tree),
+                    chrome: .overview,
+                    fillsRowHeight: true,
+                    isExpanded: $isHealthCareExpanded
+                ) {
+                    TreeOverviewHealthCareCard(
+                        healthTitle: tree.healthStatus.title,
+                        healthSystemImage: tree.healthStatus.systemImage,
+                        healthNeedsAttention: tree.healthStatus == .needsAttention
+                            || tree.healthStatus == .recovering,
+                        healthCause: tree.healthCause,
+                        placementStrategy: tree.placementStrategy,
+                        onPlacementStrategyChange: allowsEditing
+                            ? { newValue in setPlacementStrategy(newValue, for: tree.id) }
+                            : nil,
+                        seasonPlacement: tree.seasonPlacement,
+                        onSeasonPlacementChange: allowsEditing
+                            ? { newValue in setSeasonPlacement(newValue, for: tree.id) }
+                            : nil,
+                        lastWateredLabel: overviewRelativeDateLabel(lastWateredAt(for: tree)),
+                        lastFertilizedLabel: overviewRelativeDateLabel(lastFertilizedAt(for: tree)),
+                        showsModuleChrome: false
+                    )
+                }
+                .frame(width: column)
+
+                ExpandableSection(
                     title: "Next Work",
-                    includesOverdue: false,
-                    usesDashboardChrome: true,
-                    fillsRowHeight: true
-                )
+                    summaryRows: overviewNextWorkSummary(for: tree),
+                    chrome: .overview,
+                    fillsRowHeight: true,
+                    isExpanded: $isNextWorkExpanded
+                ) {
+                    TreeUpcomingTasksSection(
+                        treeID: tree.id,
+                        title: "Next Work",
+                        includesOverdue: false,
+                        showsCardChrome: false
+                    )
+                }
                 .frame(width: span2)
 
                 ExpandableSection(
@@ -804,70 +893,24 @@ struct TreeDetailView: View {
                 .frame(width: column)
             }
 
-            // Historical origin (Yamadori) — above Timeline, not part of Work & Care.
-            if let find = sourceFind {
-                ExpandableSection(
-                    title: "Found At",
-                    summaryRows: [
-                        ExpandableSectionSummaryRow(
-                            label: "Find",
-                            value: find.displayName.isEmpty ? find.yamadoriCode : find.displayName
-                        )
-                    ],
-                    chrome: .overview,
-                    fillsRowHeight: false,
-                    isExpanded: $isFoundAtExpanded
-                ) {
-                    VStack(alignment: .leading, spacing: FaloSpacing.small) {
-                        Button {
-                            appState.openYamadoriFindAtLastPosition(find: find, tree: tree)
-                        } label: {
-                            HStack {
-                                Text(find.displayName.isEmpty ? find.yamadoriCode : find.displayName)
-                                    .font(FaloTypography.body)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Text("Open")
-                                    .font(FaloTypography.caption)
-                                    .foregroundStyle(BonsaiWorldColors.accent)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        YamadoriSiteMapCard(
-                            title: "Found At",
-                            latitude: .constant(find.latitude),
-                            longitude: .constant(find.longitude),
-                            primaryTitle: find.displayName.isEmpty ? find.yamadoriCode : find.displayName,
-                            isEditing: false,
-                            secondaryPins: [],
-                            focusedLatitudeDelta: 0.015,
-                            mapHeight: 200
-                        )
-                    }
-                }
-                .frame(width: span2, alignment: .topLeading)
+            ExpandableSection(
+                title: "Timeline",
+                summaryRows: overviewTimelineSummary(for: tree),
+                chrome: .overview,
+                fillsRowHeight: false,
+                isExpanded: $isTimelineExpanded
+            ) {
+                TreeTimelineSection(
+                    events: timelineEvents(for: tree),
+                    usesRaisedChrome: false,
+                    showsTitle: false,
+                    onViewTreeHistory: { isTreeHistoryPresented = true }
+                )
             }
-
-            TreeTimelineSection(
-                events: timelineEvents(for: tree),
-                usesRaisedChrome: true,
-                onViewTreeHistory: { isTreeHistoryPresented = true }
-            )
             .frame(width: fullWidth, alignment: .topLeading)
 
-            // Social is neither tree metadata, work, nor history — after Timeline.
-            TreeSocialShareCard(
-                level: tree.socialShareLevel,
-                isSocialEnabled: appSettings.isSocialEnabled,
-                isEditing: false,
-                onChange: { setSocialShareLevel($0, for: tree) }
-            )
-            .frame(width: fullWidth, alignment: .topLeading)
+            // Tree Social share card deferred —
+            // Documentation/Project/DeferredSettingsFeatures.md
         }
         .frame(width: contentWidth, alignment: .topLeading)
     }
@@ -893,6 +936,7 @@ struct TreeDetailView: View {
             cultivarName: cultivarDisplayName(for: tree),
             propagation: propagationDisplay(for: tree),
             origin: originDisplayName(for: tree),
+            trip: sourceYamadoriTripTitle(for: tree),
             countryOfOrigin: countryOfOriginDisplay(for: tree),
             healthTitle: tree.healthStatus.title,
             healthSystemImage: tree.healthStatus.systemImage,
@@ -1044,6 +1088,84 @@ struct TreeDetailView: View {
         CurrencyFormatting.string(tree.purchasePrice, currency: appSettings.currency, empty: "")
     }
 
+    private func overviewCollectionsSummary(_ memberships: [Collection]) -> [ExpandableSectionSummaryRow] {
+        if memberships.isEmpty {
+            return [ExpandableSectionSummaryRow(label: "Memberships", value: "None")]
+        }
+        if memberships.count == 1 {
+            return [ExpandableSectionSummaryRow(label: "Collection", value: memberships[0].name)]
+        }
+        return [
+            ExpandableSectionSummaryRow(label: "Collections", value: "\(memberships.count)"),
+            ExpandableSectionSummaryRow(label: "Includes", value: memberships.prefix(2).map(\.name).joined(separator: ", ")),
+        ]
+    }
+
+    private func overviewAdditionalInfoSummary(for tree: Tree) -> [ExpandableSectionSummaryRow] {
+        var rows: [ExpandableSectionSummaryRow] = []
+        let acquired = overviewAcquiredLabel(for: tree)
+        if !acquired.isEmpty {
+            rows.append(ExpandableSectionSummaryRow(label: "Acquired", value: acquired))
+        }
+        let source = overviewSourceLabel(for: tree)
+        if !source.isEmpty, source != FaloDisplayValue.empty {
+            rows.append(ExpandableSectionSummaryRow(label: "Source", value: source))
+        }
+        return rows
+    }
+
+    private func overviewHealthCareSummary(for tree: Tree) -> [ExpandableSectionSummaryRow] {
+        var rows: [ExpandableSectionSummaryRow] = [
+            ExpandableSectionSummaryRow(label: "Health", value: tree.healthStatus.title),
+        ]
+        if let watered = overviewRelativeDateLabel(lastWateredAt(for: tree)) {
+            rows.append(ExpandableSectionSummaryRow(label: "Last Watered", value: watered))
+        }
+        rows.append(ExpandableSectionSummaryRow(label: "Placement", value: tree.placementStrategy.title))
+        return Array(rows.prefix(ExpandableSection<EmptyView>.maxSummaryRows))
+    }
+
+    private func overviewNextWorkSummary(for tree: Tree) -> [ExpandableSectionSummaryRow] {
+        let upcoming = taskService.pendingOccurrences(forTree: tree.id)
+            .sorted { $0.dueDate < $1.dueDate }
+        if upcoming.isEmpty {
+            return [ExpandableSectionSummaryRow(label: "Planned", value: "Nothing planned")]
+        }
+        var rows = [
+            ExpandableSectionSummaryRow(label: "Planned", value: "\(upcoming.count)"),
+        ]
+        if let first = upcoming.first {
+            rows.append(ExpandableSectionSummaryRow(label: "Next", value: first.title))
+            rows.append(
+                ExpandableSectionSummaryRow(
+                    label: "Due",
+                    value: first.dueDate.formatted(date: .abbreviated, time: .omitted)
+                )
+            )
+        }
+        return Array(rows.prefix(ExpandableSection<EmptyView>.maxSummaryRows))
+    }
+
+    private func overviewTimelineSummary(for tree: Tree) -> [ExpandableSectionSummaryRow] {
+        let events = timelineEvents(for: tree)
+        if events.isEmpty {
+            return [ExpandableSectionSummaryRow(label: "Activity", value: "None yet")]
+        }
+        var rows = [
+            ExpandableSectionSummaryRow(label: "Events", value: "\(events.count)"),
+        ]
+        if let latest = events.first {
+            rows.append(ExpandableSectionSummaryRow(label: "Latest", value: latest.headline))
+            rows.append(
+                ExpandableSectionSummaryRow(
+                    label: "When",
+                    value: latest.date.formatted(date: .abbreviated, time: .omitted)
+                )
+            )
+        }
+        return Array(rows.prefix(ExpandableSection<EmptyView>.maxSummaryRows))
+    }
+
     private func locationDisplayName(for tree: Tree) -> String? {
         let name = referenceData.location(id: tree.locationID)?.name
             ?? DetailOptionPickerRow.displayName(
@@ -1084,6 +1206,19 @@ struct TreeDetailView: View {
                             },
                             onDeletePhoto: { imageID in
                                 deletePhoto(id: imageID)
+                            },
+                            assignedPotName: assignedPotLineName(for: tree),
+                            assignedPotImageID: TreeCurrentPotDisplay.resolvedInventoryPot(
+                                for: tree,
+                                potService: potService
+                            )?.listImageID,
+                            onOpenAssignedPot: {
+                                if let potID = TreeCurrentPotDisplay.resolvedInventoryPot(
+                                    for: tree,
+                                    potService: potService
+                                )?.id {
+                                    appState.showInventoryPot(potID)
+                                }
                             }
                         )
                         IdentitySection(
@@ -1094,6 +1229,7 @@ struct TreeDetailView: View {
                             speciesName: speciesDisplayName(for: tree),
                             cultivarName: cultivarDisplayName(for: tree),
                             origin: originDisplayName(for: tree),
+                            trip: sourceYamadoriTripTitle(for: tree),
                             propagation: propagationBinding(for: tree),
                             propagationTitle: propagationDisplay(for: tree),
                             countryOfOrigin: countryOfOriginBinding(for: tree),
@@ -1193,47 +1329,8 @@ struct TreeDetailView: View {
                             isEditing: isEditing
                         )
                     } column2: {
-                        if let find = sourceYamadoriFind(for: tree) {
-                            VStack(alignment: .leading, spacing: FaloSpacing.small) {
-                                if !isEditing {
-                                    Button {
-                                        appState.openYamadoriFindAtLastPosition(find: find, tree: tree)
-                                    } label: {
-                                        HStack {
-                                            Text(find.displayName.isEmpty ? find.yamadoriCode : find.displayName)
-                                                .font(FaloTypography.body)
-                                                .foregroundStyle(.primary)
-                                            Spacer()
-                                            Text("Open")
-                                                .font(FaloTypography.caption)
-                                                .foregroundStyle(BonsaiWorldColors.accent)
-                                            Image(systemName: "chevron.right")
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-
-                                YamadoriSiteMapCard(
-                                    title: "Found At",
-                                    latitude: .constant(find.latitude),
-                                    longitude: .constant(find.longitude),
-                                    primaryTitle: find.displayName.isEmpty ? find.yamadoriCode : find.displayName,
-                                    isEditing: false,
-                                    secondaryPins: [],
-                                    focusedLatitudeDelta: 0.015,
-                                    mapHeight: 200
-                                )
-                            }
-                        }
-                        TreeSocialShareCard(
-                            level: tree.socialShareLevel,
-                            isSocialEnabled: appSettings.isSocialEnabled,
-                            isEditing: true,
-                            onChange: { setSocialShareLevel($0, for: tree) }
-                        )
+                        // Tree Social share card deferred —
+                        // Documentation/Project/DeferredSettingsFeatures.md
                         TreeNotesSection(
                             text: notesBinding(for: tree),
                             isEditing: isEditing,
@@ -1603,6 +1700,15 @@ struct TreeDetailView: View {
     }
 
     /// Inventory Pot display name only (for Edit Tree inventory block).
+    /// Name for the Pot line. Nil when this tree has no inventory pot.
+    private func assignedPotLineName(for tree: Tree) -> String? {
+        guard TreeCurrentPotDisplay.resolvedInventoryPot(for: tree, potService: potService) != nil else {
+            return nil
+        }
+        let name = inventoryPotDisplayName(for: tree)
+        return name.isEmpty ? nil : name
+    }
+
     private func inventoryPotDisplayName(for tree: Tree) -> String {
         guard let pot = TreeCurrentPotDisplay.resolvedInventoryPot(for: tree, potService: potService) else {
             return ""
@@ -1627,6 +1733,17 @@ struct TreeDetailView: View {
     private func sourceYamadoriFind(for tree: Tree) -> YamadoriFind? {
         guard let findID = tree.sourceYamadoriID else { return nil }
         return yamadoriService.getFind(id: findID)
+    }
+
+    /// Parent trip title for a Yamadori-sourced tree (same fallbacks as trip detail).
+    private func sourceYamadoriTripTitle(for tree: Tree) -> String {
+        guard let find = sourceYamadoriFind(for: tree),
+              let trip = yamadoriService.getYamadori(id: find.yamadoriID)
+        else { return "" }
+        let trimmed = trip.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if !trip.locationDescription.isEmpty { return trip.locationDescription }
+        return "Yamadori"
     }
 
     private func selectedSoilMix(for tree: Tree) -> SoilMix? {
@@ -1776,6 +1893,7 @@ struct TreeDetailView: View {
     }
 
     /// Gallery IDs for the photo manager (draft while editing), oldest Capture Date first.
+    /// Orphan ids (not in Images/Catalog) are omitted so Overview does not show empty leaf tiles.
     private func displayedImageIDs(for tree: Tree) -> [UUID] {
         let ids: [UUID]
         if isEditing, let draft {
@@ -1784,7 +1902,8 @@ struct TreeDetailView: View {
             ids = tree.imageIDs
         }
         let referenceIDs = treeService.referenceImageIDs(for: tree)
-        return sortedImageIDs(ids.filter { !referenceIDs.contains($0) })
+        let visible = ids.filter { !referenceIDs.contains($0) && imageService.isCatalogued($0) }
+        return sortedImageIDs(visible)
     }
 
     private func displayedPrimaryImageID(for tree: Tree) -> UUID? {
@@ -1796,7 +1915,18 @@ struct TreeDetailView: View {
             primary = tree.primaryImageID
         }
         if let primary, referenceIDs.contains(primary) { return nil }
+        guard let primary, imageService.isCatalogued(primary) else { return nil }
         return primary
+    }
+
+    /// Persist: drop gallery ids that are no longer in the image catalog (fixes green leaf placeholders).
+    private func pruneOrphanGalleryIDsIfNeeded(for tree: Tree) {
+        guard !isEditing else { return }
+        guard imageService.isCatalogReadyForOrphanPrune else { return }
+        let kept = imageService.cataloguedIDs(in: tree.imageIDs)
+        let primaryOK = tree.primaryImageID.map { imageService.isCatalogued($0) } ?? true
+        guard kept.count != tree.imageIDs.count || !primaryOK else { return }
+        try? treeService.setImageIDs(treeID: tree.id, imageIDs: kept)
     }
 
     private func displayedPhotoNames(for tree: Tree) -> [UUID: String] {
@@ -1882,6 +2012,10 @@ struct TreeDetailView: View {
         }
 
         var yamadori: [String] = []
+        let tripTitle = sourceYamadoriTripTitle(for: tree)
+        if !tripTitle.isEmpty {
+            yamadori.append("Trip: \(tripTitle)")
+        }
         if let find = sourceYamadoriFind(for: tree) {
             let name = find.displayName.isEmpty ? find.yamadoriCode : find.displayName
             yamadori.append("Find: \(name)")
@@ -2062,16 +2196,6 @@ struct TreeDetailView: View {
         }
     }
 
-    private func setSocialShareLevel(_ level: SocialShareLevel, for tree: Tree) {
-        var updated = tree
-        updated.socialShareLevel = level
-        do {
-            _ = try treeService.updateTree(updated)
-        } catch {
-            // Keep UI quiet — share level is non-critical; reload keeps the prior value.
-        }
-    }
-
     private func setPrimaryPhoto(_ imageID: UUID) {
         guard !treeService.isReferenceImage(imageID) else { return }
         selectedImageID = imageID
@@ -2124,9 +2248,26 @@ struct TreeDetailView: View {
         }
 
         guard let tree else { return }
+        let beforeTree = tree
+        let beforeMembership = Set(
+            treeService.collections(for: tree.id).filter(\.isManual).map(\.id)
+        )
         Task {
+            let deleted = await imageService.snapshotDeletedPhoto(id)
             try? treeService.removeImage(treeID: tree.id, imageID: id)
             try? await imageService.deletePhoto(id: id)
+            guard let afterTree = treeService.getTree(id: tree.id) else { return }
+            let afterMembership = Set(
+                treeService.collections(for: tree.id).filter(\.isManual).map(\.id)
+            )
+            appState.libraryUndo.noteTreeEdit(
+                beforeTree: beforeTree,
+                afterTree: afterTree,
+                beforeMembership: beforeMembership,
+                afterMembership: afterMembership,
+                deletedPhotos: deleted.map { [$0] } ?? []
+            )
+            appState.libraryUndo.closeTreeEdit(tree.id)
             if selectedImageID == id, let updated = treeService.getTree(id: tree.id) {
                 syncSelectedImage(for: updated, reason: .galleryChanged)
             }

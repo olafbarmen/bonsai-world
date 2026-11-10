@@ -35,11 +35,16 @@ struct ShapingAreaRecord: Codable, Hashable, Sendable {
     }
 
     var hasContent: Bool {
+        hasFilledField || status != .planned
+    }
+
+    /// At least one written field, reference image, or history entry.
+    /// Status alone does not count.
+    var hasFilledField: Bool {
         !observation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !developmentPlan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !nextAction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !referenceImageIDs.isEmpty
             || !history.isEmpty
-            || status != .planned
     }
 }

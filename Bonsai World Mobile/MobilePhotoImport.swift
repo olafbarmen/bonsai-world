@@ -6,6 +6,7 @@
 //  UIImage stays here. ImageAsset / Tree IDs stay in DemoLibrary.
 //
 
+import Photos
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -41,6 +42,16 @@ enum MobilePhotoImport {
 
     static var isCameraAvailable: Bool {
         UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    /// Saves a copy on the camera roll. Add-only permission; the app copy is stored separately.
+    static func saveToCameraRoll(_ image: UIImage) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else { return }
+            PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }
+        }
     }
 }
 

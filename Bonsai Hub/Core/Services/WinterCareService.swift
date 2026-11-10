@@ -177,6 +177,10 @@ final class WinterCareService {
     // MARK: - Tasks sync
 
     func syncWinterCareTask(snapshot: WeatherSnapshot?) throws {
+        guard CareAutomationStore.isOn(CareTaskSystemKind.winterCare.rawValue) else {
+            try taskService.deletePendingSystemTasks(kind: .winterCare)
+            return
+        }
         let needing = treesNeedingWinterCare(snapshot: snapshot)
         let needingIDs = needing.map(\.id)
 

@@ -40,28 +40,11 @@ struct RegionalSettingsView: View {
             } header: {
                 Text("Units")
             } footer: {
-                Text("Measurement values are stored in millimetres. Temperature is for future Weather display.")
+                Text("Measurement values are stored in millimetres. Temperature is for Weather display.")
             }
 
-            Section {
-                Picker("Date Format", selection: $appSettings.dateFormat) {
-                    ForEach(AppDateFormat.allCases) { format in
-                        Text(format.menuTitle).tag(format)
-                    }
-                }
-                Picker("Time Format", selection: $appSettings.timeFormat) {
-                    ForEach(AppTimeFormat.allCases) { format in
-                        Text(format.menuTitle).tag(format)
-                    }
-                }
-                Picker("First Day of Week", selection: $appSettings.firstDayOfWeek) {
-                    ForEach(FirstDayOfWeek.allCases) { day in
-                        Text(day.menuTitle).tag(day)
-                    }
-                }
-            } header: {
-                Text("Calendar")
-            }
+            // Date / Time / First Day of Week deferred —
+            // Documentation/Project/DeferredSettingsFeatures.md
         }
         .formStyle(.grouped)
         .faloScrollSurface()

@@ -110,7 +110,10 @@ struct GalleryPreviewSheet: View {
         displayImage = nil
         defer { isLoading = false }
         do {
-            let nsImage = try await imageService.loadDisplayNSImage(for: entry.id)
+            let nsImage = try await imageService.loadDisplayNSImage(
+                for: entry.id,
+                maxPixelSize: ImageDerivativeKind.preview.maxPixelSize
+            )
             displayImage = Image(nsImage: nsImage)
         } catch {
             displayImage = nil

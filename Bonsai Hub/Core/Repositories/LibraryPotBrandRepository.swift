@@ -28,6 +28,8 @@ struct LibraryPotBrandsFile: Codable, Hashable, Sendable {
 enum LibraryPotBrandRepositoryError: Error, LocalizedError, Sendable {
     case encodeFailed
     case writeFailed(String)
+    /// Refuses to replace a non-empty on-disk catalog with an empty in-memory one.
+    case refusedEmptyOverwrite
 
     var errorDescription: String? {
         switch self {
@@ -35,6 +37,8 @@ enum LibraryPotBrandRepositoryError: Error, LocalizedError, Sendable {
             return "The pot brand catalog could not be encoded."
         case .writeFailed(let detail):
             return "The pot brand catalog could not be saved (\(detail))."
+        case .refusedEmptyOverwrite:
+            return "Kept existing pot brands — refused to save an empty catalog over them."
         }
     }
 }
@@ -59,8 +63,15 @@ final class LibraryPotBrandRepository: PotBrandRepository {
 
     /// Replaces the entire on-disk catalog in one atomic write.
     /// When `seedVersion` is nil, preserves the version already stored on disk.
+    /// Never writes an empty catalog over a file that already has brands or makers
+    /// (iCloud load races must not wipe the shared list).
     func replaceCatalog(brands: [PotBrand], makers: [PotMaker], seedVersion: Int?) throws {
-        let version = seedVersion ?? loadFromDisk().seedVersion
+        let existing = loadFromDisk()
+        if brands.isEmpty, makers.isEmpty,
+           !existing.brands.isEmpty || !existing.makers.isEmpty {
+            throw LibraryPotBrandRepositoryError.refusedEmptyOverwrite
+        }
+        let version = seedVersion ?? existing.seedVersion
         do {
             try persistToDisk(LibraryPotBrandsFile(seedVersion: version, brands: brands, makers: makers))
         } catch let error as LibraryPotBrandRepositoryError {

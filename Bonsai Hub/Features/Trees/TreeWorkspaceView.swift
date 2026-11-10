@@ -16,6 +16,7 @@ struct TreeWorkspaceView: View {
         VSplitView {
             TreeListView(embedded: true)
                 .frame(minHeight: 120, idealHeight: 240)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
             treeDetailPane
                 .frame(minHeight: 200)

@@ -6,6 +6,7 @@
 //  Features must never reference this type; use StorageService instead.
 //
 
+import Darwin
 import Foundation
 
 /// Local filesystem implementation of `StorageProvider`.
@@ -112,7 +113,11 @@ final class LocalStorageProvider: StorageProvider, @unchecked Sendable {
     func loadPackageFile(relativePath: String) throws -> Data? {
         let url = rootURL.appendingPathComponent(relativePath, isDirectory: false)
         guard fileManager.fileExists(atPath: url.path) else { return nil }
-        return try Data(contentsOf: url)
+        if Self.isDatalessFile(url) {
+            UbiquitousDownload.request(url)
+            return nil
+        }
+        return try Self.readLocalBytes(from: url)
     }
 
     func deletePackageFile(relativePath: String) throws {
@@ -179,11 +184,79 @@ final class LocalStorageProvider: StorageProvider, @unchecked Sendable {
         guard fileManager.fileExists(atPath: url.path) else {
             throw StorageError.assetNotFound(id)
         }
-        return try Data(contentsOf: url)
+        // Dataless placeholders: never call startDownloading or Data(contentsOf:) here —
+        // both talk to bird/CloudDocs and can block this thread indefinitely (seen in sample).
+        if Self.isDatalessFile(url) {
+            UbiquitousDownload.request(url)
+            throw StorageError.notDownloaded(id)
+        }
+        do {
+            return try Self.readLocalBytes(from: url)
+        } catch is ReadTimeoutError {
+            UbiquitousDownload.request(url)
+            throw StorageError.notDownloaded(id)
+        }
     }
 
     private func removeIfExists(_ url: URL) throws {
         guard fileManager.fileExists(atPath: url.path) else { return }
         try fileManager.removeItem(at: url)
+    }
+
+    /// Hard cap so a non-dataless-but-stalling CloudDocs read cannot freeze the UI.
+    /// Lists/Overview prefer Thumbnails/Previews; this path is mainly Original open + backfill.
+    private static let localReadTimeout: TimeInterval = 5
+
+    private struct ReadTimeoutError: Error {}
+
+    private static func readLocalBytes(from url: URL) throws -> Data {
+        final class Box: @unchecked Sendable {
+            var data: Data?
+            var error: Error?
+        }
+        let box = Box()
+        let lock = NSLock()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { group.leave() }
+            do {
+                // FileHandle avoids Data(contentsOf:)’s ubiquity coordinator wait on iCloud paths.
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                let data = try handle.readToEnd() ?? Data()
+                guard !data.isEmpty else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                lock.lock(); box.data = data; lock.unlock()
+            } catch {
+                lock.lock(); box.error = error; lock.unlock()
+            }
+        }
+        if group.wait(timeout: .now() + localReadTimeout) == .timedOut {
+            throw ReadTimeoutError()
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        if let error = box.error { throw error }
+        guard let data = box.data else { throw ReadTimeoutError() }
+        return data
+    }
+
+    /// `SF_DATALESS` via getattrlist — local syscall, no CloudDocs XPC wait.
+    private static func isDatalessFile(_ url: URL) -> Bool {
+        let path = url.path
+        if let cached = DatalessFileCache.value(for: path) { return cached }
+        var attributeList = attrlist()
+        attributeList.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        attributeList.commonattr = attrgroup_t(ATTR_CMN_FLAGS)
+        var buffer = (length: UInt32(0), flags: UInt32(0))
+        let result = url.withUnsafeFileSystemRepresentation { pathPtr -> Int32 in
+            guard let pathPtr else { return -1 }
+            return getattrlist(pathPtr, &attributeList, &buffer, MemoryLayout.size(ofValue: buffer), 0)
+        }
+        let dataless = result == 0 && (buffer.flags & UInt32(SF_DATALESS) != 0)
+        DatalessFileCache.set(dataless, for: path)
+        return dataless
     }
 }

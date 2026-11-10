@@ -25,9 +25,7 @@ struct SeedBatchWorkspaceWindowView: View {
 
     private var windowTitle: String {
         if let batch = seedBatchService.batch(id: batchID) {
-            let name = batch.botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !name.isEmpty { return name }
-            return batch.batchCode
+            return SeedBatchPresentation.title(for: batch)
         }
         return "Seed Batch"
     }

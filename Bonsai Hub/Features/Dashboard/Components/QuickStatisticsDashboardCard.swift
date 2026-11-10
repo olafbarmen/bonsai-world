@@ -13,7 +13,6 @@ struct QuickStatisticsDashboardCard: View {
 
     @Environment(TreeService.self) private var treeService
     @Environment(ReferenceDataService.self) private var referenceData
-    @Environment(TaskService.self) private var taskService
     @Environment(AppState.self) private var appState
 
     private var metrics: [DashboardCollectionSummary.Metric] {
@@ -23,10 +22,6 @@ struct QuickStatisticsDashboardCard: View {
             acquisitionMethods: referenceData.acquisitionMethods,
             disposalMethods: referenceData.disposalMethods
         )
-    }
-
-    private var tasksTodayCount: Int {
-        taskService.pendingOccurrences(due: .today).count
     }
 
     private var developmentTreesCount: Int {
@@ -51,16 +46,16 @@ struct QuickStatisticsDashboardCard: View {
                 { appState.openGardenTrees(filter: .developmentStage) }
             ),
             (
-                "Yamadori",
+                "Yamadori trees",
                 value(for: "yamadori"),
                 "mountain.2",
                 { appState.selectSection(.nurseryYamadori) }
             ),
             (
-                "Tasks Today",
-                "\(tasksTodayCount)",
-                "checklist",
-                { appState.selectSection(.tasksToday) }
+                "Shaping",
+                DashboardShapingTrees.matching(treeService.treesInCare).count.formatted(.number),
+                "pencil.and.outline",
+                {}
             )
         ]
     }

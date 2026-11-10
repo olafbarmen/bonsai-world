@@ -10,6 +10,7 @@ import SwiftUI
 struct SoilMixListView: View {
     @Environment(DemoLibrary.self) private var library
 
+    var title: String = "Soil"
     var onCreatedMix: ((UUID) -> Void)? = nil
 
     @State private var isShowingNew = false
@@ -34,8 +35,8 @@ struct SoilMixListView: View {
                 mixList
             }
         }
-        .navigationTitle("Soil")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New Soil Mix") {
@@ -97,7 +98,7 @@ struct SoilMixListView: View {
     private func mixRow(_ mix: SoilMix) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
             Text(mix.name)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             if !mix.compositionSummary.isEmpty {

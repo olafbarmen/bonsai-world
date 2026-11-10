@@ -75,7 +75,7 @@ struct TreeListView: View {
             }
         }
         .navigationTitle("My Trees")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, isPresented: $isSearchPresented, prompt: "Search")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -146,7 +146,7 @@ struct TreeListView: View {
             Section {
                 if displayedTrees.isEmpty {
                     Text("No trees")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                 } else {
@@ -154,6 +154,7 @@ struct TreeListView: View {
                         NavigationLink(value: MobileRoute.tree(tree.id)) {
                             TreeRowView(tree: tree)
                         }
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                         .listRowBackground(BonsaiWorldColors.surface)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button("Delete", role: .destructive) {
@@ -184,22 +185,28 @@ struct TreeListView: View {
     }
 }
 
-private struct TreeRowView: View {
+struct TreeRowView: View {
     @Environment(DemoLibrary.self) private var library
     let tree: Tree
 
     var body: some View {
         HStack(alignment: .center, spacing: FaloSpacing.medium) {
-            MobileTreeImage(tree: tree, style: .list)
+            MobileTreeImage(tree: tree, style: .treeList)
 
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                Text(MobileTreePresentation.title(for: tree))
-                    .font(FaloTypography.body)
+                Text(rowTitle)
+                    .font(FaloTypography.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
 
-                if !MobileTreePresentation.subtitle(for: tree).isEmpty {
-                    Text(MobileTreePresentation.subtitle(for: tree))
+                if showsNickname {
+                    Text(nickname)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                }
+
+                if showsBotanical {
+                    Text(botanical)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                 }
@@ -219,15 +226,32 @@ private struct TreeRowView: View {
                 Text(lastRepotCaption)
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textTertiary)
-
-                if shouldShowBonsaiName {
-                    Text(MobileTreePresentation.bonsaiNameLine(for: tree))
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textTertiary)
-                }
             }
         }
-        .padding(.vertical, FaloSpacing.xSmall)
+    }
+
+    /// Generated bonsai name with number. Nickname never replaces it.
+    private var rowTitle: String {
+        let code = MobileTreePresentation.bonsaiNameLine(for: tree)
+        if !code.isEmpty { return code }
+        if !botanical.isEmpty { return botanical }
+        return nickname.isEmpty ? "Untitled Tree" : nickname
+    }
+
+    private var nickname: String {
+        tree.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var botanical: String {
+        MobileTreePresentation.botanicalLine(for: tree)
+    }
+
+    private var showsNickname: Bool {
+        !nickname.isEmpty && nickname != rowTitle
+    }
+
+    private var showsBotanical: Bool {
+        !botanical.isEmpty && botanical != rowTitle && botanical != nickname
     }
 
     private var lastRepotCaption: String {
@@ -253,12 +277,6 @@ private struct TreeRowView: View {
         return name
     }
 
-    private var shouldShowBonsaiName: Bool {
-        let code = MobileTreePresentation.bonsaiNameLine(for: tree)
-        guard !code.isEmpty else { return false }
-        return MobileTreePresentation.title(for: tree) != code
-            && MobileTreePresentation.subtitle(for: tree) != code
-    }
 }
 
 #Preview {

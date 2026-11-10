@@ -14,6 +14,8 @@ struct AddWorkSheet: View {
     @Environment(WorkService.self) private var workService
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(ReferenceDataManager.self) private var referenceDataManager
+    @Environment(TreeService.self) private var treeService
+    @Environment(RepottingCareService.self) private var repottingCare
 
     let treeID: UUID
     /// Pre-selects a Work Type, e.g. when completing a Task that needs the full form.
@@ -28,6 +30,8 @@ struct AddWorkSheet: View {
     @State private var performedAt: Date = .now
     @State private var notes: String = ""
     @State private var fertilizerTypeID: UUID?
+    @State private var soilMixID: UUID?
+    @State private var didLoadSoil = false
     @State private var errorMessage: String?
     @State private var newFertilizerDraft: FertilizerTypeDraft?
     @State private var wireCheckPrompt: WireCheckPrompt?
@@ -60,6 +64,15 @@ struct AddWorkSheet: View {
         guard let workTypeID else { return false }
         if workTypeID == CanonicalWorkTypeID.wiring { return true }
         return selectedWorkType?.name.caseInsensitiveCompare("Wiring") == .orderedSame
+    }
+
+    private var isRepotting: Bool {
+        guard let workTypeID else { return false }
+        return workService.isRepotting(workTypeID: workTypeID)
+    }
+
+    private var canChooseSoilMix: Bool {
+        isRepotting && !referenceData.soilMixes.isEmpty
     }
 
     var body: some View {
@@ -105,6 +118,17 @@ struct AddWorkSheet: View {
                     }
                 }
 
+                if canChooseSoilMix {
+                    Section("Soil Mix") {
+                        Picker("Soil Mix", selection: $soilMixID) {
+                            Text("None").tag(UUID?.none)
+                            ForEach(referenceData.soilMixes) { mix in
+                                Text(mix.name).tag(Optional(mix.id))
+                            }
+                        }
+                    }
+                }
+
                 Section("Notes") {
                     TextField("Optional notes", text: $notes, axis: .vertical)
                         .lineLimit(3...6)
@@ -138,6 +162,11 @@ struct AddWorkSheet: View {
                 fertilizerTypeID = created.id
             }
         }
+        .onAppear {
+            guard !didLoadSoil else { return }
+            soilMixID = treeService.getTree(id: treeID)?.soilMixID
+            didLoadSoil = true
+        }
         .sheet(item: $wireCheckPrompt) { prompt in
             WireCheckReminderSheet(
                 treeID: prompt.treeID,
@@ -157,8 +186,12 @@ struct AddWorkSheet: View {
                 performedAt: performedAt,
                 notes: notes,
                 fertilizerTypeID: requiresFertilizer ? fertilizerTypeID : nil,
+                soilMixID: canChooseSoilMix ? soilMixID : nil,
                 scheduleID: scheduleID
             )
+            if isRepotting {
+                applyRepotToTree()
+            }
             onSave(record)
             if isWiringWork {
                 wireCheckPrompt = WireCheckPrompt(treeID: treeID, wiredOn: performedAt)
@@ -168,6 +201,16 @@ struct AddWorkSheet: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Writes the tree's soil mix and last-repotted date, then moves the spring schedule.
+    private func applyRepotToTree() {
+        if canChooseSoilMix, var tree = treeService.getTree(id: treeID) {
+            tree.soilMixID = soilMixID
+            tree.modifiedDate = .now
+            _ = try? treeService.updateTree(tree)
+        }
+        try? repottingCare.recordRepotCompleted(treeID: treeID, performedAt: performedAt)
     }
 }
 

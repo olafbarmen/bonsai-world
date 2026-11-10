@@ -5,7 +5,9 @@
 //  Inventory Pot profile — status, identity, linked tree.
 //
 
+import PhotosUI
 import SwiftUI
+import UIKit
 
 struct PotProfileView: View {
     @Environment(DemoLibrary.self) private var library
@@ -21,11 +23,21 @@ struct PotProfileView: View {
     @State private var status: PotStatus = .available
     @State private var didLoad = false
     @State private var confirmDelete = false
+    @State private var isShowingAddPhotoOptions = false
+    @State private var isPhotoPickerPresented = false
+    @State private var photoPickerItem: PhotosPickerItem?
+    @State private var isShowingCamera = false
+    @State private var photoPendingRemoval: UUID?
+    @State private var confirmRemovePhoto = false
 
     private var pot: Pot? { library.pot(id: potID) }
 
     private var editableStatuses: [PotStatus] {
-        PotStatus.allCases
+        var cases = PotStatus.allCases.filter { $0 != .reserved }
+        if status == .reserved {
+            cases.insert(.reserved, at: 0)
+        }
+        return cases
     }
 
     var body: some View {
@@ -43,19 +55,19 @@ struct PotProfileView: View {
         Form {
             Section("Identity") {
                 TextField("Name", text: $name)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Name")
                 TextField("Material", text: $material)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Material")
                 TextField("Shape", text: $shape)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Shape")
                 TextField("Condition", text: $condition)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Condition")
                 Picker("Status", selection: $status) {
@@ -66,11 +78,24 @@ struct PotProfileView: View {
                 .accessibilityLabel("Status")
             }
 
+            photosSection(pot)
+
+            if pot.status == .reserved, let treeID = pot.reservedForTreeID, let tree = library.tree(id: treeID) {
+                Section("Reserved for") {
+                    NavigationLink(value: MobileRoute.tree(treeID)) {
+                        Text(MobileTreePresentation.title(for: tree))
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    }
+                    .listRowBackground(BonsaiWorldColors.surface)
+                }
+            }
+
             if let treeID = pot.linkedTreeID, let tree = library.tree(id: treeID) {
                 Section("Linked Tree") {
                     NavigationLink(value: MobileRoute.tree(treeID)) {
                         Text(MobileTreePresentation.title(for: tree))
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -89,7 +114,7 @@ struct PotProfileView: View {
                                 .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textSecondary)
                             Text(entry.kind.title)
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                             if !entry.note.isEmpty {
                                 Text(entry.note)
@@ -105,7 +130,7 @@ struct PotProfileView: View {
             Section("Notes") {
                 TextEditor(text: $notes)
                     .frame(minHeight: 88)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Notes")
             }
@@ -143,6 +168,127 @@ struct PotProfileView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .confirmationDialog(
+            "Remove this photo?",
+            isPresented: $confirmRemovePhoto,
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                if let imageID = photoPendingRemoval {
+                    library.removePhoto(fromPot: potID, imageID: imageID)
+                }
+                photoPendingRemoval = nil
+            }
+            Button("Cancel", role: .cancel) {
+                photoPendingRemoval = nil
+            }
+        }
+        .confirmationDialog("Add Photo", isPresented: $isShowingAddPhotoOptions, titleVisibility: .visible) {
+            if MobilePhotoImport.isCameraAvailable {
+                Button("Take Photo") { isShowingCamera = true }
+            }
+            Button("Choose from Photos") { isPhotoPickerPresented = true }
+            Button("Cancel", role: .cancel) {}
+        }
+        .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoPickerItem, matching: .images)
+        .onChange(of: photoPickerItem) { _, newItem in
+            guard let newItem else { return }
+            Task { await importPickedItem(newItem) }
+        }
+        .fullScreenCover(isPresented: $isShowingCamera) {
+            MobileCameraPicker(
+                onImage: { image in
+                    isShowingCamera = false
+                    importCameraImage(image)
+                },
+                onCancel: { isShowingCamera = false }
+            )
+            .ignoresSafeArea()
+        }
+    }
+
+    @ViewBuilder
+    private func photosSection(_ pot: Pot) -> some View {
+        Section("Photos") {
+            if pot.imageIDs.isEmpty {
+                Text("No photos yet.")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .listRowBackground(BonsaiWorldColors.surface)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: FaloSpacing.small) {
+                        ForEach(pot.imageIDs, id: \.self) { imageID in
+                            Button {
+                                library.setPrimaryImage(potID: pot.id, imageID: imageID)
+                            } label: {
+                                ZStack(alignment: .bottomLeading) {
+                                    MobileAssetImage(imageID: imageID)
+                                    if pot.primaryImageID == imageID {
+                                        Text("Primary")
+                                            .font(FaloTypography.caption)
+                                            .foregroundStyle(BonsaiWorldColors.textPrimary)
+                                            .padding(.horizontal, FaloSpacing.xSmall)
+                                            .padding(.vertical, 2)
+                                            .background(BonsaiWorldColors.surface.opacity(0.92))
+                                            .clipShape(RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous))
+                                            .padding(FaloSpacing.xSmall)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Set as Primary") {
+                                    library.setPrimaryImage(potID: pot.id, imageID: imageID)
+                                }
+                                Button("Remove Photo", role: .destructive) {
+                                    photoPendingRemoval = imageID
+                                    confirmRemovePhoto = true
+                                }
+                            }
+                            .accessibilityLabel(pot.primaryImageID == imageID ? "Primary photo" : "Set as primary photo")
+                        }
+                    }
+                    .padding(.vertical, FaloSpacing.xSmall)
+                }
+                .listRowBackground(BonsaiWorldColors.surface)
+            }
+
+            Button("Add Photo") {
+                isShowingAddPhotoOptions = true
+            }
+            .font(FaloTypography.caption)
+            .foregroundStyle(BonsaiWorldColors.accent)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .listRowBackground(BonsaiWorldColors.surface)
+            .accessibilityLabel("Add Photo")
+        }
+    }
+
+    private func importPickedItem(_ item: PhotosPickerItem) async {
+        photoPickerItem = nil
+        guard let jpeg = await MobilePhotoImport.jpeg(from: item) else { return }
+        _ = library.addPhoto(
+            toPot: potID,
+            slot: .identity,
+            jpegData: jpeg.data,
+            width: jpeg.width,
+            height: jpeg.height,
+            fileName: jpeg.fileName
+        )
+    }
+
+    private func importCameraImage(_ image: UIImage) {
+        guard let jpeg = MobilePhotoImport.jpeg(from: image, fileName: "camera.jpg") else { return }
+        _ = library.addPhoto(
+            toPot: potID,
+            slot: .identity,
+            jpegData: jpeg.data,
+            width: jpeg.width,
+            height: jpeg.height,
+            fileName: jpeg.fileName
+        )
     }
 
     private func loadIfNeeded() {

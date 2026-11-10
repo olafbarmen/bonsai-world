@@ -83,7 +83,8 @@ enum LibraryICloudSeedService {
         let relativeFolders = [
             LibraryPackageLayout.imagesOriginals,
             LibraryPackageLayout.imagesHero,
-            LibraryPackageLayout.imagesThumbnails
+            LibraryPackageLayout.imagesThumbnails,
+            LibraryPackageLayout.imagesPreviews
         ]
         for relative in relativeFolders {
             let fromDir = source.appendingPathComponent(relative, isDirectory: true)

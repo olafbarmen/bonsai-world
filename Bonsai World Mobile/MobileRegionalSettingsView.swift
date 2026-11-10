@@ -2,7 +2,7 @@
 //  MobileRegionalSettingsView.swift
 //  Bonsai World
 //
-//  Settings → Regional Settings — measurement + currency (Mac titles).
+//  Settings → Regional Settings — Mac parity (currency, units, calendar).
 //
 
 import SwiftUI
@@ -31,22 +31,24 @@ struct MobileRegionalSettingsView: View {
                         Text(system.menuTitle).tag(system)
                     }
                 }
+                Picker("Temperature Unit", selection: $prefs.temperatureUnit) {
+                    ForEach(TemperatureUnit.allCases) { unit in
+                        Text(unit.menuTitle).tag(unit)
+                    }
+                }
             } header: {
                 Text("Units")
             } footer: {
-                Text("Measurement values are stored in millimetres.")
+                Text("Measurement values are stored in millimetres. Temperature is for Weather display.")
                     .font(FaloTypography.caption)
             }
+
+            // Date / Time / First Day of Week deferred —
+            // Documentation/Project/DeferredSettingsFeatures.md
         }
         .scrollContentBackground(.hidden)
         .background(BonsaiWorldColors.canvas)
         .navigationTitle("Regional Settings")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-#Preview {
-    NavigationStack {
-        MobileRegionalSettingsView()
     }
 }

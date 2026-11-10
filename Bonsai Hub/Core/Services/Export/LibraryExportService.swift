@@ -41,8 +41,25 @@ enum LibraryExportService {
         "Bonsai World Library Export \(exportDayStamp()).xlsx"
     }
 
-    static func suggestedZipFileName() -> String {
-        "Bonsai World Library \(exportDayStamp()).zip"
+    /// Always the same pattern — only the calendar day changes:
+    /// `Bonsai World Library yyyy-MM-dd.zip`.
+    static func suggestedZipFileName(for date: Date = .now) -> String {
+        "Bonsai World Library \(exportDayStamp(for: date)).zip"
+    }
+
+    /// Folder that *contains* the open library package (sibling of
+    /// “Bonsai World Library”), never inside Database / Images / Backups.
+    static func suggestedZipDirectory(libraryRootURL: URL) -> URL {
+        libraryRootURL.deletingLastPathComponent()
+    }
+
+    /// True when `url` would nest a ZIP inside the live library package.
+    static func isURLInsideLibraryPackage(_ url: URL, libraryRootURL: URL) -> Bool {
+        let filePath = url.resolvingSymlinksInPath().path
+        let rootPath = libraryRootURL.resolvingSymlinksInPath().path
+        guard filePath != rootPath else { return true }
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        return filePath.hasPrefix(prefix)
     }
 
     /// Resolve reference-data labels on the main actor, then write on a background thread.

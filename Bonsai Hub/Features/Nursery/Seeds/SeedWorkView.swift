@@ -134,7 +134,7 @@ struct SeedWorkView: View {
                         appState.selectedSeedBatchID = batch.id
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(batch.botanicalName)
+                            Text(SeedBatchPresentation.title(for: batch))
                                 .font(FaloCardTypography.fieldValue)
                                 .foregroundStyle(.primary)
                             Text("\(batch.initialSeedCount) seeds · \(batch.stage.title) · \(batch.batchCode)")
@@ -158,7 +158,7 @@ struct SeedWorkView: View {
 
     private var stratificationTipsCard: some View {
         DetailCard(title: "Stratification tips") {
-            Text(SeedStratificationKnowledge.openingQuestion)
+            Text("Select a batch to see its species process on the right — soaking, warm or cold phases, and advised durations from the knowledge catalog.")
                 .font(FaloTypography.body)
                 .foregroundStyle(.secondary)
 
@@ -173,16 +173,17 @@ struct SeedWorkView: View {
                 .padding(.vertical, 2)
             }
 
-            Text(SeedStratificationKnowledge.whatIsStratification.first ?? "")
-                .font(FaloTypography.caption)
-                .foregroundStyle(.secondary)
-                .padding(.top, FaloSpacing.xSmall)
-
             Button("Open Seed Stratification") {
                 appState.selectSection(.knowledgeSeedStratification)
             }
             .buttonStyle(.bordered)
             .padding(.top, FaloSpacing.small)
+
+            Button("Settings catalog") {
+                appState.selectSection(.settings)
+                appState.selectedSettingsPane = .seedStratificationKnowledge
+            }
+            .buttonStyle(.bordered)
         }
     }
 

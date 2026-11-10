@@ -122,6 +122,12 @@ final class UserProfileStore {
             return
         }
 
+        // File is on iCloud but not on this Mac. Do not write the in-memory profile over it.
+        if let storage = libraryStorage,
+           storage.packageFileExists(relativePath: LibraryPackageLayout.userProfileFileName) {
+            return
+        }
+
         // No library file yet — create one from current prefs.
         persistProfileToLibraryIfNeeded()
     }

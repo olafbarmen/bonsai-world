@@ -43,7 +43,7 @@ struct PotTreeRelationshipTests {
     @Test func assignUpdatesBothSidesAndHistory() throws {
         let treeService = makeTreeService()
         let potService = makePotService(treeService: treeService)
-        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-XXX-2026-001")
+        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-2026-001")
         let pot = try potService.createPot(Pot(name: "Round Tokoname"))
 
         try potService.assignPot(pot.id, toTreeID: tree.id)
@@ -59,7 +59,7 @@ struct PotTreeRelationshipTests {
     @Test func unassignClearsBothSidesAndReturnsAvailable() throws {
         let treeService = makeTreeService()
         let potService = makePotService(treeService: treeService)
-        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-XXX-2026-002")
+        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-2026-002")
         let pot = try potService.createPot(Pot(name: "Oval"))
 
         try potService.assignPot(pot.id, toTreeID: tree.id)
@@ -77,7 +77,7 @@ struct PotTreeRelationshipTests {
     @Test func replacingPotClearsOldRelationship() throws {
         let treeService = makeTreeService()
         let potService = makePotService(treeService: treeService)
-        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-XXX-2026-003")
+        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-2026-003")
         let oldPot = try potService.createPot(Pot(name: "Old"))
         let newPot = try potService.createPot(Pot(name: "New"))
 
@@ -98,8 +98,8 @@ struct PotTreeRelationshipTests {
     @Test func onePotCannotRemainCurrentOnTwoTrees() throws {
         let treeService = makeTreeService()
         let potService = makePotService(treeService: treeService)
-        let treeA = try makeTree(treeService, bonsaiName: "PIN-MUG-XXX-2026-004")
-        let treeB = try makeTree(treeService, bonsaiName: "PIN-MUG-XXX-2026-005")
+        let treeA = try makeTree(treeService, bonsaiName: "PIN-MUG-2026-004")
+        let treeB = try makeTree(treeService, bonsaiName: "PIN-MUG-2026-005")
         let pot = try potService.createPot(Pot(name: "Shared"))
 
         try potService.assignPot(pot.id, toTreeID: treeA.id)
@@ -122,7 +122,7 @@ struct PotTreeRelationshipTests {
     @Test func returnToAvailableClearsLingeringTreeLink() throws {
         let treeService = makeTreeService()
         let potService = makePotService(treeService: treeService)
-        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-XXX-2026-006")
+        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-2026-006")
         let pot = try potService.createPot(Pot(name: "In Use"))
 
         try potService.assignPot(pot.id, toTreeID: tree.id)
@@ -138,7 +138,7 @@ struct PotTreeRelationshipTests {
     @Test func soldUnassignsAndKeepsHistory() throws {
         let treeService = makeTreeService()
         let potService = makePotService(treeService: treeService)
-        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-XXX-2026-007")
+        let tree = try makeTree(treeService, bonsaiName: "PIN-MUG-2026-007")
         let pot = try potService.createPot(Pot(name: "Sale"))
 
         try potService.assignPot(pot.id, toTreeID: tree.id)

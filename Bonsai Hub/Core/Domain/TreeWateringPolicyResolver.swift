@@ -16,6 +16,11 @@ struct EffectiveWateringPolicy: Hashable, Sendable {
     var heatWatchEnabled: Bool
     var sourceLabel: String
 
+    /// False when policy is the app default — Source would only repeat Effective mode.
+    var showsSource: Bool {
+        sourceLabel != Self.default.sourceLabel
+    }
+
     static let `default` = EffectiveWateringPolicy(
         mode: .silent,
         autoTimesPerDay: nil,

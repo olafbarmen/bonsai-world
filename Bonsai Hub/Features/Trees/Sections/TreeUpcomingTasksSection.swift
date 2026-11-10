@@ -18,6 +18,8 @@ struct TreeUpcomingTasksSection: View {
     /// Overview View Mode uses Dashboard-matching raised chrome.
     var usesDashboardChrome: Bool = false
     var fillsRowHeight: Bool = false
+    /// When false, task list only (embedded in ExpandableSection).
+    var showsCardChrome: Bool = true
 
     @Environment(TaskService.self) private var taskService
     @Environment(WinterCareService.self) private var winterCare
@@ -57,7 +59,9 @@ struct TreeUpcomingTasksSection: View {
 
     var body: some View {
         Group {
-            if usesDashboardChrome {
+            if !showsCardChrome {
+                tasksBody
+            } else if usesDashboardChrome {
                 TreeOverviewModuleCard(title: title, fillsRowHeight: fillsRowHeight) { tasksBody }
             } else {
                 DetailCard(title: title) { tasksBody }
@@ -153,6 +157,7 @@ struct TreeUpcomingTasksSection: View {
                 TreeTaskRow(
                     occurrence: occurrence,
                     emphasizeDate: emphasize,
+                    potTitle: plannedPotTitle(for: occurrence),
                     onTap: { detailOccurrence = occurrence }
                 )
                 if occurrence.id != occurrences.last?.id {
@@ -160,6 +165,12 @@ struct TreeUpcomingTasksSection: View {
                 }
             }
         }
+    }
+
+    private func plannedPotTitle(for occurrence: TaskOccurrence) -> String? {
+        guard let pot = taskService.plannedPot(for: occurrence) else { return nil }
+        let trimmed = pot.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Untitled Pot" : trimmed
     }
 
     private func attemptComplete(_ occurrence: TaskOccurrence) {
@@ -204,6 +215,7 @@ struct TreeUpcomingTasksSection: View {
 private struct TreeTaskRow: View {
     let occurrence: TaskOccurrence
     let emphasizeDate: Bool
+    var potTitle: String? = nil
     let onTap: () -> Void
 
     var body: some View {
@@ -214,11 +226,19 @@ private struct TreeTaskRow: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
-                Text(occurrence.title)
-                    .font(FaloCardTypography.fieldValue)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(occurrence.title)
+                        .font(FaloCardTypography.fieldValue)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    if let potTitle {
+                        Text(potTitle)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(occurrence.dueDate, style: .date)
                     .font(FaloTypography.caption)

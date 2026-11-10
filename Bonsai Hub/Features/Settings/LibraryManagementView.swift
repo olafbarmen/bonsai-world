@@ -17,8 +17,11 @@ struct LibraryManagementView: View {
     @Environment(WorkService.self) private var workService
     @Environment(TreeMeasurementHistoryStore.self) private var measurementHistory
     @Environment(ReferenceDataService.self) private var referenceData
+    @Environment(ReferenceDataManager.self) private var referenceDataManager
+    @Environment(BotanicalService.self) private var botanicalService
     @Environment(UserProfileStore.self) private var userProfile
     @Environment(AppState.self) private var appState
+    @Environment(AppSettings.self) private var appSettings
 
     @State private var statusMessage: String?
     @State private var statusIsError = false
@@ -52,7 +55,7 @@ struct LibraryManagementView: View {
                     summary: preview.summary,
                     issues: preview.issues,
                     canImport: preview.canImport
-                ) {
+                ) { _ in
                     await applyExcelImport(from: url)
                 }
             case .zip(let zipURL, let preview):
@@ -62,9 +65,10 @@ struct LibraryManagementView: View {
                     issues: [],
                     canImport: true,
                     confirmTitle: "Replace library",
-                    destinationPathDisplay: preview.destinationPathDisplay
-                ) {
-                    await applyZipImport(from: zipURL)
+                    destinationPathDisplay: preview.destinationPathDisplay,
+                    restoreSections: preview.availableSections
+                ) { sections in
+                    await applyZipImport(from: zipURL, sections: Set(sections))
                 }
             }
         }
@@ -99,6 +103,11 @@ struct LibraryManagementView: View {
                     Text(warning)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.statusAttention)
+                    Button("Write anyway for 1 minute") {
+                        storageService.allowLibraryWriteDespiteForeignLease()
+                    }
+                    .buttonStyle(.bordered)
+                    .help("Use only when you are sure this Mac should overwrite. Prefer waiting until the other device is idle.")
                 }
 
                 Button("Show this folder in Finder") {
@@ -176,6 +185,25 @@ struct LibraryManagementView: View {
                     systemImage: "doc.zipper"
                 ) {
                     await exportZip()
+                }
+
+                if appSettings.isLibraryBackupReminderDue {
+                    Text("Backup reminder: save a ZIP of this library.")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.statusAttention)
+                }
+
+                VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                    Text("Backup reminder")
+                        .font(FaloTypography.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Picker("Backup reminder", selection: Bindable(appSettings).libraryBackupReminderInterval) {
+                        ForEach(LibraryBackupReminderInterval.allCases) { interval in
+                            Text(interval.title).tag(interval)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
                 }
 
                 actionButton(
@@ -361,6 +389,9 @@ struct LibraryManagementView: View {
         defer { isBusy = false }
 
         do {
+            if let root = storageService.libraryPackageRootURL, storageService.libraryPackageExists() {
+                try writeSafetyBackup(reason: "before-switch-library", libraryRoot: root)
+            }
             let url = try storageService.resolveRecentLibraryURL(entry)
             _ = try libraryService.switchToLibrary(at: url)
             appState.selectSection(.dashboard)
@@ -373,16 +404,23 @@ struct LibraryManagementView: View {
 
     @MainActor
     private func openExistingLibrary() async {
-        isBusy = true
         clearStatus()
-        defer { isBusy = false }
-
         do {
-            _ = try await libraryService.openExistingLibraryUsingFolderPicker()
+            let previousRoot = storageService.libraryPackageExists()
+                ? storageService.libraryPackageRootURL
+                : nil
+            // Picker first — never ZIP the open library before the panel appears.
+            let url = try await libraryService.pickExistingLibraryFolder()
+            isBusy = true
+            defer { isBusy = false }
+            _ = try libraryService.openExistingLibrary(at: url)
             libraryService.notifyLibraryContentsChanged()
             appState.selectSection(.dashboard)
             setStatus("Switched to \(storageService.libraryPackagePathDisplay).")
             showsSwitchLibrary = false
+            if let previousRoot {
+                startBackgroundSafetyBackup(reason: "before-open-library", libraryRoot: previousRoot)
+            }
         } catch LibraryError.folderPickerCancelled {
             return
         } catch {
@@ -392,19 +430,35 @@ struct LibraryManagementView: View {
 
     @MainActor
     private func createNewLibrary() async {
-        isBusy = true
         clearStatus()
-        defer { isBusy = false }
-
         do {
-            _ = try await libraryService.createNewLibraryUsingFolderPicker()
+            let previousRoot = storageService.libraryPackageExists()
+                ? storageService.libraryPackageRootURL
+                : nil
+            let parent = try await libraryService.pickNewLibraryParentFolder()
+            isBusy = true
+            defer { isBusy = false }
+            _ = try libraryService.createNewLibrary(inParentDirectory: parent)
             libraryService.notifyLibraryContentsChanged()
             appState.selectSection(.dashboard)
             setStatus("Created and opened \(storageService.libraryPackagePathDisplay).")
+            if let previousRoot {
+                startBackgroundSafetyBackup(reason: "before-new-library", libraryRoot: previousRoot)
+            }
         } catch LibraryError.folderPickerCancelled {
             return
         } catch {
             setStatus(error.localizedDescription, isError: true)
+        }
+    }
+
+    /// ZIP after the UI move so Open / Create never waits on ditto + iCloud.
+    private func startBackgroundSafetyBackup(reason: String, libraryRoot: URL) {
+        Task.detached(priority: .utility) {
+            _ = try? LibrarySafetyBackupService.writeAutomaticZip(
+                libraryRootURL: libraryRoot,
+                reason: reason
+            )
         }
     }
 
@@ -439,32 +493,24 @@ struct LibraryManagementView: View {
 
     @MainActor
     private func exportZip() async {
-        userProfile.flushProfileToOpenLibrary()
-
-        guard let libraryRoot = storageService.libraryPackageRootURL else {
-            setStatus(LibraryExportError.libraryUnavailable.errorDescription ?? "Library unavailable.", isError: true)
-            return
-        }
-
-        guard let destination = await ExportSavePanel.chooseURL(
-            suggestedName: LibraryExportService.suggestedZipFileName(),
-            contentType: UTType(filenameExtension: "zip") ?? .archive
-        ) else { return }
-
         isBusy = true
         setStatus("Saving backup…")
         defer { isBusy = false }
 
-        do {
-            try await Task.detached(priority: .userInitiated) {
-                try LibraryExportService.exportLibraryZip(
-                    libraryRootURL: libraryRoot,
-                    destinationURL: destination
-                )
-            }.value
+        let outcome = await LibraryZipBackupWorkflow.saveBackupZIP(
+            storage: storageService,
+            userProfile: userProfile,
+            referenceDataManager: referenceDataManager,
+            botanicalService: botanicalService,
+            appSettings: appSettings
+        )
+        switch outcome {
+        case .cancelled:
+            clearStatus()
+        case .saved(let destination):
             finishExportSuccess(at: destination)
-        } catch {
-            setStatus(error.localizedDescription, isError: true)
+        case .failed(let message):
+            setStatus(message, isError: true)
         }
     }
 
@@ -571,27 +617,35 @@ struct LibraryManagementView: View {
     }
 
     @MainActor
-    private func applyZipImport(from zipURL: URL) async {
+    private func applyZipImport(from zipURL: URL, sections: Set<LibraryRestoreSection>) async {
         guard let currentRoot = storageService.libraryPackageRootURL else {
             setStatus(LibraryImportError.noOpenLibrary.errorDescription ?? "No open library.", isError: true)
             return
         }
 
         isBusy = true
-        setStatus("Loading backup…")
+        setStatus("Safety backup…")
         defer { isBusy = false }
 
         do {
+            flushPersonalDataBeforeBackup()
+            try writeSafetyBackup(reason: "before-load-backup", libraryRoot: currentRoot)
+            setStatus("Loading backup…")
+            let selected = sections
             _ = try await Task.detached(priority: .userInitiated) {
-                try LibraryImportService.replaceOpenLibrary(
+                try LibraryImportService.applyLibraryZip(
                     fromZip: zipURL,
-                    currentLibraryRoot: currentRoot
+                    currentLibraryRoot: currentRoot,
+                    sections: selected
                 )
             }.value
             libraryService.notifyLibraryContentsChanged()
             userProfile.reloadProfileAfterLibraryReplace(storageService)
             appState.selectSection(.dashboard)
-            setStatus("Backup loaded at \(storageService.libraryPackagePathDisplay). Everything now lives there.")
+            let scope = selected.count == LibraryRestoreSection.allCases.count
+                ? "Everything"
+                : "Selected areas"
+            setStatus("\(scope) loaded at \(storageService.libraryPackagePathDisplay).")
         } catch let error as LibraryImportError {
             setStatus(error.localizedDescription, isError: true)
         } catch {
@@ -603,21 +657,42 @@ struct LibraryManagementView: View {
     }
 
     @MainActor
+    private func flushPersonalDataBeforeBackup() {
+        userProfile.flushProfileToOpenLibrary()
+        referenceDataManager.flushReferenceCatalogToOpenLibrary()
+        botanicalService.flushBotanicalCatalogToOpenLibrary()
+    }
+
+    @MainActor
     private func emptyPersonalLibrary() async {
         isBusy = true
         defer { isBusy = false }
 
         do {
+            if let root = storageService.libraryPackageRootURL {
+                try writeSafetyBackup(reason: "before-empty-personal", libraryRoot: root)
+            }
+            appState.acknowledgeEmptyTreesLibrary()
             try LibraryEmptyPersonalService.emptyPersonalLibrary(
                 storage: storageService,
                 libraryService: libraryService,
-                userProfile: userProfile
+                userProfile: userProfile,
+                treeService: treeService
             )
             appState.selectSection(.dashboard)
             setStatus("Personal library emptied. Knowledge and reference data were kept.")
         } catch {
             setStatus(error.localizedDescription, isError: true)
         }
+    }
+
+    /// ZIP into Application Support before destructive library ops.
+    private func writeSafetyBackup(reason: String, libraryRoot: URL) throws {
+        flushPersonalDataBeforeBackup()
+        _ = try LibrarySafetyBackupService.writeAutomaticZip(
+            libraryRootURL: libraryRoot,
+            reason: reason
+        )
     }
 
     @MainActor
@@ -639,6 +714,9 @@ struct LibraryManagementView: View {
         defer { isBusy = false }
         do {
             let previousRoot = storageService.libraryPackageRootURL
+            if let previousRoot {
+                try writeSafetyBackup(reason: "before-switch-icloud", libraryRoot: previousRoot)
+            }
             _ = try libraryService.createOrOpenICloudLibrary(seedingFrom: previousRoot)
             libraryService.notifyLibraryContentsChanged()
             setStatus("Using iCloud Drive with your library photos. Open Bonsai World on iPhone with the same Apple ID.")
@@ -659,6 +737,7 @@ struct LibraryManagementView: View {
                 setStatus("Open the iCloud library first.", isError: true)
                 return
             }
+            try writeSafetyBackup(reason: "before-copy-photos", libraryRoot: iCloudRoot)
             let localRoot = LocalStorageProvider.makeDefault().packageRootURL
             let report = try LibraryICloudSeedService.seedIfNeeded(from: localRoot, to: iCloudRoot)
             libraryService.notifyLibraryContentsChanged()

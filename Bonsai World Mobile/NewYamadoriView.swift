@@ -32,7 +32,7 @@ struct NewYamadoriView: View {
             Form {
                 Section("Wild Site") {
                     TextField("Display Name", text: $displayName)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Display Name")
 

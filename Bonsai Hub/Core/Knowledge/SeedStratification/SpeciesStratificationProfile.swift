@@ -60,12 +60,44 @@ struct SpeciesStratificationProfile: Identifiable, Codable, Hashable, Sendable {
         treatmentSequence.sorted { $0.order < $1.order }
     }
 
+    /// Workflow steps for Seed Work / Settings — includes soaking when the profile
+    /// marks it required even if an older sequence omitted the phase.
+    var processSequence: [StratificationTreatmentStep] {
+        var steps = orderedSequence
+        if soakingRequired, steps.contains(where: { $0.type == .soaking }) == false {
+            let soak = StratificationTreatmentStep(
+                order: 0,
+                type: .soaking,
+                notes: "Soak / hydrate before stratification when seed condition calls for it.",
+                isOptional: true
+            )
+            steps.insert(soak, at: 0)
+            for index in steps.indices {
+                steps[index].order = index + 1
+            }
+        }
+        return steps
+    }
+
+    /// Pretreatment phases used when starting stratification (excludes germination marker).
+    var treatmentPhasesForStart: [StratificationTreatmentStep] {
+        processSequence.filter {
+            switch $0.type {
+            case .warmStratification, .coldStratification, .scarification, .soaking:
+                true
+            default:
+                false
+            }
+        }
+    }
+
     func firstStep(of type: StratificationPhaseType) -> StratificationTreatmentStep? {
-        orderedSequence.first { $0.type == type }
+        processSequence.first { $0.type == type }
     }
 
     var coldStep: StratificationTreatmentStep? { firstStep(of: .coldStratification) }
     var warmStep: StratificationTreatmentStep? { firstStep(of: .warmStratification) }
+    var soakStep: StratificationTreatmentStep? { firstStep(of: .soaking) }
 
     static func durationRangeLabel(minDays: Int?, maxDays: Int?) -> String? {
         switch (minDays, maxDays) {

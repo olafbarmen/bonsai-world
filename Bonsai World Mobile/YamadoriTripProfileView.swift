@@ -45,7 +45,8 @@ struct YamadoriTripProfileView: View {
             Section {
                 VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                     Text(trip.displayName.isEmpty ? "Yamadori" : trip.displayName)
-                        .font(FaloTypography.pageTitle)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     if let tripDate = trip.tripDate {
                         Text(tripDate, style: .date)
@@ -59,14 +60,14 @@ struct YamadoriTripProfileView: View {
                 Button("Edit Trip") {
                     isShowingEditTrip = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .listRowBackground(BonsaiWorldColors.surface)
                 .accessibilityLabel("Edit Trip")
             }
 
-            Section("Wild Site") {
+            Section {
                 MobileYamadoriMapCard(
                     latitude: $latitude,
                     longitude: $longitude,
@@ -77,17 +78,22 @@ struct YamadoriTripProfileView: View {
                 Button("Save Site") {
                     library.updateYamadoriTripSite(id: tripID, latitude: latitude, longitude: longitude)
                 }
-                .font(FaloTypography.body.weight(.semibold))
+                .font(FaloTypography.caption.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .listRowBackground(BonsaiWorldColors.surface)
                 .accessibilityLabel("Save Site")
+            } header: {
+                Text("Wild Site")
+                    .font(FaloCardTypography.sectionTitle)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .textCase(nil)
             }
 
-            Section("Finds") {
+            Section {
                 if finds.isEmpty {
                     Text("No Finds yet")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                 } else {
@@ -102,19 +108,24 @@ struct YamadoriTripProfileView: View {
                 Button("Add Find") {
                     isShowingAddFind = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.accent)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .listRowBackground(BonsaiWorldColors.surface)
                 .accessibilityLabel("Add Find")
+            } header: {
+                Text("Finds")
+                    .font(FaloCardTypography.sectionTitle)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .textCase(nil)
             }
 
             Section {
                 Button("Delete Trip", role: .destructive) {
                     confirmDeleteTrip = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .listRowBackground(BonsaiWorldColors.surface)
@@ -166,7 +177,7 @@ struct YamadoriTripProfileView: View {
             }
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                 Text(find.displayName.isEmpty ? find.yamadoriCode : find.displayName)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                 Text("\(find.yamadoriCode) · \(find.status.title)")
@@ -176,7 +187,7 @@ struct YamadoriTripProfileView: View {
             Spacer(minLength: 0)
             if find.hasCoordinates {
                 Image(systemName: "mappin.circle.fill")
-                    .font(.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .accessibilityLabel("Has map pin")
             }

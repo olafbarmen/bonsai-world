@@ -26,10 +26,18 @@ struct SoilStockListView: View {
     @Environment(SoilStockService.self) private var soilStock
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(ImageService.self) private var imageService
+    @Environment(SeasonalPrepService.self) private var seasonalPrep
 
     @State private var search = ""
     @State private var filter: SoilStockListFilter = .all
     @State private var grainFilter: SoilGrainSizeBand?
+
+    private var prepHintTasks: [CareTask] {
+        seasonalPrep.pendingPrepTasks().filter {
+            guard let kind = $0.libraryInventoryKind else { return false }
+            return SeasonalPrepNavigation.showsOnSoilStock(kind)
+        }
+    }
 
     private var rows: [SoilStockItem] {
         soilStock.items
@@ -55,6 +63,11 @@ struct SoilStockListView: View {
 
         VStack(spacing: 0) {
             header
+            if !prepHintTasks.isEmpty {
+                SeasonalPrepHintBanner(tasks: prepHintTasks)
+                    .padding(.horizontal, FaloSpacing.medium)
+                    .padding(.bottom, FaloSpacing.small)
+            }
             Divider()
             List(rows, selection: $appState.selectedSoilStockID) { item in
                 SoilStockListRow(

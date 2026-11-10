@@ -20,21 +20,29 @@ struct TreeProfileView: View {
     @State private var isPhotoPickerPresented = false
     @State private var isShowingAddWork = false
     @State private var workSheet: DueWorkSheetRequest?
-    @State private var postponeTask: CareTask?
+    @State private var postponeItem: DemoLibrary.MobileTaskItem?
     @State private var isShowingMove = false
     @State private var photoPendingRemoval: UUID?
     @State private var confirmRemovePhoto = false
     @State private var confirmDeleteTree = false
     @State private var confirmRemovePot = false
     @State private var isAssignPotPresented = false
+    @State private var plannedPotPicker: PlannedPotPicker?
     @State private var workTypeFilter: TreeWorkTypeFilter = .all
     @State private var didLoadWorkFilter = false
     @State private var photoViewer: PhotoViewerRequest?
 
+    private struct PlannedPotPicker: Identifiable {
+        let id: String
+        let taskID: UUID?
+        let scheduleID: UUID?
+    }
+
     private struct DueWorkSheetRequest: Identifiable {
-        var id: UUID { taskID }
-        let taskID: UUID
+        var id: String
         let workTypeID: UUID
+        let completingTaskID: UUID?
+        let completingScheduleID: UUID?
     }
 
     private struct PhotoViewerRequest: Identifiable {
@@ -84,7 +92,8 @@ struct TreeProfileView: View {
                     .accessibilityHint(tree.imageIDs.isEmpty ? "" : "Shows the photo large. Pinch to zoom")
 
                     Text(MobileTreePresentation.title(for: tree))
-                        .font(FaloTypography.pageTitle)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
 
                     MobileHealthBadge(status: tree.healthStatus)
@@ -99,6 +108,26 @@ struct TreeProfileView: View {
                 ))
             }
 
+            photosSection(tree)
+
+            Section("Identity") {
+                profileRow(label: "Bonsai Name", value: MobileTreePresentation.bonsaiNameLine(for: tree))
+                profileRow(label: "Botanical", value: MobileTreePresentation.botanicalLine(for: tree))
+                if !tree.nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    profileRow(label: "Nickname", value: tree.nickname)
+                }
+            }
+
+            Section {
+                NavigationLink(value: MobileRoute.bonsai(tree.id)) {
+                    Text("BonsAI")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                }
+                .listRowBackground(BonsaiWorldColors.surface)
+                .accessibilityHint("Ask BonsAI about this tree")
+            }
+
             dueNowSection(tree)
             schedulesSection(tree)
 
@@ -108,11 +137,6 @@ struct TreeProfileView: View {
                 }
             }
 
-            Section("Identity") {
-                profileRow(label: "Bonsai Name", value: MobileTreePresentation.bonsaiNameLine(for: tree))
-                profileRow(label: "Botanical", value: MobileTreePresentation.botanicalLine(for: tree))
-            }
-
             Section("Health") {
                 NavigationLink(value: MobileRoute.editTree(tree.id)) {
                     HStack {
@@ -120,7 +144,7 @@ struct TreeProfileView: View {
                         Spacer(minLength: 0)
                         Text("Edit")
                             .font(FaloTypography.caption)
-                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .foregroundStyle(BonsaiWorldColors.accent)
                     }
                 }
                 .listRowBackground(BonsaiWorldColors.surface)
@@ -132,7 +156,7 @@ struct TreeProfileView: View {
                 Section("Location") {
                     NavigationLink(value: MobileRoute.location(location.id)) {
                         Text(location.name)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -147,7 +171,7 @@ struct TreeProfileView: View {
                 Section("Soil Mix") {
                     NavigationLink(value: MobileRoute.soilMix(mixID)) {
                         Text(mixName)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -159,7 +183,7 @@ struct TreeProfileView: View {
                 if let pot = library.pot(linkedToTreeID: tree.id) {
                     NavigationLink(value: MobileRoute.pot(pot.id)) {
                         Text(library.displayName(for: pot))
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -167,21 +191,21 @@ struct TreeProfileView: View {
                     Button("Change Inventory Pot") {
                         isAssignPotPresented = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .listRowBackground(BonsaiWorldColors.surface)
                     .accessibilityLabel("Change Inventory Pot")
                     Button("Remove Inventory Pot", role: .destructive) {
                         confirmRemovePot = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .listRowBackground(BonsaiWorldColors.surface)
                     .accessibilityLabel("Remove Inventory Pot")
                 } else {
                     Button("Assign Inventory Pot") {
                         isAssignPotPresented = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .listRowBackground(BonsaiWorldColors.surface)
                     .accessibilityLabel("Assign Inventory Pot")
@@ -195,7 +219,7 @@ struct TreeProfileView: View {
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                         Text(date, style: .date)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -207,7 +231,7 @@ struct TreeProfileView: View {
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                         Text("Never")
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -240,7 +264,7 @@ struct TreeProfileView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                         Text("Shaping")
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         if inProgress.isEmpty {
                             Text("Areas and status")
@@ -257,8 +281,6 @@ struct TreeProfileView: View {
                 .accessibilityHint("Open Shaping")
             }
 
-            photosSection(tree)
-
             workSection(tree)
 
             if canMoveToMyTrees {
@@ -266,7 +288,8 @@ struct TreeProfileView: View {
                     Button("Move to My Trees") {
                         isShowingMove = true
                     }
-                    .font(FaloTypography.body.weight(.semibold))
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -277,7 +300,7 @@ struct TreeProfileView: View {
             if !trimmed(tree.notes).isEmpty {
                 Section("Notes") {
                     Text(tree.notes)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .listRowBackground(BonsaiWorldColors.surface)
                 }
@@ -287,7 +310,7 @@ struct TreeProfileView: View {
                 Button("Delete Tree", role: .destructive) {
                     confirmDeleteTree = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .listRowBackground(BonsaiWorldColors.surface)
@@ -304,6 +327,7 @@ struct TreeProfileView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink(value: MobileRoute.editTree(tree.id)) {
                     Text("Edit")
+                        .foregroundStyle(BonsaiWorldColors.accent)
                 }
                 .accessibilityLabel("Edit Tree")
             }
@@ -318,6 +342,15 @@ struct TreeProfileView: View {
                 treeID: tree.id,
                 excludingPotID: library.pot(linkedToTreeID: tree.id)?.id
             )
+        }
+        .sheet(item: $plannedPotPicker) { picker in
+            AssignInventoryPotView(treeID: tree.id) { potID in
+                if let taskID = picker.taskID {
+                    _ = library.setPlannedPot(potID, taskID: taskID)
+                } else if let scheduleID = picker.scheduleID {
+                    _ = library.setPlannedPot(potID, scheduleID: scheduleID, treeID: tree.id)
+                }
+            }
         }
         .confirmationDialog("Add Photo", isPresented: $isShowingAddPhotoOptions, titleVisibility: .visible) {
             if cameraAvailable {
@@ -348,11 +381,12 @@ struct TreeProfileView: View {
             AddWorkLogView(
                 treeID: tree.id,
                 initialWorkTypeID: request.workTypeID,
-                completingTaskID: request.taskID
+                completingTaskID: request.completingTaskID,
+                completingScheduleID: request.completingScheduleID
             )
         }
-        .sheet(item: $postponeTask) { task in
-            PostponeTaskSheet(task: task)
+        .sheet(item: $postponeItem) { item in
+            PostponeTaskSheet(item: item)
         }
         .onAppear { loadWorkTypeFilterIfNeeded(for: tree) }
         .onChange(of: workTypeFilter) { _, newValue in
@@ -442,12 +476,51 @@ struct TreeProfileView: View {
         photoViewer = PhotoViewerRequest(pages: pages, index: index)
     }
 
+    private func currentInventoryPot(for tree: Tree) -> Pot? {
+        if let potID = tree.currentPotID, let pot = library.pot(id: potID) {
+            return pot
+        }
+        return library.pot(linkedToTreeID: tree.id)
+    }
+
+    @ViewBuilder
+    private func potLine(_ pot: Pot) -> some View {
+        NavigationLink(value: MobileRoute.pot(pot.id)) {
+            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                Text("Pot")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                if pot.listImageID != nil {
+                    MobileLibraryImage(imageID: pot.listImageID, side: 64)
+                } else {
+                    VStack(spacing: FaloSpacing.xSmall) {
+                        Image(systemName: "shippingbox.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        Text(library.displayName(for: pot))
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textPrimary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(width: 72)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .listRowBackground(BonsaiWorldColors.surface)
+        .accessibilityLabel("Pot, \(library.displayName(for: pot))")
+        .accessibilityHint("Opens this pot")
+    }
+
     @ViewBuilder
     private func photosSection(_ tree: Tree) -> some View {
         Section("Photos") {
+            if let pot = currentInventoryPot(for: tree) {
+                potLine(pot)
+            }
             if tree.imageIDs.isEmpty {
                 Text("No photos yet.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else {
@@ -493,7 +566,7 @@ struct TreeProfileView: View {
             Button("Add Photo") {
                 isShowingAddPhotoOptions = true
             }
-            .font(FaloTypography.body)
+            .font(FaloTypography.caption)
             .foregroundStyle(BonsaiWorldColors.accent)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -516,7 +589,7 @@ struct TreeProfileView: View {
         Section {
             if dueItems.isEmpty {
                 Text("Nothing due now.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else {
@@ -537,10 +610,12 @@ struct TreeProfileView: View {
     @ViewBuilder
     private func schedulesSection(_ tree: Tree) -> some View {
         let schedules = library.activeSchedules(forTree: tree.id)
+        let dueTaskIDs = Set(library.pendingTasks(forTree: tree.id).compactMap(\.careTaskID))
+        let repotTasks = library.pendingRepotTasks(forTree: tree.id).filter { !dueTaskIDs.contains($0.id) }
         Section("Schedules") {
-            if schedules.isEmpty {
+            if schedules.isEmpty, repotTasks.isEmpty {
                 Text("No active schedules.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else {
@@ -549,7 +624,7 @@ struct TreeProfileView: View {
                         Text(schedule.title.isEmpty
                              ? CanonicalWorkTypeID.name(for: schedule.workTypeID)
                              : schedule.title)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .fontWeight(.semibold)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         Text("\(CanonicalWorkTypeID.name(for: schedule.workTypeID)) · \(schedule.recurrence.summary)")
@@ -560,24 +635,48 @@ struct TreeProfileView: View {
                                 .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textTertiary)
                         }
+                        if isRepotting(schedule.workTypeID) {
+                            plannedPotControl(
+                                pot: library.plannedPot(forScheduleID: schedule.id, treeID: tree.id),
+                                taskID: nil,
+                                scheduleID: schedule.id
+                            )
+                        }
                     }
                     .padding(.vertical, FaloSpacing.xSmall)
                     .listRowBackground(BonsaiWorldColors.surface)
-                    .accessibilityElement(children: .combine)
+                }
+                ForEach(repotTasks) { task in
+                    VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                        Text(task.title)
+                            .font(FaloTypography.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        Text("Due \(task.dueDate.formatted(date: .abbreviated, time: .omitted))")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        plannedPotControl(
+                            pot: library.plannedPot(forTaskID: task.id),
+                            taskID: task.id,
+                            scheduleID: nil
+                        )
+                    }
+                    .padding(.vertical, FaloSpacing.xSmall)
+                    .listRowBackground(BonsaiWorldColors.surface)
                 }
             }
         }
     }
 
     private func dueNowRow(_ item: DemoLibrary.MobileTaskItem) -> some View {
-        let typeName = CanonicalWorkTypeID.name(for: item.task.workTypeID)
-        let title = item.task.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let dueDay = Calendar.current.startOfDay(for: item.task.dueDate)
+        let typeName = CanonicalWorkTypeID.name(for: item.workTypeID)
+        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dueDay = Calendar.current.startOfDay(for: item.dueDate)
         let today = Calendar.current.startOfDay(for: .now)
         let dueLabel = dueDay < today ? "Overdue" : "Today"
         return VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
             Text(title.isEmpty ? typeName : title)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             Text("\(typeName) · \(dueLabel)")
@@ -587,15 +686,21 @@ struct TreeProfileView: View {
                         ? BonsaiWorldColors.statusAttention
                         : BonsaiWorldColors.textTertiary
                 )
+            if isRepotting(item.workTypeID) {
+                plannedPotControl(
+                    pot: library.plannedPot(for: item),
+                    taskID: item.careTaskID,
+                    scheduleID: item.scheduleID
+                )
+            }
         }
         .padding(.vertical, FaloSpacing.xSmall)
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowBackground(BonsaiWorldColors.surface)
-        .accessibilityElement(children: .combine)
         .accessibilityHint("Swipe left to complete, swipe right to postpone")
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             Button("Postpone…") {
-                postponeTask = item.task
+                postponeItem = item
             }
             .tint(BonsaiWorldColors.statusAttention)
             .accessibilityLabel("Postpone")
@@ -609,13 +714,57 @@ struct TreeProfileView: View {
         }
     }
 
+    private func isRepotting(_ workTypeID: UUID) -> Bool {
+        if workTypeID == CanonicalWorkTypeID.repotting { return true }
+        return CanonicalWorkTypeID.name(for: workTypeID).localizedCaseInsensitiveContains("repot")
+    }
+
+    @ViewBuilder
+    private func plannedPotControl(pot: Pot?, taskID: UUID?, scheduleID: UUID?) -> some View {
+        HStack(spacing: FaloSpacing.small) {
+            if let pot {
+                Text(library.displayName(for: pot))
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .lineLimit(1)
+                Button("Change Pot") {
+                    plannedPotPicker = PlannedPotPicker(
+                        id: taskID?.uuidString ?? scheduleID?.uuidString ?? "pot",
+                        taskID: taskID,
+                        scheduleID: scheduleID
+                    )
+                }
+                .font(FaloTypography.caption)
+                Button("Remove Pot", role: .destructive) {
+                    if let taskID {
+                        _ = library.setPlannedPot(nil, taskID: taskID)
+                    } else if let scheduleID {
+                        _ = library.setPlannedPot(nil, scheduleID: scheduleID, treeID: treeID)
+                    }
+                }
+                .font(FaloTypography.caption)
+            } else {
+                Button("Assign Pot") {
+                    plannedPotPicker = PlannedPotPicker(
+                        id: taskID?.uuidString ?? scheduleID?.uuidString ?? "pot",
+                        taskID: taskID,
+                        scheduleID: scheduleID
+                    )
+                }
+                .font(FaloTypography.caption)
+            }
+        }
+    }
+
     private func completeDueItem(_ item: DemoLibrary.MobileTaskItem) {
         if item.isInstant {
-            _ = library.completeTaskInstantly(id: item.task.id)
+            _ = library.completeOccurrenceInstantly(item)
         } else {
             workSheet = DueWorkSheetRequest(
-                taskID: item.task.id,
-                workTypeID: item.task.workTypeID
+                id: item.id,
+                workTypeID: item.workTypeID,
+                completingTaskID: item.careTaskID,
+                completingScheduleID: item.scheduleID
             )
         }
     }
@@ -639,12 +788,12 @@ struct TreeProfileView: View {
 
             if records.isEmpty {
                 Text("No work recorded yet.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else if filtered.isEmpty {
                 Text("No work matches this type.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else {
@@ -656,7 +805,7 @@ struct TreeProfileView: View {
             Button("Add Work") {
                 isShowingAddWork = true
             }
-            .font(FaloTypography.body)
+            .font(FaloTypography.caption)
             .foregroundStyle(BonsaiWorldColors.accent)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -694,7 +843,7 @@ struct TreeProfileView: View {
             }
         VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
             Text(typeName)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             Text(record.performedAt, style: .date)
@@ -725,7 +874,7 @@ struct TreeProfileView: View {
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                 Text(value)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
             }
             .listRowBackground(BonsaiWorldColors.surface)

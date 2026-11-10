@@ -52,12 +52,12 @@ struct MoveYamadoriToMyTreesView: View {
 
                     Section("My Trees") {
                         TextField("Bonsai Name", text: $bonsaiName)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                             .accessibilityLabel("Bonsai Name")
 
                         TextField("Nickname", text: $nickname)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                             .accessibilityLabel("Nickname")
 
@@ -72,7 +72,7 @@ struct MoveYamadoriToMyTreesView: View {
 
                         TextField("Transfer Notes", text: $transferNotes, axis: .vertical)
                             .lineLimit(2...4)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                             .accessibilityLabel("Transfer Notes")
                     }

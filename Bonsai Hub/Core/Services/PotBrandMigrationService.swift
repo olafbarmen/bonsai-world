@@ -31,14 +31,24 @@ enum PotBrandMigrationService {
             return .skippedLibraryNotReady
         }
 
+        if storage.packageFileExists(relativePath: LibraryPackageLayout.potBrandsFileName) {
+            let bytes = try? storage.loadPackageFile(relativePath: LibraryPackageLayout.potBrandsFileName)
+            if bytes == nil {
+                return .notRequired
+            }
+        } else if storage.libraryHasGrowerFiles() {
+            return .notRequired
+        }
+
         let targetVersion = PotBrandPreviewData.seedVersion
         let existingVersion = libraryRepository.getSeedVersion() ?? 0
         let existingBrands = libraryRepository.getAllBrands()
         let existingMakers = libraryRepository.getAllMakers()
         let fileExists = persistentCatalogExists(in: storage)
 
-        // Up to date and non-empty (or intentionally empty user catalog after seed).
-        if fileExists, existingVersion >= targetVersion {
+        // Up to date with real rows. An empty file that still carries seedVersion
+        // is a wipe/sync accident — re-seed instead of treating it as finished.
+        if fileExists, existingVersion >= targetVersion, !existingBrands.isEmpty {
             return .notRequired
         }
 
@@ -89,7 +99,6 @@ enum PotBrandMigrationService {
             expectedMakerIDs: expectedMakerIDs,
             expectedSeedVersion: targetVersion
         ) else {
-            try? libraryRepository.discardPersistedCatalog()
             return .failed
         }
 
@@ -97,11 +106,7 @@ enum PotBrandMigrationService {
     }
 
     static func persistentCatalogExists(in storage: StorageService) -> Bool {
-        do {
-            return try storage.loadPackageFile(relativePath: LibraryPackageLayout.potBrandsFileName) != nil
-        } catch {
-            return false
-        }
+        storage.packageFileExists(relativePath: LibraryPackageLayout.potBrandsFileName)
     }
 
     private static func verifyPersistedCatalog(

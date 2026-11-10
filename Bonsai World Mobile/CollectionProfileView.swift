@@ -43,11 +43,12 @@ struct CollectionProfileView: View {
             Section {
                 VStack(alignment: .leading, spacing: FaloSpacing.small) {
                     Text(collection.name)
-                        .font(FaloTypography.pageTitle)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     if !description.isEmpty {
                         Text(description)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                     }
                     Text(members.count == 1 ? "1 Tree" : "\(members.count) Trees")
@@ -74,7 +75,7 @@ struct CollectionProfileView: View {
             Section("Trees") {
                 if members.isEmpty {
                     Text(soilMixFilter == .all ? "Empty" : "No trees match this Soil Mix.")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -116,7 +117,7 @@ struct CollectionProfileView: View {
                     Button("Add Existing Tree") {
                         isShowingAddTree = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -131,7 +132,7 @@ struct CollectionProfileView: View {
                     Button("Delete Collection", role: .destructive) {
                         confirmDelete = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -189,7 +190,7 @@ struct CollectionProfileView: View {
             MobileTreeImage(tree: tree, style: .list)
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                 Text(MobileTreePresentation.title(for: tree))
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                 if !MobileTreePresentation.subtitle(for: tree).isEmpty {

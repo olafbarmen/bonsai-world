@@ -95,6 +95,10 @@ final class SpringCareService {
     }
 
     func syncSpringCareTask() throws {
+        guard CareAutomationStore.isOn(CareTaskSystemKind.springCare.rawValue) else {
+            try taskService.deletePendingSystemTasks(kind: .springCare)
+            return
+        }
         let needing = treesNeedingSpringCare()
         let needingIDs = needing.map(\.id)
 

@@ -2,7 +2,8 @@
 //  MobileAssetImage.swift
 //  Bonsai World
 //
-//  Presentation for catalog image IDs (Tree or Find). Pixels from DemoLibrary.
+//  Presentation for catalog image IDs (Tree or Find). Disk I/O stays off the main actor.
+//  Once shown, keep the thumb — never flash the placeholder on the same image id.
 //
 
 import SwiftUI
@@ -20,12 +21,13 @@ struct MobileAssetImage: View {
     var style: Style = .thumbnail
 
     @Environment(DemoLibrary.self) private var library
+    @State private var uiImage: UIImage?
+    @State private var loadedID: UUID?
 
     var body: some View {
-        let image = resolvedImage
         Group {
-            if let image {
-                image
+            if let uiImage {
+                Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -41,21 +43,83 @@ struct MobileAssetImage: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
         }
-        .accessibilityLabel(image == nil ? "No photo" : "Photo")
+        .accessibilityLabel(uiImage == nil ? "No photo" : "Photo")
+        .task(id: "\(imageID.uuidString)-\(styleKey)") {
+            await prepareAndLoad()
+        }
+        .onChange(of: library.imageRevision) {
+            guard uiImage == nil else { return }
+            Task { await loadImage() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: DemoLibrary.missingImageRetry)) { _ in
+            guard uiImage == nil else { return }
+            Task { await loadImage() }
+        }
     }
 
-    private var resolvedImage: Image? {
-        _ = library.imageRevision
-        let maxPixel: CGFloat
+    private var styleKey: String {
         switch style {
-        case .hero: maxPixel = 800
-        case .grid: maxPixel = 320
-        case .thumbnail: maxPixel = 160
+        case .thumbnail: "thumbnail"
+        case .hero: "hero"
+        case .grid: "grid"
         }
-        guard let url = library.residentImageURL(for: imageID),
-              let uiImage = MobileImageThumbnail.image(at: url, maxPixel: maxPixel)
-        else { return nil }
-        return Image(uiImage: uiImage)
+    }
+
+    private var maxPixel: CGFloat {
+        switch style {
+        case .hero: 800
+        case .grid: 320
+        case .thumbnail: 160
+        }
+    }
+
+    @MainActor
+    private func prepareAndLoad() async {
+        let pixel = maxPixel
+        if imageID != loadedID {
+            if let cached = MobileImageThumbnail.cached(imageID: imageID, maxPixel: pixel) {
+                uiImage = cached
+            } else if loadedID != nil {
+                uiImage = nil
+            }
+            loadedID = imageID
+        } else if uiImage == nil,
+                  let cached = MobileImageThumbnail.cached(imageID: imageID, maxPixel: pixel) {
+            uiImage = cached
+        }
+        await loadImage()
+    }
+
+    @MainActor
+    private func loadImage() async {
+        let pixel = maxPixel
+        guard let plan = library.imageDisplayCandidates(
+            for: imageID,
+            preferredMaxPixel: pixel,
+            includeOriginal: style == .hero
+        ) else {
+            return
+        }
+        let root = plan.root
+        let paths = plan.paths
+        let id = imageID
+        let image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            for relative in paths {
+                let url = root.appendingPathComponent(relative, isDirectory: false)
+                if let uiImage = MobileImageThumbnail.image(at: url, maxPixel: pixel, imageID: id) {
+                    return uiImage
+                }
+            }
+            return nil
+        }.value
+        if let image {
+            uiImage = image
+            loadedID = imageID
+        } else {
+            for relative in paths {
+                library.notePendingImagePath(relative)
+            }
+        }
     }
 
     private var side: CGFloat? {

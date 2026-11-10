@@ -34,7 +34,7 @@ These may exist for process and history. They must not redefine product truth:
 | Sprint plans | `Documentation/Roadmap/*` |
 | Technical appendices | `Documentation/Architecture/*` (e.g. detailed storage notes) |
 | Reviews | `Documentation/Reviews/*` (architecture, UI, workflow) |
-| Ideas | `Documentation/Project/00_Idea_Parking_Lot.md` |
+| Ideas | `Documentation/Project/00_Idea_Parking_Lot.md` · [Deferred Settings UI](Project/DeferredSettingsFeatures.md) |
 
 If an appendix or review invents a rule, **fold the rule into the five** and keep the appendix historical.
 

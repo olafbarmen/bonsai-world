@@ -210,6 +210,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
     case inventoryStockReport
 
     // Knowledge
+    case knowledgeBonsAI
     case knowledgeQuickGuides
     case knowledgeHandbook
     case knowledgeCareCalendar
@@ -391,6 +392,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .inventoryConsumables: "Consumables"
         case .inventoryStockReport: "Stock Report"
 
+        case .knowledgeBonsAI: "BonsAI"
         case .knowledgeQuickGuides: "Quick Guides"
         case .knowledgeHandbook: "Bonsai Handbook"
         case .knowledgeCareCalendar: "Care Calendar"
@@ -445,7 +447,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .inventoryPots, .inventorySoil, .inventorySoilComponents, .inventorySoilMixes,
              .inventoryFertilizers, .inventoryWire, .inventoryTools,
              .inventoryChemicals, .inventoryConsumables, .inventoryStockReport: .inventory
-        case .knowledgeQuickGuides, .knowledgeHandbook, .knowledgeCareCalendar, .knowledgePotGuidelines,
+        case .knowledgeBonsAI, .knowledgeQuickGuides, .knowledgeHandbook, .knowledgeCareCalendar, .knowledgePotGuidelines,
              .knowledgeSpeciesLibrary, .knowledgeSoilGuides, .knowledgeFertilizerGuides,
              .knowledgeSeedStratification,
              .knowledgeVideos, .knowledgeCourses, .knowledgeFAQ, .knowledgeExternalLinks: .knowledge
@@ -499,6 +501,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
             [.mediaImages, .mediaVideo, .mediaDocuments, .mediaNotes, .mediaAudio]
         case .knowledge:
             [
+                .knowledgeBonsAI,
                 .knowledgeQuickGuides, .knowledgeHandbook, .knowledgeCareCalendar,
                 .knowledgeSpeciesLibrary, .knowledgeFertilizerGuides,
                 .knowledgeSeedStratification,

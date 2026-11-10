@@ -333,6 +333,7 @@ final class WorkService {
         performedAt: Date = .now,
         notes: String = "",
         fertilizerTypeID: UUID? = nil,
+        soilMixID: UUID? = nil,
         scheduleID: UUID? = nil,
         shapingAreaID: String? = nil,
         shapingHistoryEntryID: UUID? = nil
@@ -345,6 +346,7 @@ final class WorkService {
             treeIDs: treeIDs,
             performedAt: performedAt,
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
+            soilMixID: soilMixID,
             fertilizerTypeID: fertilizerTypeID,
             scheduleID: scheduleID,
             shapingAreaID: shapingAreaID,

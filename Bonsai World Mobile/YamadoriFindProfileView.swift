@@ -13,6 +13,7 @@ import UIKit
 struct YamadoriFindProfileView: View {
     @Environment(DemoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appendMobileRoute) private var appendMobileRoute
 
     let findID: UUID
     var onCollectedTree: ((UUID) -> Void)? = nil
@@ -55,6 +56,7 @@ struct YamadoriFindProfileView: View {
     @State private var didLoad = false
     @State private var isShowingCollect = false
     @State private var isShowingMove = false
+    @State private var isShowingDuplicate = false
     @State private var isShowingAddObservation = false
     @State private var confirmAbandon = false
     @State private var confirmArchive = false
@@ -174,16 +176,28 @@ struct YamadoriFindProfileView: View {
                 Section("Notes") {
                     TextField("Notes", text: $notes, axis: .vertical)
                         .lineLimit(3...8)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Notes")
                 }
             } else if !find.notes.isEmpty {
                 Section("Notes") {
                     Text(find.notes)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                 }
+            }
+
+            Section {
+                Button("Duplicate Find") {
+                    isShowingDuplicate = true
+                }
+                .font(FaloTypography.caption)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .listRowBackground(BonsaiWorldColors.surface)
+                .accessibilityLabel("Duplicate Find")
+                .accessibilityHint("Copy this Find onto new Finds with new YAM codes")
             }
 
             if canMarkCollected {
@@ -191,7 +205,7 @@ struct YamadoriFindProfileView: View {
                     Button("Mark Collected") {
                         isShowingCollect = true
                     }
-                    .font(FaloTypography.body.weight(.semibold))
+                    .font(FaloTypography.caption.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -205,7 +219,7 @@ struct YamadoriFindProfileView: View {
                     Button("Move to My Trees") {
                         isShowingMove = true
                     }
-                    .font(FaloTypography.body.weight(.semibold))
+                    .font(FaloTypography.caption.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -219,7 +233,7 @@ struct YamadoriFindProfileView: View {
                     Button("Abandon Find", role: .destructive) {
                         confirmAbandon = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -232,7 +246,7 @@ struct YamadoriFindProfileView: View {
                     Button("Archive Find", role: .destructive) {
                         confirmArchive = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -244,7 +258,7 @@ struct YamadoriFindProfileView: View {
                 Button("Delete Find", role: .destructive) {
                     confirmDeleteFind = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .listRowBackground(BonsaiWorldColors.surface)
@@ -287,6 +301,13 @@ struct YamadoriFindProfileView: View {
         .sheet(isPresented: $isShowingMove) {
             MoveYamadoriToMyTreesView(findID: findID) { treeID in
                 onCollectedTree?(treeID)
+            }
+        }
+        .sheet(isPresented: $isShowingDuplicate) {
+            DuplicateYamadoriFindSheet(findID: findID) { created in
+                if let last = created.last {
+                    appendMobileRoute(.yamadoriFind(last.id))
+                }
             }
         }
         .sheet(isPresented: $isShowingAddObservation) {
@@ -372,17 +393,17 @@ struct YamadoriFindProfileView: View {
     private func identitySection(_ find: YamadoriFind) -> some View {
         Section {
             LabeledContent("Code", value: find.yamadoriCode)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
 
             NavigationLink(value: MobileRoute.yamadoriTrip(find.yamadoriID)) {
                 Text("Open Trip")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
             }
             .accessibilityHint("Open the Yamadori trip for this find")
 
             if isUncollected {
                 TextField("Display Name", text: $displayName)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Display Name")
 
@@ -426,7 +447,7 @@ struct YamadoriFindProfileView: View {
                 if let treeID = find.linkedTreeID {
                     NavigationLink(value: MobileRoute.tree(treeID)) {
                         Text("Open Yamadori Tree")
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                     }
                 }
             }
@@ -506,7 +527,7 @@ struct YamadoriFindProfileView: View {
     private func evaluationField(_ label: String, text: Binding<String>) -> some View {
         TextField(label, text: text, axis: .vertical)
             .lineLimit(1...4)
-            .font(FaloTypography.body)
+            .font(FaloTypography.caption)
             .foregroundStyle(BonsaiWorldColors.textPrimary)
             .accessibilityLabel(label)
     }
@@ -523,7 +544,7 @@ struct YamadoriFindProfileView: View {
         Section("Photos") {
             if find.imageIDs.isEmpty {
                 Text("No photos yet.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else {
@@ -569,7 +590,7 @@ struct YamadoriFindProfileView: View {
             Button("Add Photo") {
                 isShowingAddPhotoOptions = true
             }
-            .font(FaloTypography.body)
+            .font(FaloTypography.caption)
             .foregroundStyle(BonsaiWorldColors.accent)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -592,7 +613,7 @@ struct YamadoriFindProfileView: View {
         Section("Observations") {
             if ordered.isEmpty {
                 Text("No observations yet.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else {
@@ -602,7 +623,7 @@ struct YamadoriFindProfileView: View {
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                         Text(observation.text)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .padding(.vertical, FaloSpacing.xSmall)
@@ -621,7 +642,7 @@ struct YamadoriFindProfileView: View {
                 Button("Add Observation") {
                     isShowingAddObservation = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.accent)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -637,7 +658,7 @@ struct YamadoriFindProfileView: View {
         Section("History") {
             if ordered.isEmpty {
                 Text("No history yet.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else {
@@ -647,7 +668,7 @@ struct YamadoriFindProfileView: View {
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                         Text(entry.note.isEmpty ? entry.kind.title : "\(entry.kind.title) — \(entry.note)")
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .padding(.vertical, FaloSpacing.xSmall)

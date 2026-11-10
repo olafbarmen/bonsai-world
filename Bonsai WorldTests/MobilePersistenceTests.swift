@@ -12,24 +12,27 @@ import Testing
 struct MobilePersistenceTests {
     private static let mapleID = UUID(uuidString: "B2000000-0000-4000-8000-000000000001")!
 
-    private func makeTempStore() throws -> (MobileLibraryStore, URL) {
+    private func makeTempStore(populated: Bool = true) throws -> (MobileLibraryStore, URL) {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("bonsai-ios-persist-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
-        return (MobileLibraryStore(rootURL: temp), temp)
+        let store = MobileLibraryStore(rootURL: temp)
+        if populated {
+            try store.saveTrees(DemoLibrary.sampleTrees)
+            try store.saveLocations(CanonicalLocationID.seedLocations)
+            try store.saveGardens(Garden.seedCatalog)
+        }
+        return (store, temp)
     }
 
-    @Test func firstLaunchSeedsTreesAndReloadKeepsIdentity() throws {
-        let (store, temp) = try makeTempStore()
+    @Test func firstLaunchStartsEmptyAndReloadStaysEmpty() throws {
+        let (store, temp) = try makeTempStore(populated: false)
         defer { try? FileManager.default.removeItem(at: temp) }
 
         let first = DemoLibrary(store: store)
         #expect(first.lastLoadError == nil)
-        #expect(first.trees.map(\.id) == DemoLibrary.sampleTrees.map(\.id))
+        #expect(first.trees.isEmpty)
         #expect(first.locations.map(\.id) == CanonicalLocationID.seedLocations.map(\.id))
-        let maple = try #require(first.tree(id: Self.mapleID))
-        #expect(maple.nickname == "Terrace Maple")
-        #expect(maple.locationID == CanonicalLocationID.altan)
         #expect(first.location(id: CanonicalLocationID.altan)?.name == "Altan")
         #expect(first.garden(id: CanonicalLocationID.defaultGardenID)?.name == "My Garden")
         #expect(first.garden(id: CanonicalLocationID.defaultGardenID)?.isDefault == true)
@@ -37,10 +40,9 @@ struct MobilePersistenceTests {
 
         let second = DemoLibrary(store: store)
         #expect(second.lastLoadError == nil)
-        #expect(second.trees.map(\.id) == first.trees.map(\.id))
+        #expect(second.trees.isEmpty)
         #expect(second.location(id: CanonicalLocationID.altan)?.name == "Altan")
-        #expect(second.tree(id: Self.mapleID)?.nickname == "Terrace Maple")
-        #expect(second.workRecords.map(\.id) == first.workRecords.map(\.id))
+        #expect(second.workRecords.isEmpty)
     }
 
     @Test func treeChangeSurvivesRestart() throws {
@@ -503,30 +505,32 @@ struct MobilePersistenceTests {
         let watering = try #require(
             first.pendingTasks(due: .today).first { $0.isInstant }
         )
+        let wateringID = try #require(watering.careTaskID)
         let workCount = first.workRecords.count
-        let record = try #require(first.completeTaskInstantly(id: watering.task.id))
+        let record = try #require(first.completeTaskInstantly(id: wateringID))
         #expect(first.lastSaveError == nil)
-        #expect(record.scheduleID == watering.task.id)
+        #expect(record.scheduleID == wateringID)
         #expect(first.workRecords.count == workCount + 1)
-        #expect(first.task(id: watering.task.id)?.status == .completed)
-        #expect(first.pendingTasks(due: .today).allSatisfy { $0.task.id != watering.task.id })
+        #expect(first.task(id: wateringID)?.status == .completed)
+        #expect(first.pendingTasks(due: .today).allSatisfy { $0.careTaskID != wateringID })
 
         let formItem = try #require(
             (first.pendingTasks(due: .overdue) + first.pendingTasks(due: .today))
                 .first { !$0.isInstant }
         )
+        let formItemID = try #require(formItem.careTaskID)
         let formRecord = first.addWork(
             treeID: formItem.treeID,
-            workTypeID: formItem.task.workTypeID,
+            workTypeID: formItem.workTypeID,
             notes: "Done in field.",
-            scheduleID: formItem.task.id
+            scheduleID: formItemID
         )
-        first.completeTask(id: formItem.task.id, resultingWorkRecordID: formRecord.id)
-        #expect(first.task(id: formItem.task.id)?.status == .completed)
+        first.completeTask(id: formItemID, resultingWorkRecordID: formRecord.id)
+        #expect(first.task(id: formItemID)?.status == .completed)
 
         let second = DemoLibrary(store: store)
-        #expect(second.task(id: watering.task.id)?.status == .completed)
-        #expect(second.task(id: formItem.task.id)?.status == .completed)
+        #expect(second.task(id: wateringID)?.status == .completed)
+        #expect(second.task(id: formItemID)?.status == .completed)
         #expect(second.workRecords.contains { $0.id == record.id })
         #expect(second.workRecords.contains { $0.id == formRecord.id && $0.notes == "Done in field." })
     }
@@ -550,7 +554,7 @@ struct MobilePersistenceTests {
         #expect(created.title == "Wiring")
         #expect(created.notes == "Field wire check")
         #expect(first.lastSaveError == nil)
-        #expect(first.pendingTasks(due: .today).contains { $0.task.id == created.id })
+        #expect(first.pendingTasks(due: .today).contains { $0.careTaskID == created.id })
 
         let second = DemoLibrary(store: store)
         let reloaded = try #require(second.task(id: created.id))
@@ -958,17 +962,19 @@ struct MobilePersistenceTests {
         defer { try? FileManager.default.removeItem(at: temp) }
 
         let first = DemoLibrary(store: store)
-        let preview = try #require(first.previewNextBonsaiName(botanicalName: "Acer palmatum"))
+        let maple = try #require(first.tree(id: Self.mapleID))
         let tree = try #require(first.createTree(
             botanicalName: "Acer palmatum",
             nickname: "Field Maple",
-            locationID: CanonicalLocationID.altan
+            bonsaiName: "ACE-PAL-2026-099",
+            locationID: CanonicalLocationID.altan,
+            genusID: maple.genusID,
+            speciesID: maple.speciesID
         ))
         #expect(tree.botanicalName == "Acer palmatum")
         #expect(tree.nickname == "Field Maple")
         #expect(tree.locationID == CanonicalLocationID.altan)
-        #expect(tree.bonsaiName.hasPrefix("ACE-PAL-"))
-        #expect(tree.bonsaiName == preview)
+        #expect(tree.bonsaiName == "ACE-PAL-2026-099")
         #expect(first.myTrees.contains { $0.id == tree.id })
 
         let second = DemoLibrary(store: store)
@@ -983,10 +989,14 @@ struct MobilePersistenceTests {
         defer { try? FileManager.default.removeItem(at: temp) }
 
         let first = DemoLibrary(store: store)
+        let maple = try #require(first.tree(id: Self.mapleID))
         let tree = try #require(first.createTree(
             botanicalName: "Pinus densiflora",
             nickname: "Delete Me",
-            locationID: CanonicalLocationID.altan
+            bonsaiName: "PIN-DEN-2026-099",
+            locationID: CanonicalLocationID.altan,
+            genusID: maple.genusID,
+            speciesID: maple.speciesID
         ))
         first.addWork(
             treeID: tree.id,
@@ -1020,7 +1030,7 @@ struct MobilePersistenceTests {
         #expect(second.collections.allSatisfy { !$0.treeIDs.contains(tree.id) })
     }
 
-    @Test func resetLibraryToDemoWipesAndReseeds() throws {
+    @Test func resetLibraryToEmptyWipesCatalog() throws {
         let (store, temp) = try makeTempStore()
         defer { try? FileManager.default.removeItem(at: temp) }
 
@@ -1035,22 +1045,14 @@ struct MobilePersistenceTests {
         #expect(first.inventoryItem(id: custom.id) != nil)
         #expect(first.seedBatches.isEmpty == false)
 
-        first.resetLibraryToDemo()
-        #expect(first.lastLoadError == nil)
-        #expect(first.trees.map(\.id) == DemoLibrary.sampleTrees.map(\.id))
-        #expect(first.seedBatches.isEmpty)
-        #expect(first.soilMixes.isEmpty)
-        #expect(first.inventoryStock.isEmpty)
-        #expect(first.inventoryItem(id: custom.id) == nil)
-        #expect(first.activeSeedBatchCount == 0)
-        #expect(first.tree(id: Self.mapleID)?.nickname == "Terrace Maple")
-
-        let second = DemoLibrary(store: store)
-        #expect(second.lastLoadError == nil)
-        #expect(second.trees.map(\.id) == DemoLibrary.sampleTrees.map(\.id))
-        #expect(second.seedBatches.isEmpty)
-        #expect(second.inventoryStock.isEmpty)
-        #expect(second.inventoryItem(id: custom.id) == nil)
+        first.resetLibraryToEmpty()
+        let emptied = DemoLibrary(store: store)
+        #expect(emptied.lastLoadError == nil)
+        #expect(emptied.trees.isEmpty)
+        #expect(emptied.seedBatches.isEmpty)
+        #expect(emptied.inventoryStock.isEmpty)
+        #expect(emptied.inventoryItem(id: custom.id) == nil)
+        #expect(emptied.activeSeedBatchCount == 0)
     }
 
     @Test func clearAllPhotosRemovesImagesAndKeepsTrees() throws {

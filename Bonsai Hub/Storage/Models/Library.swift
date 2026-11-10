@@ -47,6 +47,8 @@ enum LibraryPackageLayout {
     static let imagesOriginals = "Images/Originals"
     static let imagesHero = "Images/Hero"
     static let imagesThumbnails = "Images/Thumbnails"
+    /// Detail / Overview hero — smaller than Originals, larger than Thumbnails.
+    static let imagesPreviews = "Images/Previews"
     /// Persistent ImageAsset / Tree Photo metadata catalog.
     static let imagesCatalogFileName = "Images/Catalog.json"
     /// Non-destructive presentation crop recipes (Original bytes never modified).
@@ -58,8 +60,12 @@ enum LibraryPackageLayout {
     static let treePhotoSSOTStateFileName = "Database/TreePhotoSSOT.json"
     /// Append-only Tree Measurement History (dated sessions).
     static let treeMeasurementHistoryFileName = "Database/TreeMeasurementHistory.json"
-    /// Tree records for the library (LibraryTreeRepository).
-    static let treesFileName = "Database/Trees.json"
+    /// Tree records for the library (LibraryTreeRepository). Same as `LibraryTreesCatalog.relativePath`.
+    static let treesFileName = LibraryTreesCatalog.relativePath
+    /// Sidecar counts so iPhone can detect a stale Trees.json vs Mac.
+    static let catalogSyncStampFileName = "Database/CatalogSyncStamp.json"
+    /// Compact ZIP of Trees.json for iPhone heal when CloudDocs keeps a stale JSON body.
+    static let treesCatalogZipFileName = LibraryTreesCatalogZip.packageRelativePath
     /// Per-species Bonsai Name sequence high-water marks.
     static let bonsaiNameSequencesFileName = "Database/BonsaiNameSequences.json"
     /// Collection records for the library (LibraryCollectionRepository).
@@ -91,12 +97,18 @@ enum LibraryPackageLayout {
     static let simpleCatalogFileName = "Database/SimpleCatalog.json"
     /// Soil stock quantities (LibrarySoilStockRepository). Catalog types stay in Settings.
     static let soilStockFileName = "Database/SoilStock.json"
+    /// Grower Soil Mix recipes (LibrarySoilMixRepository) — shared with iPhone.
+    static let soilMixesFileName = "Database/SoilMixes.json"
     /// Wire / Tools / Chemicals / Consumables stock (LibraryInventoryStockRepository).
     static let inventoryStockFileName = "Database/InventoryStock.json"
     /// PotBrand / PotMaker records for the library (LibraryPotBrandRepository).
     static let potBrandsFileName = "Database/PotBrandsAndMakers.json"
     /// User Profile fields (name, email, language, profile image ID) — included in ZIP backup.
     static let userProfileFileName = "Database/UserProfile.json"
+    /// Settings → Reference Data flat lists (shared Mac ↔ iPhone envelope).
+    static let referenceCatalogFileName = "Database/ReferenceCatalog.json"
+    /// Botanical Library genus / species / cultivar rows the grower maintains.
+    static let botanicalCatalogFileName = "Database/BotanicalCatalog.json"
     static let documents = "Documents"
     static let cache = "Cache"
     static let backups = "Backups"
@@ -109,6 +121,7 @@ enum LibraryPackageLayout {
             imagesOriginals,
             imagesHero,
             imagesThumbnails,
+            imagesPreviews,
             documents,
             cache,
             backups
@@ -116,7 +129,8 @@ enum LibraryPackageLayout {
     }
 
     /// Personal library catalog files removed by Empty Personal Library.
-    /// Keeps ``metadataFileName``, ``knowledgeResourcesFileName``, and ``potBrandsFileName``.
+    /// Keeps ``metadataFileName``, ``knowledgeResourcesFileName``, ``potBrandsFileName``,
+    /// ``referenceCatalogFileName``, and ``botanicalCatalogFileName``.
     static var personalCatalogRelativePaths: [String] {
         [
             treesFileName,
@@ -130,6 +144,7 @@ enum LibraryPackageLayout {
             tasksFileName,
             schedulesFileName,
             soilStockFileName,
+            soilMixesFileName,
             inventoryStockFileName,
             mediaLibraryFileName,
             simpleCatalogFileName,
@@ -151,6 +166,7 @@ enum LibraryPackageLayout {
             imagesOriginals,
             imagesHero,
             imagesThumbnails,
+            imagesPreviews,
             documents
         ]
     }

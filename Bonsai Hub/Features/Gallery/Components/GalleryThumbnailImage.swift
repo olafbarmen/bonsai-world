@@ -17,6 +17,7 @@ struct GalleryThumbnailImage: View {
 
     @State private var image: Image?
     @State private var didFail = false
+    @State private var retryToken = 0
 
     var body: some View {
         let _ = imageService.presentationRevision
@@ -37,8 +38,12 @@ struct GalleryThumbnailImage: View {
                 }
             }
             .clipped()
-            .task(id: "\(imageID.uuidString)-\(context.rawValue)-\(imageService.presentationRevision)") {
+            .task(id: "\(imageID.uuidString)-\(context.rawValue)-\(imageService.presentationRevision)-\(retryToken)") {
                 await load()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ImageService.missingImageRetry)) { _ in
+                guard didFail else { return }
+                retryToken += 1
             }
     }
 
@@ -50,12 +55,14 @@ struct GalleryThumbnailImage: View {
     }
 
     private func load() async {
-        image = nil
+        // Keep the current pixels while reloading — clearing first caused a full-grid blink
+        // whenever presentationRevision changed.
         didFail = false
         do {
             let nsImage = try await imageService.loadDisplayNSImage(for: imageID, context: context, maxPixelSize: 512)
             image = Image(nsImage: nsImage)
         } catch {
+            image = nil
             didFail = true
         }
     }

@@ -10,7 +10,9 @@ struct YamadoriTransferSheet: View {
     var onTransferred: ((Tree) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppState.self) private var appState
     @Environment(YamadoriService.self) private var yamadoriService
+    @Environment(TreeService.self) private var treeService
     @Environment(ReferenceDataService.self) private var referenceData
 
     @State private var locationID: UUID?
@@ -103,9 +105,15 @@ struct YamadoriTransferSheet: View {
         let genusName = find.genusID.flatMap { id in
             referenceData.genus(id: id)?.name
         } ?? ""
-        let speciesName = find.speciesID.flatMap { id in
-            referenceData.species(id: id)?.name
-        } ?? ""
+        // Species.name is the full binomial in Reference Data — use epithet for Bonsai Name
+        // (same rule as Add Tree), so Larix decidua → LAR-DEC, not LAR-LAR.
+        let speciesName: String = {
+            guard let species = find.speciesID.flatMap({ referenceData.species(id: $0) }) else {
+                return ""
+            }
+            let epithet = species.epithet
+            return epithet.isEmpty ? species.name : epithet
+        }()
         let cultivarName = find.cultivarID.flatMap { id in
             referenceData.cultivar(id: id)?.name
         }
@@ -116,6 +124,8 @@ struct YamadoriTransferSheet: View {
         draft.transferNotes = transferNotes
         draft.copyImages = copyImages
 
+        let beforeFind = yamadoriService.getFind(id: find.id)
+        let beforeTree = beforeFind?.linkedTreeID.flatMap { treeService.getTree(id: $0) }
         do {
             let tree = try yamadoriService.transferToTree(
                 id: find.id,
@@ -127,6 +137,14 @@ struct YamadoriTransferSheet: View {
                 cultivarName: cultivarName,
                 validLocationIDs: Set(referenceData.locations.map(\.id))
             )
+            if let beforeFind, let afterFind = yamadoriService.getFind(id: find.id) {
+                appState.libraryUndo.noteTransfer(
+                    beforeFind: beforeFind,
+                    beforeTree: beforeTree,
+                    afterFind: afterFind,
+                    afterTree: tree
+                )
+            }
             onTransferred?(tree)
             dismiss()
         } catch {

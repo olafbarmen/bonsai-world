@@ -3,7 +3,7 @@
 //  Bonsai World
 //
 //  Same cases as Mac `AppTheme` so `BonsaiWorldColors` compiles on iOS.
-//  Mobile V1 stays on Light; Mac remains the source of Appearance settings.
+//  Theme is set in Settings → Appearance (shared UserDefaults key with Mac).
 //
 
 import Foundation

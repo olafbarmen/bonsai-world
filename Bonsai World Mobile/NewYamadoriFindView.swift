@@ -21,7 +21,7 @@ struct NewYamadoriFindView: View {
             Form {
                 Section {
                     TextField("Name", text: $displayName)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Name")
                 } footer: {

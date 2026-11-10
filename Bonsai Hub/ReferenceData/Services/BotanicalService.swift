@@ -4,7 +4,7 @@
 //
 //  Hierarchical Genus → Species → Cultivar management for Botanical Library.
 //  Platform-independent service. Views must not touch ReferencePreviewData.
-//  No persistence.
+//  Mac persists via ``LibraryBotanicalCatalogRepository`` → BotanicalCatalog.json.
 //
 
 import Foundation
@@ -13,10 +13,60 @@ import Observation
 @Observable
 @MainActor
 final class BotanicalService {
-    private let store: ReferencePreviewData
+    private let store: any BotanicalMutableStore
+    /// Optional disk write (iPhone DemoLibrary / shared handlers).
+    private var persistHandler: (() -> Void)?
+#if os(macOS)
+    private var botanicalCatalogRepository: LibraryBotanicalCatalogRepository?
+#endif
 
-    init(store: ReferencePreviewData) {
+    init(store: some BotanicalMutableStore) {
         self.store = store
+    }
+
+    /// Convenience for iPhone Botanical Library (seeded PreviewData until attached to disk).
+    convenience init() {
+        self.init(store: BotanicalCatalog())
+    }
+
+    /// iPhone / tests: called after each botanical mutation.
+    func setPersistHandler(_ handler: (() -> Void)?) {
+        persistHandler = handler
+    }
+
+    /// Applies a loaded package catalog into this service’s store.
+    func replaceCatalog(_ catalog: LibraryBotanicalCatalog) {
+        catalog.apply(to: store)
+    }
+
+    /// Snapshot for writing `BotanicalCatalog.json`.
+    func makeLibraryCatalog() -> LibraryBotanicalCatalog {
+        LibraryBotanicalCatalog.from(store: store)
+    }
+
+#if os(macOS)
+    /// Loads `Database/BotanicalCatalog.json` when present; otherwise seeds the file
+    /// from in-memory PreviewData so ZIP backups include botanical lists.
+    func attachLibraryBotanicalCatalogRepository(_ repository: LibraryBotanicalCatalogRepository) {
+        botanicalCatalogRepository = repository
+        if let catalog = repository.load() {
+            catalog.apply(to: store)
+        } else {
+            persistBotanicalCatalogIfNeeded()
+        }
+    }
+#endif
+
+    /// Writes botanical lists to the open library (for ZIP / safety backup).
+    func flushBotanicalCatalogToOpenLibrary() {
+        persistBotanicalCatalogIfNeeded()
+    }
+
+    private func persistBotanicalCatalogIfNeeded() {
+#if os(macOS)
+        botanicalCatalogRepository?.persist(from: store)
+#endif
+        persistHandler?()
     }
 
     var revision: Int { store.revision }
@@ -209,6 +259,7 @@ final class BotanicalService {
         }
 
         store.noteMutation()
+        persistBotanicalCatalogIfNeeded()
         return true
     }
 
@@ -222,6 +273,7 @@ final class BotanicalService {
             mutate(&store.cultivars, id: selection.id) { $0.isActive = isActive }
         }
         store.noteMutation()
+        persistBotanicalCatalogIfNeeded()
     }
 
     /// Deletes the focus and cascades: Genus → Species → Cultivars; Species → Cultivars.
@@ -239,6 +291,7 @@ final class BotanicalService {
             store.cultivars.removeAll { $0.id == selection.id }
         }
         store.noteMutation()
+        persistBotanicalCatalogIfNeeded()
     }
 
     // MARK: - Private

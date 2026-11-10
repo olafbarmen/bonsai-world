@@ -10,7 +10,7 @@ struct MobileFertilizerGuidesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: FaloSpacing.xLarge) {
                 Text(FertilizerGuides.openingLine)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
 
                 card(title: "Before you fertilize") {
@@ -21,7 +21,7 @@ struct MobileFertilizerGuidesView: View {
                         labeled(intent.stage, intent.action)
                     }
                     Text(FertilizerGuides.lookAtTheTree)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                 }
 
@@ -51,13 +51,14 @@ struct MobileFertilizerGuidesView: View {
 
                 VStack(alignment: .leading, spacing: FaloSpacing.medium) {
                     Text("Pine — special timing")
-                        .font(FaloTypography.sectionHeading)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                     bulletCard(title: "Single-flush pine", points: FertilizerGuides.pineSingleFlush)
                     bulletCard(title: "Double-flush pine", points: FertilizerGuides.pineDoubleFlush)
                     Text(FertilizerGuides.pineWhy)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                 }
 
@@ -71,16 +72,17 @@ struct MobileFertilizerGuidesView: View {
 
                 card(title: "The bottom line") {
                     Text(FertilizerGuides.bottomLine)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                 }
 
                 Text(FertilizerGuides.inDepthTitle)
-                    .font(FaloTypography.pageTitle)
+                    .font(FaloTypography.caption)
+                    .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Text(FertilizerGuides.inDepthLead)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
 
                 inDepthCards(FertilizerGuides.inDepthStages)
@@ -88,17 +90,17 @@ struct MobileFertilizerGuidesView: View {
                 card(title: "When to start") {
                     if let first = FertilizerGuides.inDepthStartParagraphs.first {
                         Text(first)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     ForEach(FertilizerGuides.inDepthStartSigns, id: \.self) { item in
                         Text("· \(item)")
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     ForEach(Array(FertilizerGuides.inDepthStartParagraphs.dropFirst()), id: \.self) { paragraph in
                         Text(paragraph)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                 }
@@ -106,34 +108,38 @@ struct MobileFertilizerGuidesView: View {
                 card(title: "When to reduce and stop") {
                     ForEach(FertilizerGuides.inDepthStopParagraphs, id: \.self) { paragraph in
                         Text(paragraph)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                 }
 
                 Text("Fertilizer types")
-                    .font(FaloTypography.sectionHeading)
+                    .font(FaloTypography.caption)
+                    .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 inDepthCards(FertilizerGuides.inDepthTypes)
 
                 Text("The tree changes the answer")
-                    .font(FaloTypography.sectionHeading)
+                    .font(FaloTypography.caption)
+                    .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 inDepthCards(FertilizerGuides.inDepthSpecies)
 
                 Text("A simple decision")
-                    .font(FaloTypography.sectionHeading)
+                    .font(FaloTypography.caption)
+                    .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 inDepthCards(FertilizerGuides.inDepthDecision)
                 Text(FertilizerGuides.inDepthDecisionClose)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
 
                 Text("Common mistakes")
-                    .font(FaloTypography.sectionHeading)
+                    .font(FaloTypography.caption)
+                    .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 inDepthCards(FertilizerGuides.inDepthMistakes)
@@ -142,6 +148,7 @@ struct MobileFertilizerGuidesView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Fertilizer Guides")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func matrix(
@@ -153,7 +160,8 @@ struct MobileFertilizerGuidesView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.medium) {
             Text(title)
-                .font(FaloTypography.sectionHeading)
+                .font(FaloTypography.caption)
+                .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             if let note {
@@ -164,7 +172,7 @@ struct MobileFertilizerGuidesView: View {
             ForEach(rows) { row in
                 VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                     Text(row.leading)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     ForEach(Array(row.cells.enumerated()), id: \.offset) { index, cell in
@@ -178,7 +186,7 @@ struct MobileFertilizerGuidesView: View {
             }
             if let why {
                 Text(why)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
             }
         }
@@ -189,17 +197,17 @@ struct MobileFertilizerGuidesView: View {
             self.card(title: card.title) {
                 if let lead = card.lead, !lead.isEmpty {
                     Text(lead)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                 }
                 ForEach(card.paragraphs, id: \.self) { paragraph in
                     Text(paragraph)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                 }
                 ForEach(card.bullets, id: \.self) { bullet in
                     Text("· \(bullet)")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                 }
             }
@@ -210,7 +218,7 @@ struct MobileFertilizerGuidesView: View {
         card(title: title) {
             ForEach(points, id: \.self) { point in
                 Text("· \(point)")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
             }
         }
@@ -219,7 +227,8 @@ struct MobileFertilizerGuidesView: View {
     private func card<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             Text(title)
-                .font(FaloTypography.sectionHeading)
+                .font(FaloTypography.caption)
+                .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             content()
@@ -237,7 +246,7 @@ struct MobileFertilizerGuidesView: View {
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
             }
             Text(value)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
         }
         .accessibilityElement(children: .combine)

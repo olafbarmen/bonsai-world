@@ -5,6 +5,7 @@
 //  Field New Tree — same registration as Mac New Tree.
 //
 
+import PhotosUI
 import SwiftUI
 
 struct NewTreeView: View {
@@ -38,6 +39,9 @@ struct NewTreeView: View {
     @State private var treeStageID: UUID?
     @State private var gardenID: UUID?
     @State private var locationID: UUID?
+    @State private var winterLocationID: UUID?
+    @State private var placementStrategy: TreePlacementStrategy = .seasonal
+    @State private var seasonPlacement: TreeSeasonPlacement = .summer
     @State private var lightConditionID: UUID?
     @State private var soilMixID: UUID?
     @State private var potTypeID: UUID?
@@ -63,6 +67,11 @@ struct NewTreeView: View {
     @State private var didLoadInitial = false
     @State private var isShowingNewLocation = false
     @State private var isMapPickerPresented = false
+    @State private var pendingPhotos: [PendingTreePhoto] = []
+    @State private var isShowingAddPhotoOptions = false
+    @State private var isPhotoPickerPresented = false
+    @State private var photoPickerItem: PhotosPickerItem?
+    @State private var isShowingCamera = false
 
     private var speciesChoices: [Species] {
         guard let genusID else { return [] }
@@ -152,7 +161,7 @@ struct NewTreeView: View {
             Form {
                 Section("General") {
                     TextField("Nickname", text: $nickname)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .accessibilityLabel("Nickname")
 
                     catalogPicker("Genus", selection: $genusID, placeholder: "Select Genus", items: genera)
@@ -161,15 +170,17 @@ struct NewTreeView: View {
                     catalogPicker("Cultivar", selection: $cultivarID, placeholder: "Select Cultivar", items: cultivarChoices)
                         .disabled(speciesID == nil)
 
+                    addPhotoRow
+
                     LabeledContent("Botanical Name") {
                         Text(botanicalName.isEmpty ? "Select Genus and Species" : botanicalName)
-                            .font(FaloTypography.body)
                             .foregroundStyle(botanicalName.isEmpty ? BonsaiWorldColors.textSecondary : BonsaiWorldColors.textPrimary)
                     }
+                    .font(FaloTypography.caption)
 
                     if isBonsaiNameOverridden {
                         TextField("Bonsai Name", text: $bonsaiName)
-                            .font(FaloTypography.body.monospaced())
+                            .font(FaloTypography.caption.monospaced())
                             .accessibilityLabel("Bonsai Name")
                         if library.isBonsaiNameInUse(bonsaiName) {
                             Text("That Bonsai Name is already used.")
@@ -183,9 +194,10 @@ struct NewTreeView: View {
                     } else {
                         LabeledContent("Bonsai Name") {
                             Text(generatedBonsaiName.isEmpty ? "Select Genus and Species" : generatedBonsaiName)
-                                .font(FaloTypography.body.monospaced())
+                                .font(FaloTypography.caption.monospaced())
                                 .foregroundStyle(generatedBonsaiName.isEmpty ? BonsaiWorldColors.textSecondary : BonsaiWorldColors.textPrimary)
                         }
+                        .font(FaloTypography.caption)
                         Button("Change…") {
                             showBonsaiNameOverrideAlert = true
                         }
@@ -207,7 +219,26 @@ struct NewTreeView: View {
                                 .tag(Optional(garden.id))
                         }
                     }
+                    .font(FaloTypography.caption)
                     .accessibilityLabel("Garden")
+
+                    Picker("Placement strategy", selection: $placementStrategy) {
+                        ForEach(TreePlacementStrategy.allCases) { strategy in
+                            Text(strategy.title).tag(strategy)
+                        }
+                    }
+                    .font(FaloTypography.caption)
+                    .accessibilityLabel("Placement strategy")
+
+                    if placementStrategy == .seasonal {
+                        Picker("Season", selection: $seasonPlacement) {
+                            ForEach(TreeSeasonPlacement.allCases) { season in
+                                Text(season.title).tag(season)
+                            }
+                        }
+                        .font(FaloTypography.caption)
+                        .accessibilityLabel("Season")
+                    }
 
                     if locationsForGarden.isEmpty {
                         Text("Empty")
@@ -217,20 +248,32 @@ struct NewTreeView: View {
                         }
                         .accessibilityLabel("New Location")
                     } else {
-                        Picker("Location (list)", selection: $locationID) {
-                            Text("Select Location").tag(Optional<UUID>.none)
+                        Picker("Home", selection: $locationID) {
+                            Text("Select Home").tag(Optional<UUID>.none)
                             ForEach(locationsForGarden) { location in
                                 Text(location.name).tag(Optional(location.id))
                             }
                         }
-                        .accessibilityLabel("Location")
+                        .font(FaloTypography.caption)
+                        .accessibilityLabel("Home")
+
+                        if placementStrategy == .seasonal {
+                            Picker("Winter", selection: $winterLocationID) {
+                                Text("Select Winter Location").tag(Optional<UUID>.none)
+                                ForEach(locationsForGarden) { location in
+                                    Text(location.name).tag(Optional(location.id))
+                                }
+                            }
+                            .font(FaloTypography.caption)
+                            .accessibilityLabel("Winter")
+                        }
                     }
 
-                    Button("Select on Map") {
+                    Button("Select Home on Map") {
                         isMapPickerPresented = true
                     }
                     .disabled(gardenID == nil)
-                    .accessibilityLabel("Select on Map")
+                    .accessibilityLabel("Select Home on Map")
 
                     catalogPicker(
                         "Light Condition",
@@ -243,7 +286,7 @@ struct NewTreeView: View {
                 } header: {
                     Text("Growing")
                 } footer: {
-                    Text("Select on Map is preferred. Trees never store coordinates — the Location owns the map position.")
+                    Text("Always outdoors stays at Home. Seasonal moves Standing now between Home and Winter. Create Soil Mixes in Settings → Soil Mixes.")
                         .font(FaloTypography.caption)
                 }
 
@@ -251,6 +294,7 @@ struct NewTreeView: View {
                     Section {
                         ForEach(manualCollections) { collection in
                             Toggle(collection.name, isOn: collectionBinding(collection.id))
+                                .font(FaloTypography.caption)
                         }
                     } header: {
                         Text("Collections")
@@ -267,7 +311,9 @@ struct NewTreeView: View {
                             Text(value.title).tag(Optional(value))
                         }
                     }
+                    .font(FaloTypography.caption)
                     DatePicker("Acquisition Date", selection: $acquisitionDate, displayedComponents: .date)
+                        .font(FaloTypography.caption)
                     catalogPicker(
                         "Acquisition Method",
                         selection: $acquisitionMethodID,
@@ -275,23 +321,29 @@ struct NewTreeView: View {
                         items: acquisitionMethods
                     )
                     TextField(sourceFieldLabel, text: $acquisitionSourceName)
+                        .font(FaloTypography.caption)
                         .accessibilityLabel(sourceFieldLabel)
                     TextField("Purchase Price (\(regional.currency.code))", text: $purchasePriceText)
+                        .font(FaloTypography.caption)
                         .keyboardType(.decimalPad)
                         .accessibilityLabel("Purchase Price (\(regional.currency.code))")
                     Text("Optional. Saved for later — Economy is not built yet.")
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                     TextField("Acquisition Notes", text: $acquisitionNotes, axis: .vertical)
+                        .font(FaloTypography.caption)
                         .lineLimit(2...4)
                 }
 
                 Section {
                     Toggle("Last repotted known", isOn: $knowsLastRepotted)
+                        .font(FaloTypography.caption)
                     if knowsLastRepotted {
                         DatePicker("Last repotted", selection: $lastRepottedDate, displayedComponents: .date)
+                            .font(FaloTypography.caption)
                     }
                     Toggle("Plan next repot", isOn: $plansRepottingInterval)
+                        .font(FaloTypography.caption)
                     if plansRepottingInterval {
                         Stepper(value: $repottingIntervalYears, in: 1...20) {
                             Text(
@@ -299,6 +351,7 @@ struct NewTreeView: View {
                                     ? "Every 1 year"
                                     : "Every \(repottingIntervalYears) years"
                             )
+                            .font(FaloTypography.caption)
                         }
                     }
                 } header: {
@@ -310,8 +363,10 @@ struct NewTreeView: View {
 
                 Section {
                     Toggle("Enter measurements", isOn: $isMeasurementsExpanded.animation())
+                        .font(FaloTypography.caption)
                     if isMeasurementsExpanded {
                         DatePicker("Measurement Date", selection: $measurementDate, displayedComponents: .date)
+                            .font(FaloTypography.caption)
                         measurementField("Height", role: .height, text: $heightText)
                         measurementField("Crown Width", role: .width, text: $crownWidthText)
                         measurementField("Nebari Width", role: .width, text: $nebariWidthText)
@@ -369,7 +424,7 @@ struct NewTreeView: View {
                     bonsaiName = generatedBonsaiName
                 }
             } message: {
-                Text("Bonsai Name is generated as GEN-SPE-CUL-YYYY-NNN from genus, species, cultivar, and acquisition year. After you save, it cannot be changed. Use a custom name only if this tree already has one.")
+                Text("Bonsai Name is generated from genus, species, optional cultivar, and acquisition year (with cultivar: GEN-SPE-CUL-YYYY-NNN; without: GEN-SPE-YYYY-NNN). After you save, it cannot be changed. Use a custom name only if this tree already has one.")
             }
             .alert("Could Not Add Tree", isPresented: $saveFailed) {
                 Button("OK", role: .cancel) {}
@@ -378,7 +433,10 @@ struct NewTreeView: View {
             }
             .onChange(of: gardenID) { _, _ in
                 if let locationID, !locationsForGarden.contains(where: { $0.id == locationID }) {
-                    self.locationID = locationsForGarden.first?.id
+                    self.locationID = nil
+                }
+                if let winterLocationID, !locationsForGarden.contains(where: { $0.id == winterLocationID }) {
+                    self.winterLocationID = nil
                 }
             }
             .sheet(isPresented: $isMapPickerPresented) {
@@ -386,11 +444,29 @@ struct NewTreeView: View {
                     MobileSelectOnMapSheet(gardenID: gardenID, locationID: $locationID)
                 }
             }
-            .sheet(isPresented: $isShowingNewLocation, onDismiss: {
-                if locationID == nil {
-                    locationID = locationsForGarden.first?.id
+            .confirmationDialog("Add Photo", isPresented: $isShowingAddPhotoOptions, titleVisibility: .visible) {
+                if MobilePhotoImport.isCameraAvailable {
+                    Button("Take Photo") { isShowingCamera = true }
                 }
-            }) {
+                Button("Choose from Photos") { isPhotoPickerPresented = true }
+                Button("Cancel", role: .cancel) {}
+            }
+            .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoPickerItem, matching: .images)
+            .onChange(of: photoPickerItem) { _, newItem in
+                guard let newItem else { return }
+                Task { await importPickedItem(newItem) }
+            }
+            .fullScreenCover(isPresented: $isShowingCamera) {
+                MobileCameraPicker(
+                    onImage: { image in
+                        isShowingCamera = false
+                        importCameraImage(image)
+                    },
+                    onCancel: { isShowingCamera = false }
+                )
+                .ignoresSafeArea()
+            }
+            .sheet(isPresented: $isShowingNewLocation) {
                 NewLocationView { id in
                     locationID = id
                     if let garden = library.location(id: id)?.gardenID {
@@ -410,6 +486,7 @@ struct NewTreeView: View {
                 Text(mix.name).tag(Optional(mix.id))
             }
         }
+        .font(FaloTypography.caption)
         .accessibilityLabel("Soil Mix")
     }
 
@@ -420,11 +497,12 @@ struct NewTreeView: View {
         items: [Item]
     ) -> some View {
         Picker(title, selection: selection) {
-            Text(placeholder).tag(Optional<UUID>.none)
+            Text(placeholder).font(FaloTypography.caption).tag(Optional<UUID>.none)
             ForEach(items) { item in
-                Text(item.name).tag(Optional(item.id))
+                Text(item.name).font(FaloTypography.caption).tag(Optional(item.id))
             }
         }
+        .font(FaloTypography.caption)
         .accessibilityLabel(title)
     }
 
@@ -446,21 +524,17 @@ struct NewTreeView: View {
         genera = GenusPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
         speciesAll = SpeciesPreviewData.all
         cultivarsAll = CultivarPreviewData.all
-        styles = StylePreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        sizeClasses = SizeClassPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        treeStages = TreeStagePreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        lightConditions = LightConditionPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        potTypes = PotTypePreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        acquisitionMethods = AcquisitionMethodPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        styles = library.orderedStyles
+        sizeClasses = library.orderedSizeClasses
+        treeStages = library.orderedTreeStages
+        lightConditions = library.orderedLightConditions
+        potTypes = library.orderedPotTypes
+        acquisitionMethods = library.orderedAcquisitionMethods
 
         gardenID = library.defaultGarden?.id
         if let initialLocationID, let location = library.location(id: initialLocationID) {
             locationID = location.id
             gardenID = location.gardenID
-        } else if let gardenID {
-            locationID = library.locations(inGarden: gardenID).first?.id
-        } else {
-            locationID = library.orderedLocations.first?.id
         }
         didLoadInitial = true
     }
@@ -478,6 +552,7 @@ struct NewTreeView: View {
         let unit = MobileRegionalPreferences.unitLabel(role: role, system: regional.measurementSystem)
         let labeled = "\(title) (\(unit))"
         return TextField(labeled, text: text)
+            .font(FaloTypography.caption)
             .keyboardType(.decimalPad)
             .accessibilityLabel(labeled)
     }
@@ -517,6 +592,10 @@ struct NewTreeView: View {
             soilMixID: soilMixID,
             potTypeID: potTypeID,
             lightConditionID: lightConditionID,
+            homeLocationID: locationID,
+            winterLocationID: placementStrategy == .seasonal ? winterLocationID : nil,
+            placementStrategy: placementStrategy,
+            seasonPlacement: seasonPlacement,
             propagation: propagation,
             acquisitionDate: acquisitionDate,
             acquisitionMethodID: acquisitionMethodID,
@@ -552,8 +631,80 @@ struct NewTreeView: View {
         for collectionID in selectedCollectionIDs {
             library.addTree(tree.id, to: collectionID)
         }
+        for photo in pendingPhotos {
+            _ = library.addPhoto(
+                to: tree.id,
+                jpegData: photo.jpeg,
+                width: photo.width,
+                height: photo.height,
+                fileName: photo.fileName
+            )
+        }
         onCreated(tree.id)
         dismiss()
+    }
+
+    private var addPhotoRow: some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.small) {
+            Button("Add Photo") {
+                isShowingAddPhotoOptions = true
+            }
+            .font(FaloTypography.caption)
+            .foregroundStyle(BonsaiWorldColors.accent)
+            .accessibilityLabel("Add Photo")
+            .accessibilityHint("Take a photo or choose from Photos")
+
+            ForEach(pendingPhotos) { photo in
+                HStack(spacing: FaloSpacing.small) {
+                    Image(uiImage: photo.preview)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 44, height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+                        .accessibilityLabel("Photo")
+                    Spacer(minLength: FaloSpacing.small)
+                    Button {
+                        pendingPhotos.removeAll { $0.id == photo.id }
+                    } label: {
+                        Image(systemName: "minus.circle.fill")
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove photo")
+                }
+            }
+        }
+    }
+
+    private func importPickedItem(_ item: PhotosPickerItem) async {
+        photoPickerItem = nil
+        guard let jpeg = await MobilePhotoImport.jpeg(from: item),
+              let preview = UIImage(data: jpeg.data)
+        else { return }
+        pendingPhotos.append(
+            PendingTreePhoto(
+                jpeg: jpeg.data,
+                width: jpeg.width,
+                height: jpeg.height,
+                fileName: jpeg.fileName,
+                preview: preview
+            )
+        )
+    }
+
+    private func importCameraImage(_ image: UIImage) {
+        guard let jpeg = MobilePhotoImport.jpeg(from: image, fileName: "camera.jpg"),
+              let preview = UIImage(data: jpeg.data)
+        else { return }
+        pendingPhotos.append(
+            PendingTreePhoto(
+                jpeg: jpeg.data,
+                width: jpeg.width,
+                height: jpeg.height,
+                fileName: jpeg.fileName,
+                preview: preview
+            )
+        )
     }
 
     private func acquisitionSourceLabel(methodName: String?) -> String {
@@ -572,6 +723,15 @@ struct NewTreeView: View {
         default: "Source Name"
         }
     }
+}
+
+private struct PendingTreePhoto: Identifiable {
+    let id = UUID()
+    let jpeg: Data
+    let width: Int
+    let height: Int
+    let fileName: String
+    let preview: UIImage
 }
 
 private protocol NewTreeCatalogRow: Identifiable where ID == UUID {

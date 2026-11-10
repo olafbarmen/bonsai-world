@@ -14,6 +14,7 @@ struct CareSeasonalView: View {
     @Environment(TaskService.self) private var taskService
     @Environment(WorkService.self) private var workService
     @Environment(ImageService.self) private var imageService
+    @Environment(SeasonalPrepService.self) private var seasonalPrep
 
     @State private var registerTreeID: UUID?
     @State private var isRegisterPresented = false
@@ -22,6 +23,10 @@ struct CareSeasonalView: View {
 
     private var needsOccurrences: [TaskOccurrence] {
         taskService.pendingSeasonalOccurrences()
+    }
+
+    private var prepTasks: [CareTask] {
+        seasonalPrep.pendingPrepTasks()
     }
 
     private var recentSeasonal: [WorkRecord] {
@@ -47,6 +52,7 @@ struct CareSeasonalView: View {
             VStack(alignment: .leading, spacing: FaloSpacing.xxLarge + FaloSpacing.large) {
                 CarePageIntro(pageKey: "seasonal", helpBody: CarePageHelp.seasonal)
                 headerActions
+                SeasonalPrepHintBanner(tasks: prepTasks)
 
                 CareTwoColumnLayout {
                     needsCard

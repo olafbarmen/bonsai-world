@@ -16,11 +16,10 @@ struct PostponeOccurrenceSheet: View {
 
     @State private var count = 1
     @State private var unit: TaskPostpone.Unit = .days
+    @State private var dueDate = TaskPostpone.earliestDue()
     @State private var errorMessage: String?
 
-    private var dueDate: Date {
-        TaskPostpone.date(from: occurrence.dueDate, count: count, unit: unit)
-    }
+    private var earliestDue: Date { TaskPostpone.earliestDue() }
 
     var body: some View {
         NavigationStack {
@@ -45,9 +44,12 @@ struct PostponeOccurrenceSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    LabeledContent("New due date") {
-                        Text(dueDate, style: .date)
-                    }
+                    DatePicker(
+                        "New due date",
+                        selection: $dueDate,
+                        in: earliestDue...,
+                        displayedComponents: .date
+                    )
                 }
 
                 if let errorMessage {
@@ -69,13 +71,21 @@ struct PostponeOccurrenceSheet: View {
                         .buttonStyle(.borderedProminent)
                 }
             }
+            .onAppear { applyRelativePostpone() }
+            .onChange(of: count) { _, _ in applyRelativePostpone() }
+            .onChange(of: unit) { _, _ in applyRelativePostpone() }
         }
-        .frame(minWidth: 400, minHeight: 320)
+        .frame(minWidth: 400, minHeight: 360)
+    }
+
+    private func applyRelativePostpone() {
+        dueDate = TaskPostpone.date(from: occurrence.dueDate, count: count, unit: unit)
     }
 
     private func save() {
+        let due = max(Calendar.current.startOfDay(for: dueDate), earliestDue)
         do {
-            try taskService.postponeOccurrence(occurrence, to: dueDate)
+            try taskService.postponeOccurrence(occurrence, to: due)
             onFinished()
             dismiss()
         } catch {

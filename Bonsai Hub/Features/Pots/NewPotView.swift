@@ -16,6 +16,7 @@ struct NewPotView: View {
     @Environment(AppSettings.self) private var appSettings
     @Environment(PotService.self) private var potService
     @Environment(ReferenceDataService.self) private var referenceData
+    @Environment(ImageImportService.self) private var imageImportService
 
     @State private var name = ""
     @State private var potTypeID: UUID?
@@ -40,6 +41,9 @@ struct NewPotView: View {
     @State private var purchaseNotes = ""
 
     @State private var notes = ""
+    @State private var primaryImageID: UUID?
+    @State private var imageIDs: [UUID] = []
+    @State private var selectedImageID: UUID?
 
     private var system: MeasurementSystem { appSettings.measurementSystem }
 
@@ -94,6 +98,16 @@ struct NewPotView: View {
                     Text("Brand / Kiln and Maker / Potter come from Settings → Pot Brands & Makers. Add a Brand or Maker there first if you don't see it here.")
                         .font(FaloTypography.caption)
                 }
+
+                StockDraftPhotosSection(
+                    primaryImageID: $primaryImageID,
+                    imageIDs: $imageIDs,
+                    selectedImageID: $selectedImageID,
+                    onAddImage: addImage,
+                    onDropImageFiles: { sources in
+                        Task { await importDroppedImages(sources) }
+                    }
+                )
 
                 DisclosureGroup("Physical", isExpanded: $isPhysicalExpanded) {
                     TextField("Material", text: $material)
@@ -184,9 +198,50 @@ struct NewPotView: View {
             notes: notes
         )
         guard let created = try? potService.createPot(fromDraft: draft) else { return }
+        attachDraftPhotos(to: created.id)
         dismiss()
         appState.dismissPotEditor()
         appState.selectedSection = .inventoryPots
         appState.selectedPotID = created.id
+    }
+
+    private func addImage() {
+        Task {
+            guard let asset = try? await imageImportService.importGalleryImageFromFinder() else { return }
+            attach(asset)
+        }
+    }
+
+    private func importDroppedImages(_ sources: [ImageDropSource]) async {
+        for source in sources {
+            guard let asset = try? await imageImportService.importImage(from: source, asPrimary: false) else { continue }
+            attach(asset)
+        }
+    }
+
+    private func attach(_ asset: ImageAsset) {
+        if !imageIDs.contains(asset.id) {
+            imageIDs.append(asset.id)
+        }
+        if primaryImageID == nil {
+            primaryImageID = asset.id
+        }
+        selectedImageID = asset.id
+    }
+
+    private func attachDraftPhotos(to potID: UUID) {
+        guard !imageIDs.isEmpty else { return }
+        if let primary = primaryImageID ?? imageIDs.first {
+            try? potService.setPrimaryImage(potID: potID, imageID: primary)
+        }
+        guard var pot = potService.getPot(id: potID) else { return }
+        var changed = false
+        for id in imageIDs where !pot.imageIDs.contains(id) {
+            pot.imageIDs.append(id)
+            changed = true
+        }
+        if changed {
+            _ = try? potService.updatePot(pot)
+        }
     }
 }

@@ -52,7 +52,7 @@ struct InventoryItemProfileView: View {
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.small) {
                     TextField("Name", text: $name)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Name")
                     if let item, library.isInventoryLowStock(item) {
@@ -71,7 +71,7 @@ struct InventoryItemProfileView: View {
                 .accessibilityLabel("Kind")
 
                 TextField("Quantity", text: $quantityText)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .keyboardType(.decimalPad)
                     .accessibilityLabel("Quantity")
@@ -81,7 +81,7 @@ struct InventoryItemProfileView: View {
                         adjustQuantity(by: -1)
                     } label: {
                         Text("−")
-                            .font(FaloTypography.body.weight(.semibold))
+                            .font(FaloTypography.caption.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
@@ -91,7 +91,7 @@ struct InventoryItemProfileView: View {
                         adjustQuantity(by: 1)
                     } label: {
                         Text("+")
-                            .font(FaloTypography.body.weight(.semibold))
+                            .font(FaloTypography.caption.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
@@ -99,7 +99,7 @@ struct InventoryItemProfileView: View {
                 }
 
                 TextField("Minimum", text: $minimumText)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .keyboardType(.decimalPad)
                     .accessibilityLabel("Minimum")
@@ -112,7 +112,7 @@ struct InventoryItemProfileView: View {
                 Button("Delete Item", role: .destructive) {
                     confirmDelete = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityLabel("Delete Item")

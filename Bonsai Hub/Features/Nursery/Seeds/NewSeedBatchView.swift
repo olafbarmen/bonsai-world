@@ -14,6 +14,7 @@ struct NewSeedBatchView: View {
 
     @State private var search = ""
     @State private var selectedSpeciesID: UUID?
+    @State private var nickname = ""
     @State private var seedCount = "50"
     @State private var source = ""
     @State private var seedYear = Calendar.current.component(.year, from: Date())
@@ -52,12 +53,35 @@ struct NewSeedBatchView: View {
                             }
                         }
                     }
-                    if let selectedProfile {
+                }
+                if let selectedProfile {
+                    Section("Recommended process") {
                         Text(selectedProfile.treatmentType.title)
                             .foregroundStyle(.secondary)
+                        ForEach(selectedProfile.treatmentPhasesForStart) { step in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(step.type.title)
+                                if step.isOptional {
+                                    Text("optional")
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let days = step.durationLabel {
+                                    Text("Advised: \(days)")
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let temp = step.temperatureLabel {
+                                    Text(temp)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.caption)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
                 Section("Batch") {
+                    TextField("Nickname", text: $nickname)
+                        .help("Optional personal name for this batch — same role as Tree Nickname")
                     TextField("Number of seeds", text: $seedCount)
                     TextField("Source", text: $source)
                     TextField("Seed year", value: $seedYear, format: .number.grouping(.never))
@@ -106,6 +130,7 @@ struct NewSeedBatchView: View {
                     speciesID: profile.speciesID,
                     botanicalName: profile.scientificName,
                     commonName: profile.commonName,
+                    nickname: nickname,
                     initialSeedCount: count,
                     source: source,
                     collectionDate: nil,

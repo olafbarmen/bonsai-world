@@ -43,7 +43,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				SeedStratification/SeedStratificationCatalog.swift,
-				SeedStratification/SeedStratificationCatalogData.swift,
 			);
 			target = A1B2C3D0301B000100000003 /* Bonsai World */;
 		};
@@ -53,7 +52,6 @@
 				Models/LocationReference.swift,
 				PreviewData/LocationReferencePreviewData.swift,
 				PreviewData/ReferencePreviewData.swift,
-				Services/BotanicalService.swift,
 				Services/ReferenceDataManager.swift,
 				Services/ReferenceDataService.swift,
 			);
@@ -588,7 +586,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Mac Developer";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = "";
 				"DEVELOPMENT_TEAM[sdk=macosx*]" = 9WV5826D66;
 				ENABLE_PREVIEWS = YES;
@@ -619,10 +617,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Bonsai Hub/Bonsai_Hub.entitlements";
-				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = 9WV5826D66;
 				ENABLE_PREVIEWS = YES;
 				EXCLUDED_SOURCE_FILE_NAMES = (
@@ -721,13 +718,14 @@
 				CODE_SIGN_ENTITLEMENTS = "Bonsai World Mobile/Bonsai_World.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 32;
 				DEVELOPMENT_TEAM = 9WV5826D66;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Bonsai World";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Bonsai World uses the camera to photograph a tree in the field.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Bonsai World uses your location to place a pin on a Location or Yamadori Find.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Bonsai World saves the photo to your camera roll.";
 				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -758,13 +756,14 @@
 				CODE_SIGN_ENTITLEMENTS = "Bonsai World Mobile/Bonsai_World.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 32;
 				DEVELOPMENT_TEAM = 9WV5826D66;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Bonsai World";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Bonsai World uses the camera to photograph a tree in the field.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Bonsai World uses your location to place a pin on a Location or Yamadori Find.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Bonsai World saves the photo to your camera roll.";
 				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

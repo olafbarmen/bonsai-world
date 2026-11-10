@@ -30,6 +30,9 @@ final class AppSettings {
     private static let greenhouseSpringReminderMonthKey = "falo.appSettings.greenhouseSpringReminderMonth"
     private static let greenhouseSpringReminderDayKey = "falo.appSettings.greenhouseSpringReminderDay"
     private static let fertilizerBagsIntervalWeeksKey = "falo.appSettings.fertilizerBagsIntervalWeeks"
+    private static let libraryBackupReminderIntervalKey = "falo.appSettings.libraryBackupReminderInterval"
+    private static let lastLibraryBackupAtKey = "falo.appSettings.lastLibraryBackupAt"
+    private static let libraryBackupReminderPostponedUntilKey = "falo.appSettings.libraryBackupReminderPostponedUntil"
 
     var currency: AppCurrency {
         didSet {
@@ -198,6 +201,75 @@ final class AppSettings {
         }
     }
 
+    /// How often to remind the grower to save a ZIP backup — default weekly.
+    var libraryBackupReminderInterval: LibraryBackupReminderInterval {
+        didSet {
+            guard libraryBackupReminderInterval != oldValue else { return }
+            UserDefaults.standard.set(
+                libraryBackupReminderInterval.rawValue,
+                forKey: Self.libraryBackupReminderIntervalKey
+            )
+        }
+    }
+
+    /// Last successful ZIP backup that contained trees (this Mac).
+    var lastLibraryBackupAt: Date? {
+        didSet {
+            guard lastLibraryBackupAt != oldValue else { return }
+            if let lastLibraryBackupAt {
+                UserDefaults.standard.set(lastLibraryBackupAt, forKey: Self.lastLibraryBackupAtKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.lastLibraryBackupAtKey)
+            }
+        }
+    }
+
+    /// When set and still in the future, the launch modal stays quiet (Postpone).
+    var libraryBackupReminderPostponedUntil: Date? {
+        didSet {
+            guard libraryBackupReminderPostponedUntil != oldValue else { return }
+            if let libraryBackupReminderPostponedUntil {
+                UserDefaults.standard.set(
+                    libraryBackupReminderPostponedUntil,
+                    forKey: Self.libraryBackupReminderPostponedUntilKey
+                )
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.libraryBackupReminderPostponedUntilKey)
+            }
+        }
+    }
+
+    /// True when a ZIP backup reminder should be shown (Library Management + launch modal).
+    var isLibraryBackupReminderDue: Bool {
+        guard let days = libraryBackupReminderInterval.intervalDays else { return false }
+        if let postponed = libraryBackupReminderPostponedUntil, postponed > Date() {
+            return false
+        }
+        guard let last = lastLibraryBackupAt else { return true }
+        return Date().timeIntervalSince(last) >= Double(days) * 24 * 60 * 60
+    }
+
+    /// Call after a ZIP backup finishes successfully.
+    func noteLibraryBackupCompleted(at date: Date = .now) {
+        libraryBackupReminderPostponedUntil = nil
+        lastLibraryBackupAt = date
+    }
+
+    /// “Not this time” — wait a full reminder interval before asking again.
+    func noteLibraryBackupSkippedThisTime(at date: Date = .now) {
+        libraryBackupReminderPostponedUntil = nil
+        lastLibraryBackupAt = date
+    }
+
+    /// “Postpone” — hide the modal for one week, then ask again if still due.
+    func noteLibraryBackupPostponed(from date: Date = .now, days: Int = 7) {
+        libraryBackupReminderPostponedUntil = Calendar.current.date(
+            byAdding: .day,
+            value: days,
+            to: date
+        ) ?? date.addingTimeInterval(Double(days) * 24 * 60 * 60)
+    }
+
     init(
         currency: AppCurrency? = nil,
         measurementSystem: MeasurementSystem? = nil,
@@ -215,7 +287,10 @@ final class AppSettings {
         springCareReminderDay: Int? = nil,
         greenhouseSpringReminderMonth: Int? = nil,
         greenhouseSpringReminderDay: Int? = nil,
-        fertilizerBagsIntervalWeeks: Int? = nil
+        fertilizerBagsIntervalWeeks: Int? = nil,
+        libraryBackupReminderInterval: LibraryBackupReminderInterval? = nil,
+        lastLibraryBackupAt: Date? = nil,
+        libraryBackupReminderPostponedUntil: Date? = nil
     ) {
         self.currency = currency
             ?? UserDefaults.standard.string(forKey: Self.currencyKey).flatMap(AppCurrency.init)
@@ -297,7 +372,58 @@ final class AppSettings {
             let stored = UserDefaults.standard.object(forKey: Self.fertilizerBagsIntervalWeeksKey) as? Int
             self.fertilizerBagsIntervalWeeks = min(26, max(1, stored ?? 6))
         }
+        self.libraryBackupReminderInterval = libraryBackupReminderInterval
+            ?? UserDefaults.standard.string(forKey: Self.libraryBackupReminderIntervalKey)
+            .flatMap(LibraryBackupReminderInterval.init)
+            ?? .everyWeek
+        if let lastLibraryBackupAt {
+            self.lastLibraryBackupAt = lastLibraryBackupAt
+        } else {
+            self.lastLibraryBackupAt = UserDefaults.standard.object(forKey: Self.lastLibraryBackupAtKey) as? Date
+        }
+        if let libraryBackupReminderPostponedUntil {
+            self.libraryBackupReminderPostponedUntil = libraryBackupReminderPostponedUntil
+        } else {
+            self.libraryBackupReminderPostponedUntil =
+                UserDefaults.standard.object(forKey: Self.libraryBackupReminderPostponedUntilKey) as? Date
+        }
         BonsaiWorldColors.apply(self.theme)
         ExperienceEditionStore.apply(self.experienceEdition)
+    }
+
+    /// Bumps when Settings → Care changes an on/off or a species / seasonal date.
+    var careAutomationEpoch = 0
+
+    func noteCareAutomation() {
+        careAutomationEpoch += 1
+    }
+}
+
+/// How often Library Management reminds the grower to save a ZIP backup.
+enum LibraryBackupReminderInterval: String, CaseIterable, Identifiable, Sendable {
+    case everyWeek
+    case everyTwoWeeks
+    case everyMonth
+    case off
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .everyWeek: "Every week"
+        case .everyTwoWeeks: "Every 2 weeks"
+        case .everyMonth: "Every month"
+        case .off: "Off"
+        }
+    }
+
+    /// `nil` means never due.
+    var intervalDays: Int? {
+        switch self {
+        case .everyWeek: 7
+        case .everyTwoWeeks: 14
+        case .everyMonth: 30
+        case .off: nil
+        }
     }
 }

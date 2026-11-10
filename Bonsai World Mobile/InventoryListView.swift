@@ -11,6 +11,7 @@ struct InventoryListView: View {
     @Environment(DemoLibrary.self) private var library
 
     var initialLowOnly: Bool = false
+    var initialKind: InventoryStockKind? = nil
     var onCreatedItem: ((UUID) -> Void)? = nil
 
     @State private var lowOnly = false
@@ -21,6 +22,9 @@ struct InventoryListView: View {
 
     private var baseItems: [InventoryStockItem] {
         var items = lowOnly ? library.lowInventoryStock : library.orderedInventoryStock
+        if let initialKind {
+            items = items.filter { $0.kind == initialKind }
+        }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             items = items.filter { $0.name.localizedCaseInsensitiveContains(query) }
@@ -45,8 +49,8 @@ struct InventoryListView: View {
                 stockList
             }
         }
-        .navigationTitle("Inventory")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle(initialKind?.title ?? "Inventory")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search name")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -72,7 +76,7 @@ struct InventoryListView: View {
                 onCreatedItem?(id)
             }
         }) {
-            NewInventoryItemView { id in
+            NewInventoryItemView(initialKind: initialKind ?? .consumable) { id in
                 pendingCreatedID = id
             }
         }
@@ -93,14 +97,14 @@ struct InventoryListView: View {
             if baseItems.isEmpty {
                 Section {
                     Text(emptyFilterMessage)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                     if lowOnly {
                         Button("Show all") {
                             lowOnly = false
                         }
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.accent)
                         .listRowBackground(BonsaiWorldColors.surface)
                         .accessibilityLabel("Show all")
@@ -108,19 +112,19 @@ struct InventoryListView: View {
                     Button("New Item") {
                         isShowingNew = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .listRowBackground(BonsaiWorldColors.surface)
                     .accessibilityLabel("New Item")
                 }
             } else {
-                ForEach(InventoryStockKind.allCases) { kind in
+                ForEach(visibleKinds) { kind in
                     let items = baseItems.filter { $0.kind == kind }
                     if items.isEmpty {
                         if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !lowOnly {
                             Section(kind.title) {
                                 Text("Empty")
-                                    .font(FaloTypography.body)
+                                    .font(FaloTypography.caption)
                                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                                     .listRowBackground(BonsaiWorldColors.surface)
                             }
@@ -162,6 +166,11 @@ struct InventoryListView: View {
         .background(BonsaiWorldColors.canvas)
     }
 
+    private var visibleKinds: [InventoryStockKind] {
+        if let initialKind { return [initialKind] }
+        return InventoryStockKind.allCases
+    }
+
     private var emptyFilterMessage: String {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
@@ -186,7 +195,7 @@ struct InventoryListView: View {
         VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
             HStack(spacing: FaloSpacing.small) {
                 Text(item.name)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                 if library.isInventoryLowStock(item) {

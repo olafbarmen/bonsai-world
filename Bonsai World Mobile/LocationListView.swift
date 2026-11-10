@@ -33,7 +33,7 @@ struct LocationListView: View {
             }
         }
         .navigationTitle("Locations")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New Location") {
@@ -73,10 +73,17 @@ struct LocationListView: View {
         let hasPin = location.geographicPosition != nil
         return HStack(alignment: .center, spacing: FaloSpacing.medium) {
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                Text(location.name)
-                    .font(FaloTypography.body)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                HStack(spacing: FaloSpacing.xSmall) {
+                    Text(location.name)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    if location.isSystemSeed {
+                        Text("Seed")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textTertiary)
+                    }
+                }
                 Text(count == 0 ? "Empty" : (count == 1 ? "1 Tree" : "\(count) Trees"))
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textTertiary)
@@ -84,7 +91,7 @@ struct LocationListView: View {
             Spacer(minLength: 0)
             if hasPin {
                 Image(systemName: "mappin.circle.fill")
-                    .font(.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .accessibilityLabel("Has map pin")
             }

@@ -3,9 +3,10 @@
 //  Bonsai World
 //
 //  Garden Profile — persisted Garden + Locations in that Garden.
-//  Opens the existing LocationProfileView.
+//  Map shows Garden Position + Location pins (Mac Gardens / Locations map).
 //
 
+import MapKit
 import SwiftUI
 
 struct GardenProfileView: View {
@@ -18,6 +19,7 @@ struct GardenProfileView: View {
     @State private var confirmDelete = false
     @State private var isShowingNewLocation = false
     @State private var pendingCreatedLocationID: UUID?
+    @State private var isEditingGarden = false
 
     private var garden: Garden? { library.garden(id: gardenID) }
 
@@ -43,7 +45,8 @@ struct GardenProfileView: View {
             Section {
                 VStack(alignment: .leading, spacing: FaloSpacing.small) {
                     Text(garden.name)
-                        .font(FaloTypography.pageTitle)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     if garden.isDefault {
                         Text("Default")
@@ -64,12 +67,12 @@ struct GardenProfileView: View {
                 Section("Climate") {
                     if let hemisphere = garden.hemisphere {
                         LabeledContent("Hemisphere", value: hemisphere.title)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .listRowBackground(BonsaiWorldColors.surface)
                     }
                     if let season = garden.season {
                         LabeledContent("Season", value: season.title)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .listRowBackground(BonsaiWorldColors.surface)
                         Text(season.summary)
                             .font(FaloTypography.caption)
@@ -93,16 +96,48 @@ struct GardenProfileView: View {
                 }
             }
 
+            Section("Map") {
+                let pins = gardenMapPins(garden: garden, locations: locationsHere)
+                if pins.isEmpty {
+                    Text("No pin")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        .listRowBackground(BonsaiWorldColors.surface)
+                } else {
+                    GardenProfileMap(pins: pins)
+                        .listRowInsets(EdgeInsets(
+                            top: FaloSpacing.small,
+                            leading: FaloSpacing.medium,
+                            bottom: FaloSpacing.small,
+                            trailing: FaloSpacing.medium
+                        ))
+                        .listRowBackground(BonsaiWorldColors.surface)
+                }
+
+                Button {
+                    isEditingGarden = true
+                } label: {
+                    Text("Edit Map")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .listRowBackground(BonsaiWorldColors.surface)
+                .accessibilityLabel("Edit Map")
+                .accessibilityHint("Place or move the Garden Position pin")
+            }
+
             Section("Locations") {
                 if locationsHere.isEmpty {
                     Text("Empty")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                     Button("New Location") {
                         isShowingNewLocation = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -124,7 +159,7 @@ struct GardenProfileView: View {
                     Button("Delete Garden", role: .destructive) {
                         confirmDelete = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .listRowBackground(BonsaiWorldColors.surface)
@@ -140,11 +175,14 @@ struct GardenProfileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: MobileRoute.editGarden(garden.id)) {
-                    Text("Edit")
+                Button("Edit") {
+                    isEditingGarden = true
                 }
                 .accessibilityLabel("Edit Garden")
             }
+        }
+        .navigationDestination(isPresented: $isEditingGarden) {
+            EditGardenView(gardenID: garden.id)
         }
         .confirmationDialog(
             "Delete this garden?",
@@ -186,10 +224,17 @@ struct GardenProfileView: View {
         let hasPin = location.geographicPosition != nil
         return HStack(alignment: .center, spacing: FaloSpacing.medium) {
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                Text(location.name)
-                    .font(FaloTypography.body)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                HStack(spacing: FaloSpacing.xSmall) {
+                    Text(location.name)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    if location.isSystemSeed {
+                        Text("Seed")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textTertiary)
+                    }
+                }
                 Text(count == 0 ? "Empty" : (count == 1 ? "1 Tree" : "\(count) Trees"))
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textTertiary)
@@ -197,7 +242,7 @@ struct GardenProfileView: View {
             Spacer(minLength: 0)
             if hasPin {
                 Image(systemName: "mappin.circle.fill")
-                    .font(.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .accessibilityLabel("Has map pin")
             }
@@ -215,13 +260,107 @@ struct GardenProfileView: View {
 
     private func profileLine(_ text: String) -> some View {
         Text(text)
-            .font(FaloTypography.body)
+            .font(FaloTypography.caption)
             .foregroundStyle(BonsaiWorldColors.textPrimary)
             .listRowBackground(BonsaiWorldColors.surface)
     }
 
     private func trimmed(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func gardenMapPins(garden: Garden, locations: [Location]) -> [GardenProfileMapPin] {
+        var pins: [GardenProfileMapPin] = []
+        if let latitude = garden.latitude, let longitude = garden.longitude {
+            pins.append(GardenProfileMapPin(
+                id: garden.id,
+                title: garden.name,
+                latitude: latitude,
+                longitude: longitude,
+                kind: .garden
+            ))
+        }
+        for location in locations {
+            guard let position = location.geographicPosition else { continue }
+            pins.append(GardenProfileMapPin(
+                id: location.id,
+                title: location.name,
+                latitude: position.latitude,
+                longitude: position.longitude,
+                kind: .location
+            ))
+        }
+        return pins
+    }
+}
+
+private struct GardenProfileMapPin: Identifiable {
+    enum Kind {
+        case garden
+        case location
+    }
+
+    let id: UUID
+    let title: String
+    let latitude: Double
+    let longitude: Double
+    let kind: Kind
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
+private struct GardenProfileMap: View {
+    let pins: [GardenProfileMapPin]
+
+    var body: some View {
+        Map(initialPosition: .region(region)) {
+            ForEach(pins) { pin in
+                Marker(
+                    pin.title,
+                    systemImage: pin.kind == .garden ? "house.fill" : "mappin.circle.fill",
+                    coordinate: pin.coordinate
+                )
+                .tint(pin.kind == .garden ? BonsaiWorldColors.statusAttention : BonsaiWorldColors.accent)
+            }
+        }
+        .mapStyle(.standard)
+        .frame(height: 220)
+        .clipShape(RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous))
+        .allowsHitTesting(false)
+        .accessibilityLabel("Garden map with \(pins.count) pins")
+    }
+
+    private var region: MKCoordinateRegion {
+        guard let first = pins.first else {
+            return MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 62, longitude: 10),
+                span: MKCoordinateSpan(latitudeDelta: 8, longitudeDelta: 8)
+            )
+        }
+        guard pins.count > 1 else {
+            return MKCoordinateRegion(
+                center: first.coordinate,
+                span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
+            )
+        }
+        let lats = pins.map(\.latitude)
+        let lons = pins.map(\.longitude)
+        let minLat = lats.min() ?? first.latitude
+        let maxLat = lats.max() ?? first.latitude
+        let minLon = lons.min() ?? first.longitude
+        let maxLon = lons.max() ?? first.longitude
+        let center = CLLocationCoordinate2D(
+            latitude: (minLat + maxLat) / 2,
+            longitude: (minLon + maxLon) / 2
+        )
+        let latDelta = max(0.02, (maxLat - minLat) * 1.6)
+        let lonDelta = max(0.02, (maxLon - minLon) * 1.6)
+        return MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lonDelta)
+        )
     }
 }
 

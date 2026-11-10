@@ -2,7 +2,8 @@
 //  MobileYamadoriMapCard.swift
 //  Bonsai World
 //
-//  Find precise pin — tap to place/move, Use Current Location.
+//  Find / trip precise pin — tap map to place or move.
+//  Pin annotation does not steal taps (that made the marker look stuck).
 //
 
 import CoreLocation
@@ -16,6 +17,7 @@ struct MobileYamadoriMapCard: View {
     var mapHeight: CGFloat = 220
 
     @State private var cameraPosition: MapCameraPosition = .region(Self.defaultRegion)
+    @State private var didFrameInitialPin = false
     @StateObject private var locationHelper = MobileLocationHelper()
 
     private var primaryCoordinate: CLLocationCoordinate2D? {
@@ -26,35 +28,44 @@ struct MobileYamadoriMapCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             MapReader { proxy in
-                Map(position: $cameraPosition) {
+                Map(position: $cameraPosition, interactionModes: [.pan, .zoom, .rotate, .pitch]) {
                     if let primaryCoordinate {
-                        Marker(primaryTitle, systemImage: "mappin.circle.fill", coordinate: primaryCoordinate)
-                            .tint(BonsaiWorldColors.accent)
+                        // Annotation + no hit testing so taps reach the map (Marker ate taps
+                        // on/near the pin, so latitude never changed and the pin looked stuck).
+                        Annotation(primaryTitle, coordinate: primaryCoordinate, anchor: .bottom) {
+                            Image(systemName: "mappin.circle.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(BonsaiWorldColors.accent)
+                                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
                 .mapStyle(.standard)
                 .frame(height: mapHeight)
                 .clipShape(RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous))
                 .onTapGesture { location in
-                    guard let coordinate = proxy.convert(location, from: .local) else { return }
-                    latitude = coordinate.latitude
-                    longitude = coordinate.longitude
-                    cameraPosition = .region(region(around: coordinate))
+                    placePin(at: location, proxy: proxy)
                 }
             }
 
-            Text(primaryCoordinate == nil ? "Tap the map to place a pin." : "Tap the map to move the pin.")
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textSecondary)
+            Text(
+                primaryCoordinate == nil
+                    ? "Tap the map to place a pin."
+                    : "Tap a new spot on the map to move the pin. Pan and zoom freely — the pin stays until you tap."
+            )
+            .font(FaloTypography.caption)
+            .foregroundStyle(BonsaiWorldColors.textSecondary)
 
             Button("Use Current Location") {
                 locationHelper.requestAndLocate { coordinate in
                     latitude = coordinate.latitude
                     longitude = coordinate.longitude
                     cameraPosition = .region(region(around: coordinate, latitudeDelta: 0.01))
+                    didFrameInitialPin = true
                 }
             }
-            .font(FaloTypography.body.weight(.semibold))
+            .font(FaloTypography.caption.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .accessibilityLabel("Use Current Location")
 
@@ -63,8 +74,9 @@ struct MobileYamadoriMapCard: View {
                     latitude = nil
                     longitude = nil
                     cameraPosition = .region(Self.defaultRegion)
+                    didFrameInitialPin = false
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .accessibilityLabel("Clear Pin")
             }
@@ -75,17 +87,36 @@ struct MobileYamadoriMapCard: View {
                     .foregroundStyle(BonsaiWorldColors.textTertiary)
             }
         }
-        .onAppear { syncCamera() }
-        .onChange(of: latitude) { _, _ in syncCamera() }
-        .onChange(of: longitude) { _, _ in syncCamera() }
+        .onAppear {
+            frameInitialPinIfNeeded()
+        }
+        // Parent editors hydrate lat/lon in their own onAppear — may land after
+        // this card's onAppear. Frame once when the first real pin arrives.
+        // Do not re-center on later writes — that snapped the camera while panning.
+        .onChange(of: latitude) { _, _ in
+            frameInitialPinIfNeeded()
+        }
+        .onChange(of: longitude) { _, _ in
+            frameInitialPinIfNeeded()
+        }
     }
 
-    private func syncCamera() {
-        if let primaryCoordinate {
-            cameraPosition = .region(region(around: primaryCoordinate))
-        } else {
-            cameraPosition = .region(Self.defaultRegion)
+    private func placePin(at location: CGPoint, proxy: MapProxy) {
+        guard let coordinate = proxy.convert(location, from: .local) else { return }
+        let wasEmpty = primaryCoordinate == nil
+        latitude = coordinate.latitude
+        longitude = coordinate.longitude
+        // Only jump the camera when placing the first pin; moving keeps the view.
+        if wasEmpty {
+            cameraPosition = .region(region(around: coordinate))
+            didFrameInitialPin = true
         }
+    }
+
+    private func frameInitialPinIfNeeded() {
+        guard !didFrameInitialPin, let primaryCoordinate else { return }
+        cameraPosition = .region(region(around: primaryCoordinate))
+        didFrameInitialPin = true
     }
 
     private func region(around coordinate: CLLocationCoordinate2D, latitudeDelta: Double = 0.08) -> MKCoordinateRegion {

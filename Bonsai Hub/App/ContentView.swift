@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.undoManager) private var undoManager
     @Environment(AppSettings.self) private var appSettings
     @Environment(TreeService.self) private var treeService
     @Environment(ReferenceDataService.self) private var referenceData
@@ -16,6 +17,7 @@ struct ContentView: View {
     @Environment(ImageService.self) private var imageService
     @Environment(PotService.self) private var potService
     @Environment(YamadoriService.self) private var yamadoriService
+    @Environment(StorageService.self) private var storageService
 
     /// Dashboard uses a two-column shell (sidebar + workspace).
     private var isDashboardSelected: Bool {
@@ -46,6 +48,11 @@ struct ContentView: View {
         default:
             false
         }
+    }
+
+    /// Knowledge → BonsAI — sidebar + full-width assistant.
+    private var isKnowledgeBonsAISelected: Bool {
+        appState.selectedSection == .knowledgeBonsAI
     }
 
     /// Knowledge → Bonsai Handbook — sidebar + full-width reading view.
@@ -144,6 +151,27 @@ struct ContentView: View {
             splitDetail { twoColumnWorkspace }
         }
         .bonsaiWorldChrome()
+        .onAppear {
+            appState.libraryUndo.undoManager = undoManager
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let warning = storageService.foreignWriterWarning {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text(warning)
+                        .font(.callout)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.95))
+            }
+        }
+        .task(id: appState.selectedSection) {
+            storageService.refreshForeignWriterWarning()
+        }
         .sheet(item: $appState.locationEditor) { mode in
             LocationEditorView(mode: mode)
         }
@@ -193,10 +221,13 @@ struct ContentView: View {
                 .environment(taskService)
                 .environment(imageService)
         }
-        .onChange(of: appState.selectedSection) { _, newValue in
+        .onChange(of: appState.selectedSection) { oldValue, newValue in
             // Sidebar already wrote `selectedSection`. Defer dependent clears so we
             // do not mutate AppState during the List selection view update.
             Task { @MainActor in
+                if newValue == .dashboard, oldValue != .dashboard {
+                    appState.dashboardScrollIdentity = UUID()
+                }
                 appState.handleSelectedSectionChange(newValue)
             }
         }
@@ -207,6 +238,7 @@ struct ContentView: View {
     private var twoColumnWorkspace: some View {
         if isDashboardSelected {
             DashboardView()
+                .id(appState.dashboardScrollIdentity)
         } else if isMediaImagesSelected {
             mediaImagesContent
         } else if isTreesSectionSelected {
@@ -215,6 +247,8 @@ struct ContentView: View {
             yamadoriContent
         } else if isTasksSectionSelected {
             tasksContent
+        } else if isKnowledgeBonsAISelected {
+            BonsAIMacHost()
         } else if isKnowledgeHandbookSelected {
             BonsaiHandbookView()
         } else if isKnowledgeCareCalendarSelected {
@@ -426,6 +460,9 @@ struct ContentView: View {
             // Unreachable while Stock Report uses the two-column shell.
             EmptyView()
 
+        case .knowledgeBonsAI:
+            // Unreachable while `isKnowledgeBonsAISelected` uses the two-column shell.
+            EmptyView()
         case .knowledgeQuickGuides, .knowledgeVideos, .knowledgeCourses, .knowledgeFAQ, .knowledgeExternalLinks:
             // Unreachable while knowledge resource routes use the two-column shell.
             EmptyView()
@@ -539,6 +576,8 @@ struct ContentView: View {
             ExperienceEditionSettingsView()
         case .notifications:
             NotificationsSettingsView()
+        case .care:
+            CareSettingsView()
         case .social:
             SocialSettingsView()
         case .libraryManagement:

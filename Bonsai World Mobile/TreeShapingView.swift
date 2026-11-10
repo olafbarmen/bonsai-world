@@ -60,7 +60,7 @@ struct TreeShapingView: View {
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                 HStack {
                     Text(area.title)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     Spacer(minLength: 0)

@@ -31,8 +31,11 @@ final class StorageService {
     /// Recently opened libraries (newest first), for Switch Library.
     private(set) var recentLibraries: [RecentLibraryEntry] = []
 
-    /// Single-writer warning when another device updated the iCloud lease recently (A1).
+    /// Single-writer warning when another device updated the iCloud lease recently (A1 / S3).
     private(set) var foreignWriterWarning: String?
+
+    /// Temporary bypass after Settings → Write anyway (S3).
+    private var libraryWriteBypassUntil: Date?
 
     /// When this Mac last wrote the shared image catalog or an original file.
     private(set) var lastImageWriteAt: Date?
@@ -95,7 +98,7 @@ final class StorageService {
         UserDefaults.standard.set(LibraryLocationKind.iCloudDrive.rawValue, forKey: Self.lastLibraryKindKey)
         UserDefaults.standard.removeObject(forKey: Self.lastLibraryBookmarkKey)
         refreshForeignWriterWarning()
-        touchWriterLease()
+        // Do not touch the writer lease on open — that can write nil counts over a phone lease.
     }
 
     /// Points storage at an on-disk library root and stores a security-scoped bookmark.
@@ -165,15 +168,69 @@ final class StorageService {
         LibraryLocationKind.selectable
     }
 
-    /// Updates the single-writer lease after a successful library write path (iCloud).
-    func touchWriterLease() {
+    /// Updates the single-writer lease after a successful Trees.json write (iCloud).
+    /// Never lowers counts. Skips when the existing lease cannot be read.
+    func touchWriterLease(treeCount: Int? = nil, myTreesCount: Int? = nil) {
         guard libraryLocationConfiguration.kind == .iCloudDrive else { return }
-        let lease = LibraryWriterLease(deviceName: Self.localDeviceName)
-        guard let data = try? JSONEncoder().encode(lease) else { return }
-        try? provider.savePackageFile(
-            relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath,
-            data: data
+        let leasePath = BonsaiWorldICloudLibrary.writerLeaseRelativePath
+        var retainedTreeCount = treeCount
+        var retainedMyTreesCount = myTreesCount
+        if packageFileExists(relativePath: leasePath) {
+            let existingData: Data?
+            do {
+                existingData = try provider.loadPackageFile(relativePath: leasePath)
+            } catch {
+                return
+            }
+            guard let existingData else { return }
+            guard let existing = try? JSONDecoder().decode(LibraryWriterLease.self, from: existingData) else {
+                return
+            }
+            retainedTreeCount = max(retainedTreeCount ?? 0, existing.treeCount ?? 0)
+            if retainedTreeCount == 0 { retainedTreeCount = existing.treeCount }
+            retainedMyTreesCount = max(retainedMyTreesCount ?? 0, existing.myTreesCount ?? 0)
+            if retainedMyTreesCount == 0 { retainedMyTreesCount = existing.myTreesCount }
+            if (existing.treeCount ?? 0) > 0,
+               (retainedTreeCount ?? 0) < (existing.treeCount ?? 0) {
+                return
+            }
+        }
+        let lease = LibraryWriterLease(
+            deviceName: Self.localDeviceName,
+            treeCount: retainedTreeCount,
+            myTreesCount: retainedMyTreesCount
         )
+        guard let data = try? JSONEncoder().encode(lease) else { return }
+        try? savePackageFile(relativePath: leasePath, data: data)
+        foreignWriterWarning = nil
+    }
+
+    /// Allows catalog writes for one minute despite a foreign lease (Settings → Write anyway).
+    func allowLibraryWriteDespiteForeignLease(duration: TimeInterval = 60) {
+        libraryWriteBypassUntil = Date().addingTimeInterval(duration)
+        foreignWriterWarning = nil
+    }
+
+    /// Throws when another device holds an active writer lease (unless bypassed).
+    func beginLibraryCatalogWrite() throws {
+        guard libraryLocationConfiguration.kind == .iCloudDrive else { return }
+        if let until = libraryWriteBypassUntil, until > Date() {
+            return
+        }
+        libraryWriteBypassUntil = nil
+        guard let data = try? provider.loadPackageFile(
+            relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath
+        ),
+              let lease = try? JSONDecoder().decode(LibraryWriterLease.self, from: data)
+        else {
+            foreignWriterWarning = nil
+            return
+        }
+        if lease.isForeignActive(comparedTo: Self.localDeviceName) {
+            let message = lease.blockedWriteMessage(comparedTo: Self.localDeviceName)
+            foreignWriterWarning = message
+            throw StorageError.foreignWriterActive(message)
+        }
         foreignWriterWarning = nil
     }
 
@@ -189,8 +246,7 @@ final class StorageService {
             return
         }
         if lease.isForeignActive(comparedTo: Self.localDeviceName) {
-            foreignWriterWarning =
-                "“\(lease.deviceName)” used this library recently. Avoid editing on Mac and iPhone at the same time."
+            foreignWriterWarning = lease.blockedWriteMessage(comparedTo: Self.localDeviceName)
         }
     }
 
@@ -216,12 +272,82 @@ final class StorageService {
         try provider.loadLibraryMetadata()
     }
 
-    func savePackageFile(relativePath: String, data: Data) throws {
+    /// True when the path is on disk, including an iCloud placeholder that has not downloaded.
+    func packageFileExists(relativePath: String) -> Bool {
+        guard let root = libraryPackageRootURL else { return false }
+        let url = root.appendingPathComponent(relativePath, isDirectory: false)
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Evidence that this package is a real grower library (not a brand-new empty one).
+    func libraryHasGrowerFiles() -> Bool {
+        if [
+            LibraryPackageLayout.imagesCatalogFileName,
+            LibraryPackageLayout.yamadoriFileName,
+            LibraryPackageLayout.workFileName,
+            LibraryPackageLayout.collectionsFileName,
+            LibraryPackageLayout.catalogSyncStampFileName,
+            LibraryPackageLayout.treesCatalogZipFileName,
+            BonsaiWorldICloudLibrary.writerLeaseRelativePath
+        ].contains(where: { packageFileExists(relativePath: $0) }) {
+            return true
+        }
+        if let data = try? loadPackageFile(relativePath: LibraryPackageLayout.catalogSyncStampFileName),
+           let count = LibraryCatalogOverwriteGuard.itemCount(
+            relativePath: LibraryPackageLayout.catalogSyncStampFileName,
+            data: data
+           ),
+           count > 0 {
+            return true
+        }
+        return false
+    }
+
+    /// Writes a package file. Protected catalogs check the writer lease and refuse
+    /// empty / catastrophic shrinks unless `allowEmptyOverwrite` is set (Empty Personal).
+    /// A file that exists but cannot be read is never replaced.
+    func savePackageFile(
+        relativePath: String,
+        data: Data,
+        allowEmptyOverwrite: Bool = false
+    ) throws {
+        if packageFileExists(relativePath: relativePath) {
+            let existing: Data?
+            do {
+                existing = try provider.loadPackageFile(relativePath: relativePath)
+            } catch {
+                throw StorageError.catalogOverwriteRefused(
+                    "Kept \(relativePath) — could not read it. Refused to replace it."
+                )
+            }
+            if existing == nil {
+                throw StorageError.catalogOverwriteRefused(
+                    "Kept \(relativePath) — it is not on this Mac yet. Refused to replace it."
+                )
+            }
+            if LibraryCatalogOverwriteGuard.isProtected(relativePath) {
+                try beginLibraryCatalogWrite()
+                if !allowEmptyOverwrite {
+                    do {
+                        try LibraryCatalogOverwriteGuard.validate(
+                            relativePath: relativePath,
+                            existing: existing,
+                            incoming: data
+                        )
+                    } catch let error as LibraryCatalogOverwriteGuard.Refusal {
+                        throw StorageError.catalogOverwriteRefused(error.localizedDescription)
+                    }
+                }
+            }
+        } else if LibraryCatalogOverwriteGuard.isProtected(relativePath) {
+            try beginLibraryCatalogWrite()
+        }
+
         try provider.savePackageFile(relativePath: relativePath, data: data)
         if relativePath == LibraryPackageLayout.imagesCatalogFileName {
             lastImageWriteAt = Date()
         }
-        touchWriterLease()
+        // Writer lease is updated only after a Trees.json write with counts — never here.
     }
 
     func loadPackageFile(relativePath: String) throws -> Data? {
@@ -229,8 +355,22 @@ final class StorageService {
     }
 
     func deletePackageFile(relativePath: String) throws {
+        if packageFileExists(relativePath: relativePath) {
+            let existing: Data?
+            do {
+                existing = try provider.loadPackageFile(relativePath: relativePath)
+            } catch {
+                throw StorageError.catalogOverwriteRefused(
+                    "Kept \(relativePath) — could not read it. Refused to delete it."
+                )
+            }
+            if existing == nil {
+                throw StorageError.catalogOverwriteRefused(
+                    "Kept \(relativePath) — it is not on this Mac yet. Refused to delete it."
+                )
+            }
+        }
         try provider.deletePackageFile(relativePath: relativePath)
-        touchWriterLease()
     }
 
     // MARK: - Routed asset operations
@@ -238,7 +378,6 @@ final class StorageService {
     func saveImage(id: StorageAssetID, data: Data, fileExtension: String) async throws {
         try await provider.saveImage(id: id, data: data, fileExtension: fileExtension)
         lastImageWriteAt = Date()
-        touchWriterLease()
     }
 
     func loadImage(id: StorageAssetID, fileExtension: String) async throws -> Data {
@@ -250,6 +389,28 @@ final class StorageService {
 
     func deleteImage(id: StorageAssetID, fileExtension: String) async throws {
         try await provider.deleteImage(id: id, fileExtension: fileExtension)
+        try? provider.deletePackageFile(relativePath: ImageDerivativeKind.thumbnail.relativePath(id: id.id))
+        try? provider.deletePackageFile(relativePath: ImageDerivativeKind.preview.relativePath(id: id.id))
+    }
+
+    /// Loads Thumbnail / Preview JPEG when present and local (nil if missing or dataless).
+    func loadImageDerivative(id: StorageAssetID, kind: ImageDerivativeKind) async throws -> Data? {
+        let relativePath = kind.relativePath(id: id.id)
+        let provider = provider
+        return try await Task.detached(priority: .userInitiated) {
+            try provider.loadPackageFile(relativePath: relativePath)
+        }.value
+    }
+
+    func saveImageDerivative(id: StorageAssetID, kind: ImageDerivativeKind, data: Data) throws {
+        try provider.savePackageFile(relativePath: kind.relativePath(id: id.id), data: data)
+        lastImageWriteAt = Date()
+    }
+
+    func imageDerivativeExists(id: StorageAssetID, kind: ImageDerivativeKind) -> Bool {
+        guard let root = libraryPackageRootURL else { return false }
+        let url = root.appendingPathComponent(kind.relativePath(id: id.id), isDirectory: false)
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     func saveDocument(id: StorageAssetID, data: Data) async throws {

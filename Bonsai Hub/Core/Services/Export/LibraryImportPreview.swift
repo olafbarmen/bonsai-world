@@ -42,12 +42,14 @@ struct LibraryZipImportPreview: Sendable {
     var treeCount: Int
     var libraryFolderName: String
     var destinationPath: String
+    /// Sections present enough to offer in the restore sheet (always full set for a valid package).
+    var availableSections: [LibraryRestoreSection]
 
     var destinationPathDisplay: String {
         (destinationPath as NSString).abbreviatingWithTildeInPath
     }
 
     var summary: String {
-        "The ZIP has \(treeCount) trees. Restoring replaces everything in the open library."
+        "The ZIP has \(treeCount) trees. Everything is checked by default — uncheck any area you want to keep as it is now."
     }
 }

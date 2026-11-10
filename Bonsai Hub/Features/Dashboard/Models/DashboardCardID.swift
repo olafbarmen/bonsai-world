@@ -29,7 +29,7 @@ enum DashboardCardID: String, CaseIterable, Identifiable, Hashable, Codable, Sen
     case knowledge
     /// Live recent Work history.
     case recentWork
-    /// Shaping areas marked In Progress.
+    /// Trees with at least one filled Shaping field.
     case shapingInProgress
 
     var id: Self { self }

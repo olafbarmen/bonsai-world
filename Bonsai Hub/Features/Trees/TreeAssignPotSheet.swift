@@ -17,6 +17,8 @@ struct TreeAssignPotSheet: View {
     let treeID: UUID
     /// When changing an existing assignment, exclude that pot from the list.
     var excludingPotID: UUID? = nil
+    /// When set, the picked pot is returned to the caller instead of being assigned immediately.
+    var onPick: ((UUID) -> Void)? = nil
 
     @State private var selectedPotID: UUID?
     @State private var searchText = ""
@@ -133,6 +135,11 @@ struct TreeAssignPotSheet: View {
 
     private func assign() {
         guard let selectedPotID else { return }
+        if let onPick {
+            onPick(selectedPotID)
+            dismiss()
+            return
+        }
         do {
             try potService.assignPot(selectedPotID, toTreeID: treeID)
             dismiss()

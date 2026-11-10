@@ -165,7 +165,7 @@ enum CarePageHelp {
         Register Placement Work… — log Move, Return Outdoors, Shade, or similar Work on a tree.
 
         Placement Gaps
-        Trees that need a placement decision during active Winter or Spring Care. Open the tree to fix Placement strategy or Season. Seasonal move steps are done in Winter Care / Spring Care checklists.
+        Trees that need a placement decision during active Winter or Spring Care. Select season gaps and set Season in bulk (same pattern as Tasks), or Open a tree. Seasonal move steps are done in Winter Care / Spring Care checklists.
 
         Missing Location
         In-care trees with no Location (or a Location no longer in the catalog). Assign Location on the Tree.
@@ -220,6 +220,9 @@ enum CarePageHelp {
         Buttons
         Add Task… — Seasonal Work Type Task.
         Register Seasonal Work… — log seasonal Work on a tree.
+
+        Seasonal prep
+        Annual library reminders (soil and pots, fertilizer, mesh and tie-wire, winter protection, spring wire check) follow the default Garden’s hemisphere and season. Complete them in Tasks.
 
         Seasonal Tasks Due
         Due items from Tasks with Seasonal Work Types.

@@ -10,6 +10,7 @@
 import SwiftUI
 
 struct CollectionAddTreeSheet: View {
+    @Environment(AppState.self) private var appState
     @Environment(TreeService.self) private var treeService
     @Environment(ImageService.self) private var imageService
     @Environment(\.dismiss) private var dismiss
@@ -95,6 +96,7 @@ struct CollectionAddTreeSheet: View {
     private func addTree(_ treeID: UUID) {
         do {
             try treeService.addTreesToCollection(treeIDs: [treeID], collectionID: collectionID)
+            appState.libraryUndo.noteTreeAddedToCollection(collectionID: collectionID, treeID: treeID)
         } catch {
             errorMessage = error.localizedDescription
         }

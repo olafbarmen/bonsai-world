@@ -51,8 +51,13 @@ struct LocationsListView: View {
         _ = manager.revision
         _ = profile.revision
         let all = referenceData.locations
-        guard let gardenID = browsedGarden?.id else { return all }
-        return all.filter { $0.gardenID == gardenID }
+        let scoped: [LocationReference] = {
+            guard let gardenID = browsedGarden?.id else { return all }
+            return all.filter { $0.gardenID == gardenID }
+        }()
+        return scoped.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     private var selectedLocation: LocationReference? {
@@ -368,8 +373,15 @@ struct LocationsListView: View {
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                 }
             } label: {
-                Text(location.name)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                HStack(spacing: FaloSpacing.xSmall) {
+                    Text(location.name)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    if location.isSystemSeed {
+                        Text("Seed")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .tag(location.id)
             .listRowBackground(

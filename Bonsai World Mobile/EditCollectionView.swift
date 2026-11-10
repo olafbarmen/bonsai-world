@@ -38,12 +38,12 @@ struct EditCollectionView: View {
         Form {
             Section("Identity") {
                 TextField("Collection Name", text: $name)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Collection Name")
 
                 TextField("Description", text: $descriptionText, axis: .vertical)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .lineLimit(3...8)
                     .accessibilityLabel("Description")

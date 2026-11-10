@@ -2,7 +2,7 @@
 //  NewSoilMixView.swift
 //  Bonsai World
 //
-//  Field New Soil Mix — Name, 2–3 component %, Notes.
+//  Field New Soil Mix — Name, component choices, Notes.
 //
 
 import SwiftUI
@@ -15,7 +15,7 @@ struct NewSoilMixView: View {
 
     @State private var name: String = ""
     @State private var notes: String = ""
-    @State private var partLines: [SoilMixPartDraftLine] = SoilMixPartDraftLine.emptyLines()
+    @State private var partLines: [SoilMixPartDraftLine] = [SoilMixPartDraftLine.emptyLine()]
 
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -26,17 +26,17 @@ struct NewSoilMixView: View {
             Form {
                 Section {
                     TextField("Name", text: $name)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Name")
                 }
 
-                SoilMixPartsEditor(lines: $partLines)
+                SoilMixPartsEditor(lines: $partLines, components: library.orderedSoilComponents)
 
                 Section("Notes") {
                     TextEditor(text: $notes)
                         .frame(minHeight: 88)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Notes")
                 }
@@ -63,7 +63,7 @@ struct NewSoilMixView: View {
     }
 
     private func save() {
-        let parts = SoilMixPartDraftLine.toParts(partLines)
+        let parts = SoilMixPartDraftLine.toParts(partLines, components: library.orderedSoilComponents)
         guard let mix = library.addSoilMix(name: name, notes: notes, parts: parts) else { return }
         onCreated(mix.id)
         dismiss()

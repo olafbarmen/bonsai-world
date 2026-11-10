@@ -156,6 +156,33 @@ enum CareCalendarKnowledge {
         }
     }
 
+    /// Local calendar month for a northern-temperate month (season shift, then hemisphere).
+    static func localMonth(
+        temperateMonth: Int,
+        hemisphere: GardenHemisphere,
+        season: GardenSeason
+    ) -> Int {
+        let northern = northernCenter(temperateMonth: temperateMonth, season: season)
+        return northernEquivalent(localMonth: northern, hemisphere: hemisphere)
+    }
+
+    /// Local calendar date for a northern-temperate month/day on the garden clock.
+    static func localDate(
+        temperateMonth: Int,
+        day: Int,
+        year: Int,
+        hemisphere: GardenHemisphere,
+        season: GardenSeason,
+        calendar: Calendar = .current
+    ) -> Date? {
+        let month = localMonth(temperateMonth: temperateMonth, hemisphere: hemisphere, season: season)
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = min(max(day, 1), 28)
+        return calendar.date(from: components).map { calendar.startOfDay(for: $0) }
+    }
+
     /// Where a temperate phase sits in a northern year for this season.
     static func northernCenter(temperateMonth: Int, season: GardenSeason) -> Int {
         switch season {
@@ -306,7 +333,7 @@ enum CareCalendarKnowledge {
         note: "A refined tree and a tree you still want thicker are not on the same cut. Repeating a short cut builds twigs. Letting the shoot run builds the trunk.",
         all: "Water by the pot. Deciduous trees in leaf drink more than pine and juniper. Shade a tree that flags at noon.",
         deciduous: "Refined trees can come back to one or two leaves. Weak trees keep the extension. On a refined Japanese maple, keep the first two leaves as the bud opens. Beech flushes once. Do not defoliate it.",
-        pine: "Single-flush: pinch candles with the fingers when they have extended, strong zones first. Scissors brown the needle tips. Two-flush: leave the candles. Decandling is later.",
+        pine: "Single-flush: pinch candles with the fingers when they have extended, strong zones first. Scissors brown the needle tips. Two-flush: leave the candles. Decandle is later.",
         juniper: "Cut runners back inside the pad. Thin a pad that has closed up. Never strip a branch bare.",
         flowering: "The after-bloom cut is done. Leave the shoots that will flower next year.",
         indoor: "Trim extension. Hold fruiting kinds.",
@@ -321,7 +348,7 @@ enum CareCalendarKnowledge {
         note: "A bone-dry pot often needs two passes. Partial defoliation is a technique for a strong tree that is known to answer, not a habit. Beech is not one of them.",
         all: "Water is the job. Rinse dust off the foliage. Look for caterpillars and mite.",
         deciduous: "Cut shoots that run past the design on trees that flush all season. Full or partial defoliation only on a strong, healthy tree around midsummer.",
-        pine: "Two-flush pines on strong trees can be decandled as candles finish, weak zones left, medium zones before strong zones. Do not decandle a weak tree. Single-flush pinching should be finished or finishing.",
+        pine: "Two-flush pines on strong trees: Decandle as candles finish, weak zones left, medium zones before strong zones. Do not decandle a weak tree. Single-flush pinching should be finished or finishing.",
         juniper: "A second cut of shoots that have run out of the pad.",
         flowering: "Next year's flower buds are setting. Stop pruning those shoots.",
         indoor: "Same trim. More water in a hot room, and a look under the leaf for mite.",
@@ -336,7 +363,7 @@ enum CareCalendarKnowledge {
         note: "Above about 32 °C many trees pause. Leaves are how they cool. That pause is common in a mild or subtropical summer and rare in a cold one.",
         all: "Morning water, and again if the pot is light. Cut off wire where bark has rolled over it. Do not unwind it through the scar.",
         deciduous: "If the tree is stalled in heat, leave the foliage. Trim only shoots that have run past the outline.",
-        pine: "Decandling of smaller or later two-flush pines can run into this month. Leave the second flush alone until it hardens.",
+        pine: "Decandle for smaller or later two-flush pines can run into this month. Leave the second flush alone until it hardens.",
         juniper: "One more cut of runners if they have run. No structural prune in heat.",
         flowering: "Leave them.",
         indoor: "Hot dry air brings spider mite. Rinse, and look under the leaf.",

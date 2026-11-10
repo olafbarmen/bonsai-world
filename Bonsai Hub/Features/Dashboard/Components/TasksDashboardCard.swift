@@ -2,8 +2,8 @@
 //  TasksDashboardCard.swift
 //  Bonsai World
 //
-//  Dashboard Tasks card — live today summary from TaskService, grouped by Work Type.
-//  Same source and date semantics as Tasks Today / Tasks workspace. Read-only entry.
+//  Dashboard Tasks — exclusive horizons: Today (incl. overdue), This Week
+//  (rest of week), Upcoming (after this week, next 60 days).
 //
 
 import SwiftUI
@@ -15,27 +15,41 @@ struct TasksDashboardCard: View {
     @Environment(TaskService.self) private var taskService
     @Environment(AppState.self) private var appState
 
-    private var summaries: [TaskWorkTypeSummary] {
-        taskService.workTypeSummaries(due: .today)
+    private var counts: (today: Int, thisWeek: Int, upcoming: Int) {
+        taskService.dashboardExclusiveTaskCounts()
+    }
+
+    private var overdueCount: Int {
+        taskService.pendingOccurrences(due: .overdue).count
     }
 
     var body: some View {
+        let counts = self.counts
+        let rows: [(title: String, value: Int, route: AppRoute)] = [
+            ("Today", counts.today, todayRoute),
+            ("This Week", counts.thisWeek, .tasksThisWeek),
+            ("Upcoming", counts.upcoming, .tasksThisMonth)
+        ]
+
         DashboardCard(id: .tasks, prominence: prominence, fillsRowHeight: fillsRowHeight, compact: true) {
-            if summaries.isEmpty {
+            if counts.today == 0, counts.thisWeek == 0, counts.upcoming == 0 {
                 DashboardCardTapButton {
-                    openTasksToday()
+                    appState.selectSection(.tasksToday)
                 } label: {
-                    DashboardEmptyMessage(text: "No tasks today")
+                    DashboardEmptyMessage(text: "No tasks in the next 60 days")
                 }
             } else {
                 VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                    ForEach(summaries) { summary in
+                    ForEach(rows, id: \.title) { row in
                         DashboardCardTapButton {
-                            openTasksToday()
+                            if row.route == .tasksToday {
+                                appState.tasksHorizon = .today
+                            }
+                            appState.selectSection(row.route)
                         } label: {
                             DashboardMetricRow(
-                                title: "\(summary.name) · \(summary.count)",
-                                systemImage: symbolName(for: summary.workTypeID),
+                                title: row.title,
+                                value: "\(row.value)",
                                 compact: true
                             )
                         }
@@ -45,12 +59,8 @@ struct TasksDashboardCard: View {
         }
     }
 
-    private func openTasksToday() {
-        appState.selectSection(.tasksToday)
-    }
-
-    /// Preserve existing Watering visual cue; other types stay text-led.
-    private func symbolName(for workTypeID: UUID) -> String? {
-        taskService.expiresIfMissed(workTypeID: workTypeID) ? "drop" : nil
+    /// Prefer Overdue when anything is late — Today row includes overdue in the count.
+    private var todayRoute: AppRoute {
+        overdueCount > 0 ? .tasksOverdue : .tasksToday
     }
 }

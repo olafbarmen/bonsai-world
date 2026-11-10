@@ -42,8 +42,23 @@ enum TreesOverviewFilter: Hashable, Sendable {
 @Observable
 @MainActor
 final class AppState {
+    /// Retained target for Edit → Undo after Delete Tree (`UndoManager` holds targets weakly).
+    let treeDeleteUndoTarget = TreeDeleteUndoTarget()
+    /// Edit → Undo for tree edits, photos, Yamadori, and collections.
+    let libraryUndo = LibraryUndoTarget()
+
     /// Global sidebar destination (Architecture Version 2 leaf route).
     var selectedSection: AppRoute? = .dashboard
+
+    /// Tree attached when BonsAI is opened from a tree profile. Nil for a general question.
+    var bonsaiContextTreeID: UUID?
+    /// Bumped each time BonsAI is opened from a tree, so the conversation starts clean.
+    var bonsaiContextGeneration = 0
+    /// Sidebar selection clears tree context. Opening from a tree sets this first.
+    var preserveBonsAIContextOnce = false
+
+    /// Bumped when opening Dashboard so the page always starts scrolled to the top.
+    var dashboardScrollIdentity = UUID()
 
     /// Tasks page horizon (Overdue / Today / …). Sidebar is one Tasks row; picker is on-page.
     var tasksHorizon: TasksHorizon = .today
@@ -164,6 +179,9 @@ final class AppState {
     /// Selected Seed Batch in Seed Work.
     var selectedSeedBatchID: UUID?
 
+    /// Seed Batch Detail Edit Mode (Nickname / Notes) — Context Tools Finish / Edit.
+    var isEditingSeedBatch = false
+
     /// Seed Batch opened in this window (list hidden until Back).
     var openedSeedBatchID: UUID?
 
@@ -251,6 +269,14 @@ final class AppState {
 
     /// Settings content selection (e.g. Reference Data).
     var selectedSettingsPane: SettingsPane?
+
+    /// Grower already accepted an empty tree catalog this session (Empty Personal, or Continue with empty).
+    var emptyTreesLibraryAcknowledged = false
+
+    /// Call after Empty Personal Library so the “No trees found” sheet does not appear.
+    func acknowledgeEmptyTreesLibrary() {
+        emptyTreesLibraryAcknowledged = true
+    }
 
     /// One-shot Locations map focus (e.g. Tree → Show on Map).
     var pendingLocationMapFocusID: UUID?
@@ -372,8 +398,10 @@ final class AppState {
 
     /// Opens one Tree in this window. Back returns to the list.
     func openTreeInPlace(treeID: UUID) {
+        // Select section first so ``handleSelectedSectionChange`` / clearSelections
+        // finish before we pin the tree — otherwise Context Tools lose Edit Tree.
         if selectedSection != .shaping {
-            selectedSection = .gardenTrees
+            selectSection(.gardenTrees)
         }
         selectedTreeID = treeID
         treeWorkspaceTreeID = treeID
@@ -495,6 +523,12 @@ final class AppState {
         handleSelectedSectionChange(section)
     }
 
+    /// Settings → Library Management (backup reminder interval lives here).
+    func openLibraryManagement() {
+        selectSection(.settings)
+        selectedSettingsPane = .libraryManagement
+    }
+
     /// Opens Garden → Trees with an ephemeral overview filter (Dashboard entry points).
     func openGardenTrees(filter: TreesOverviewFilter) {
         treesOverviewFilter = filter
@@ -527,6 +561,15 @@ final class AppState {
         } else {
             treesOverviewFilter = .none
             preserveTreesOverviewFilterOnce = false
+        }
+        if section == .knowledgeBonsAI {
+            if preserveBonsAIContextOnce {
+                preserveBonsAIContextOnce = false
+            } else {
+                bonsaiContextTreeID = nil
+            }
+        } else {
+            preserveBonsAIContextOnce = false
         }
         switch section {
         case .inventorySoilComponents:
@@ -597,10 +640,10 @@ final class AppState {
         selectSection(.locationsMap)
     }
 
-    /// Opens Tree Detail from a Garden map Tree marker.
+    /// Opens Tree Detail in this window (Care / Tasks / Map / Search “Open”).
+    /// Uses the same in-place workspace as double-clicking a tree in the list.
     func showTreeFromMap(treeID: UUID) {
-        selectedTreeID = treeID
-        selectSection(.gardenTrees)
+        openTreeInPlace(treeID: treeID)
     }
 
     /// Opens this Tree on the Shaping segment.
@@ -611,6 +654,18 @@ final class AppState {
 
     func clearPendingLocationMapFocus() {
         pendingLocationMapFocusID = nil
+    }
+
+    /// Opens Knowledge → BonsAI. Pass a tree to attach that tree’s facts.
+    func openBonsAI(treeID: UUID?) {
+        bonsaiContextTreeID = treeID
+        bonsaiContextGeneration &+= 1
+        if selectedSection == .knowledgeBonsAI {
+            preserveBonsAIContextOnce = false
+            return
+        }
+        preserveBonsAIContextOnce = true
+        selectSection(.knowledgeBonsAI)
     }
 
     /// Opens Knowledge → Bonsai Handbook at a chapter (and optional Design Guidelines section).
@@ -882,8 +937,14 @@ final class AppState {
         if let tree {
             selectedYamadoriFindID = nil
             selectedYamadoriID = nil
-            selectedTreeID = tree.id
+            // Tab first so TreeListView mounts before the tree id is pinned — otherwise
+            // an empty Table selection can clear selectedTreeID on the same turn.
             selectedYamadoriWorkspaceTab = tree.yamadoriNursery ? .yamadoriTrees : .transferredTrees
+            selectedTreeID = tree.id
+            Task { @MainActor in
+                guard selectedTreeID != tree.id else { return }
+                selectedTreeID = tree.id
+            }
         } else {
             // Selection before tab — tab onChange must not wipe the Find.
             selectedTreeID = nil
@@ -950,6 +1011,14 @@ final class AppState {
             pendingYamadoriQuickAction = nil
             yamadoriWorkspaceTripID = nil
             yamadoriWorkspaceFindID = nil
+            // Yamadori Trees / Transferred share `selectedTreeID` with Trees.
+            // Clear when leaving Yamadori — but not when opening Trees / Shaping
+            // (Care/Tasks Open → ``openTreeInPlace``), or Edit Tree vanishes from Context Tools.
+            if section != .gardenTrees, section != .shaping {
+                selectedTreeID = nil
+                treeDetailInteractionMode = .viewing
+                pendingTreeQuickAction = nil
+            }
         }
         if section != .nurserySeeds {
             selectedSeedWorkspaceTab = .seedWork

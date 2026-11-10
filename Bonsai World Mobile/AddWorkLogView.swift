@@ -16,6 +16,10 @@ struct AddWorkLogView: View {
     let treeID: UUID
     var initialWorkTypeID: UUID = CanonicalWorkTypeID.watering
     var completingTaskID: UUID? = nil
+    /// When set, Save logs Work against this CareSchedule (Mac schedule occurrence).
+    var completingScheduleID: UUID? = nil
+    /// The Work page already supplies the navigation stack.
+    var embedsInParentNavigation: Bool = false
 
     @State private var workTypeID: UUID = CanonicalWorkTypeID.watering
     @State private var performedAt: Date = .now
@@ -28,18 +32,21 @@ struct AddWorkLogView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            formContent
-                .scrollContentBackground(.hidden)
-                .background(BonsaiWorldColors.canvas)
-                .scrollDismissesKeyboard(.interactively)
-                .navigationTitle("Add Work")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { formToolbar }
-                .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbarColorScheme(.light, for: .navigationBar)
-                .onAppear(perform: loadInitialIfNeeded)
+        let form = formContent
+            .scrollContentBackground(.hidden)
+            .background(BonsaiWorldColors.canvas)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Add Work")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { formToolbar }
+            .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
+            .onAppear(perform: loadInitialIfNeeded)
+        if embedsInParentNavigation {
+            form
+        } else {
+            NavigationStack { form }
         }
     }
 
@@ -83,7 +90,7 @@ struct AddWorkLogView: View {
         Section {
             TextEditor(text: $notes)
                 .frame(minHeight: 88)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityLabel("Notes")
         } header: {
@@ -126,7 +133,7 @@ struct AddWorkLogView: View {
 
     private func loadInitialIfNeeded() {
         guard !didLoadInitial else { return }
-        if completingTaskID != nil {
+        if completingTaskID != nil || completingScheduleID != nil {
             workTypeID = initialWorkTypeID
         } else if let remembered = Self.rememberedWorkTypeID(for: treeID) {
             workTypeID = remembered
@@ -141,6 +148,20 @@ struct AddWorkLogView: View {
 
     private func save() {
         let applySoil = isRepotting && !library.orderedSoilMixes.isEmpty
+        if let completingScheduleID {
+            _ = library.completeScheduleOccurrence(
+                scheduleID: completingScheduleID,
+                treeID: treeID,
+                workTypeID: workTypeID,
+                performedAt: performedAt,
+                notes: notes,
+                soilMixID: applySoil ? soilMixID : nil,
+                applySoilMix: applySoil
+            )
+            Self.rememberWorkTypeID(workTypeID, for: treeID)
+            dismiss()
+            return
+        }
         let record = library.addWork(
             treeID: treeID,
             workTypeID: workTypeID,

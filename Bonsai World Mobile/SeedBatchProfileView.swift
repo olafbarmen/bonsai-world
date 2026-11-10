@@ -16,6 +16,7 @@ struct SeedBatchProfileView: View {
 
     @State private var name: String = ""
     @State private var species: String = ""
+    @State private var nickname: String = ""
     @State private var stage: SeedBatchStage = .planned
     @State private var notes: String = ""
     @State private var soilMixID: UUID?
@@ -36,6 +37,9 @@ struct SeedBatchProfileView: View {
     @State private var showGerm = false
     @State private var showSurvive = false
     @State private var showSeparate = false
+    @State private var showStartStrat = false
+    @State private var stratificationNotes = ""
+    @State private var stratificationSoilMixID: UUID?
     @State private var isShowingAddPhotoOptions = false
     @State private var isPhotoPickerPresented = false
     @State private var photoPickerItem: PhotosPickerItem?
@@ -130,12 +134,20 @@ struct SeedBatchProfileView: View {
         .sheet(isPresented: $showGerm) { germSheet }
         .sheet(isPresented: $showSurvive) { surviveSheet }
         .sheet(isPresented: $showSeparate) { separateSheet }
+        .sheet(isPresented: $showStartStrat) {
+            if let batch {
+                startStratSheet(batch)
+            }
+        }
     }
 
     private func formContent(_ batch: SeedBatch) -> some View {
         Form {
             heroSection(batch)
             identitySection
+            if let profile = library.stratificationProfile(for: batch) {
+                MobileSeedProcessSection(profile: profile)
+            }
             currentSection(batch)
             resultsSection(batch)
             soilMixSection
@@ -150,9 +162,9 @@ struct SeedBatchProfileView: View {
         .navigationTitle(seedNavigationTitle(batch))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Save") { save() }
-                    .fontWeight(.semibold)
+                    .font(FaloTypography.caption)
                     .disabled(!canSave)
             }
         }
@@ -182,33 +194,37 @@ struct SeedBatchProfileView: View {
         Section {
             if let code = batch?.batchCode, !code.isEmpty {
                 LabeledContent("Code", value: code)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
             }
-            TextField("Name", text: $name)
-                .font(FaloTypography.body)
+            TextField("Botanical Name", text: $name)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Name")
-            TextField("Species", text: $species)
-                .font(FaloTypography.body)
+                .accessibilityLabel("Botanical Name")
+            TextField("Common Name", text: $species)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Species")
+                .accessibilityLabel("Common Name")
+            TextField("Nickname", text: $nickname)
+                .font(FaloTypography.caption)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                .accessibilityLabel("Nickname")
             Picker("Stage", selection: $stage) {
                 ForEach(editableStages) { value in
                     Text(value.title).tag(value)
                 }
             }
             TextField("Source", text: $source)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityLabel("Source")
             TextField("Seed year", value: $seedYear, format: .number.grouping(.never))
                 .keyboardType(.numberPad)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityLabel("Seed year")
             TextField("Number of seeds", text: $initialSeedCountText)
                 .keyboardType(.numberPad)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityLabel("Number of seeds")
         }
@@ -217,6 +233,19 @@ struct SeedBatchProfileView: View {
     private func currentSection(_ batch: SeedBatch) -> some View {
         Section("Current") {
             LabeledContent("Stage", value: batch.stage.title)
+            if let phase = batch.currentPhase, batch.stage == .stratifying {
+                LabeledContent("Phase", value: phase.phaseType.title)
+                if let temp = phase.temperatureLabel {
+                    LabeledContent("Temperature", value: temp)
+                }
+                if let advised = phase.recommendedDurationLabel {
+                    LabeledContent("Advised time", value: advised)
+                }
+                if let start = phase.startedAt, let days = phase.selectedDurationDays {
+                    let elapsed = Calendar.current.dateComponents([.day], from: start, to: .now).day ?? 0
+                    LabeledContent("Progress", value: "Day \(max(elapsed, 0)) / \(days)")
+                }
+            }
             Picker("Location", selection: $locationID) {
                 Text("None").tag(Optional<UUID>.none)
                 ForEach(library.orderedLocations) { location in
@@ -225,7 +254,7 @@ struct SeedBatchProfileView: View {
             }
             .accessibilityLabel("Location")
             TextField("Container", text: $containerDescription)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityLabel("Container")
             TextField("Viable", text: $viableSeedCountText)
@@ -268,7 +297,7 @@ struct SeedBatchProfileView: View {
                 {
                     NavigationLink(value: MobileRoute.soilMix(mixID)) {
                         Text(mixName)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     .accessibilityLabel("Open \(mixName)")
@@ -280,11 +309,27 @@ struct SeedBatchProfileView: View {
 
     private func actionsSection(_ batch: SeedBatch) -> some View {
         Section {
-            if nextStage != nil {
-                Button("Advance Stage") {
-                    confirmAdvance = true
+            if batch.stage == .planned {
+                Button("Start Stratification") {
+                    stratificationNotes = ""
+                    stratificationSoilMixID = soilMixID
+                    showStartStrat = true
                 }
-                .accessibilityLabel("Advance Stage")
+                .accessibilityLabel("Start Stratification")
+                Button("Skip to Ready to Sow") {
+                    if let updated = library.skipSeedBatchToReadyToSow(id: batchID) {
+                        stage = updated.stage
+                    }
+                }
+                .accessibilityLabel("Skip to Ready to Sow")
+            }
+            if batch.stage == .stratifying {
+                Button("Complete Current Phase") {
+                    if let updated = library.completeSeedBatchTreatmentPhase(id: batchID) {
+                        stage = updated.stage
+                    }
+                }
+                .accessibilityLabel("Complete Current Phase")
             }
             if batch.stage == .readyToSow || batch.stage == .stratifying || batch.stage == .planned {
                 Button("Record Sowing") { showSow = true }
@@ -296,6 +341,12 @@ struct SeedBatchProfileView: View {
                 Button("Update Survival") { showSurvive = true }
                 Button("Separate Seedlings") { showSeparate = true }
             }
+            if nextStage != nil, batch.stage != .planned, batch.stage != .stratifying {
+                Button("Advance Stage") {
+                    confirmAdvance = true
+                }
+                .accessibilityLabel("Advance Stage")
+            }
             if batch.stage.isActive {
                 Button("Mark Failed", role: .destructive) {
                     confirmFailed = true
@@ -304,8 +355,82 @@ struct SeedBatchProfileView: View {
         } header: {
             Text("Actions")
         } footer: {
-            if let nextStage {
+            if batch.stage == .planned {
+                Text("Start Stratification uses the catalog process for this species.")
+            } else if let nextStage, batch.stage != .stratifying {
                 Text("Next: \(nextStage.title)")
+            }
+        }
+    }
+
+    private func startStratSheet(_ batch: SeedBatch) -> some View {
+        let seedMixes = library.orderedSoilMixes.filter { $0.contextTags.contains(.seeds) }
+        let profile = library.stratificationProfile(for: batch)
+        return NavigationStack {
+            Form {
+                Section("Medium") {
+                    if seedMixes.isEmpty {
+                        Text("Optional. Describe paper towel, box, or other methods under Notes.")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    } else {
+                        Picker("Soil mix", selection: $stratificationSoilMixID) {
+                            Text("None").tag(Optional<UUID>.none)
+                            ForEach(seedMixes) { mix in
+                                Text(mix.name).tag(Optional(mix.id))
+                            }
+                        }
+                    }
+                    TextField("How you stratify (optional)", text: $stratificationNotes, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+                if let profile {
+                    Section("Catalog process") {
+                        Text(profile.treatmentType.title)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        ForEach(profile.treatmentPhasesForStart) { step in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(step.type.title)
+                                if let days = step.durationLabel {
+                                    Text("Advised: \(days)")
+                                        .font(FaloTypography.caption)
+                                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                                }
+                                if let temp = step.temperatureLabel {
+                                    Text(temp)
+                                        .font(FaloTypography.caption)
+                                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Start Stratification")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showStartStrat = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Start") {
+                        let mixName = stratificationSoilMixID.flatMap { id in
+                            seedMixes.first(where: { $0.id == id })?.name
+                        } ?? ""
+                        if let updated = library.startSeedBatchStratification(
+                            id: batchID,
+                            mediumDescription: mixName,
+                            locationID: locationID ?? batch.locationID,
+                            soilMixID: stratificationSoilMixID,
+                            notes: stratificationNotes
+                        ) {
+                            stage = updated.stage
+                            soilMixID = updated.soilMixID
+                            showStartStrat = false
+                        }
+                    }
+                    .disabled(profile == nil)
+                }
             }
         }
     }
@@ -320,7 +445,7 @@ struct SeedBatchProfileView: View {
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                         Text(event.kind.title)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         if let quantity = event.quantity {
                             Text("Quantity: \(quantity)")
@@ -343,7 +468,7 @@ struct SeedBatchProfileView: View {
         Section("Notes") {
             TextEditor(text: $notes)
                 .frame(minHeight: 88)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityLabel("Notes")
         }
@@ -486,7 +611,7 @@ struct SeedBatchProfileView: View {
         Section("Photos") {
             if batch.imageIDs.isEmpty {
                 Text("No photos yet.")
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .listRowBackground(BonsaiWorldColors.surface)
             } else {
@@ -532,7 +657,7 @@ struct SeedBatchProfileView: View {
             Button("Add Photo") {
                 isShowingAddPhotoOptions = true
             }
-            .font(FaloTypography.body)
+            .font(FaloTypography.caption)
             .foregroundStyle(BonsaiWorldColors.accent)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -553,6 +678,7 @@ struct SeedBatchProfileView: View {
         guard !didLoad, let batch else { return }
         name = batch.botanicalName
         species = batch.commonName
+        nickname = batch.nickname
         stage = batch.stage.isActive ? batch.stage : .planned
         notes = batch.notes
         soilMixID = batch.soilMixID
@@ -580,6 +706,7 @@ struct SeedBatchProfileView: View {
             id: batchID,
             name: name,
             species: species,
+            nickname: nickname,
             stage: stage,
             notes: notes,
             soilMixID: soilMixID,

@@ -53,8 +53,12 @@ struct DailyWeatherForecast: Identifiable, Hashable, Sendable {
     var condition: WeatherSkyCondition
     var minTemperatureCelsius: Double
     var maxTemperatureCelsius: Double
-    /// 0–100. `nil` when the provider did not return a probability for this day.
+    /// 0–100 chance of rain still ahead. For today, hours that already passed are left out.
     var precipitationProbabilityPercent: Int?
+    /// Millimetres in the same window as the probability. Today excludes rain that already fell.
+    var precipitationMillimeters: Double? = nil
+    /// Heaviest single hour in that window.
+    var maxHourlyPrecipitationMillimeters: Double? = nil
     var windSpeedMaxKph: Double?
     /// Midday relative humidity — closest same-shape value to a daily "humidity" figure.
     var middayRelativeHumidityPercent: Int?

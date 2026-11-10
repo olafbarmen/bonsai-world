@@ -53,12 +53,8 @@ struct GrowingSection: View {
         case winter
     }
 
-    private var gardens: [Garden] {
-        _ = profile.revision
-        return profile.activeGardens
-    }
-
     private var resolvedGardenID: UUID? {
+        _ = profile.revision
         if let placementGardenID { return placementGardenID }
         if let homeLocationID, let gardenID = referenceData.location(id: homeLocationID)?.gardenID {
             return gardenID
@@ -143,7 +139,11 @@ struct GrowingSection: View {
                     value: DetailOptionPickerRow.displayName(for: styleID, in: styles)
                 )
                 DetailLabeledRow(label: "Garden", value: gardenDisplayName)
-                DetailLabeledRow(label: "Standing now", value: standingNowDisplayName)
+                DetailLabeledRow(
+                    label: "Standing now",
+                    value: standingNowDisplayName,
+                    infoHelp: Self.standingNowInfoHelp
+                )
                 DetailLabeledRow(label: "Home", value: homeDisplayName)
                 if placementStrategy == .seasonal {
                     DetailLabeledRow(label: "Winter", value: winterDisplayName)
@@ -178,12 +178,17 @@ struct GrowingSection: View {
         }
         .onAppear {
             Task { @MainActor in
-                syncPlacementGarden()
+                syncPlacementGardenFromSelection()
             }
         }
         .onChange(of: homeLocationID) { _, _ in
             Task { @MainActor in
-                syncPlacementGarden()
+                syncPlacementGardenFromSelection()
+            }
+        }
+        .onChange(of: winterLocationID) { _, _ in
+            Task { @MainActor in
+                syncPlacementGardenFromSelection()
             }
         }
         .onChange(of: soilMixID) { _, _ in
@@ -291,9 +296,6 @@ struct GrowingSection: View {
             Text("Placement strategy")
                 .font(FaloTypography.caption)
                 .foregroundStyle(.secondary)
-            Text("Always outdoors stays at Home. Seasonal moves Standing now between Home and Winter.")
-                .font(FaloTypography.caption)
-                .foregroundStyle(.tertiary)
 
             Picker("Placement strategy", selection: $placementStrategy) {
                 ForEach(TreePlacementStrategy.allCases) { strategy in
@@ -301,7 +303,9 @@ struct GrowingSection: View {
                 }
             }
             .pickerStyle(.menu)
+            .labelsHidden()
             .frame(maxWidth: .infinity, alignment: .leading)
+            .help("Always outdoors stays at Home. Seasonal moves Standing now between Home and Winter.")
         }
     }
 
@@ -311,9 +315,6 @@ struct GrowingSection: View {
             Text("Season")
                 .font(FaloTypography.caption)
                 .foregroundStyle(.secondary)
-            Text("Sets Standing now to Home (summer) or Winter. Winter Location must be chosen first.")
-                .font(FaloTypography.caption)
-                .foregroundStyle(.tertiary)
 
             Picker("Season", selection: $seasonPlacement) {
                 ForEach(TreeSeasonPlacement.allCases) { season in
@@ -321,34 +322,41 @@ struct GrowingSection: View {
                 }
             }
             .pickerStyle(.menu)
+            .labelsHidden()
             .frame(maxWidth: .infinity, alignment: .leading)
+            .help("Sets Standing now to Home (summer) or Winter. Set Winter first when moving to winter.")
         }
     }
 
+    private static let standingNowInfoHelp =
+        "Where the tree stands right now. Seasonal trees follow Season (Home or Winter). Always outdoors stays at Home. Set Home and Winter above."
+
     @ViewBuilder
     private var standingNowRow: some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-            Text("Standing now")
-                .font(FaloTypography.caption)
-                .foregroundStyle(.secondary)
+        HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.medium) {
+            HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.xSmall) {
+                Text("Standing now")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(.secondary)
+                DetailFieldInfoButton(help: Self.standingNowInfoHelp)
+            }
+            Spacer(minLength: 0)
             Text(
                 standingNowDisplayName.isEmpty
                     ? FaloDisplayValue.empty
                     : standingNowDisplayName
             )
             .font(FaloTypography.body)
-            .foregroundStyle(standingNowDisplayName.isEmpty ? .secondary : .primary)
-            .help("Where the tree stands right now — updates when Season changes.")
+            .foregroundStyle(.secondary)
         }
         .padding(.vertical, FaloSpacing.xSmall)
     }
 
     @ViewBuilder
     private var homePlacementBlock: some View {
-        placementLocationBlock(
+        placementLocationRow(
             title: "Home",
             help: "Usual / summer place. Always outdoors trees stay here year-round.",
-            displayName: homeDisplayName,
             selection: $homeLocationID,
             mapTarget: .home
         )
@@ -356,78 +364,39 @@ struct GrowingSection: View {
 
     @ViewBuilder
     private var winterPlacementBlock: some View {
-        placementLocationBlock(
+        placementLocationRow(
             title: "Winter",
             help: "Where this tree overwinters — greenhouse, balcony, wall, etc.",
-            displayName: winterDisplayName,
             selection: $winterLocationID,
             mapTarget: .winter
         )
     }
 
+    /// One list picker + Map on the same row. Garden follows the chosen Location.
     @ViewBuilder
-    private func placementLocationBlock(
+    private func placementLocationRow(
         title: String,
         help: String,
-        displayName: String,
         selection: Binding<UUID?>,
         mapTarget: PlacementMapTarget
     ) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.small) {
-            Text(title)
-                .font(FaloTypography.caption)
-                .foregroundStyle(.secondary)
-            Text(help)
-                .font(FaloTypography.caption)
-                .foregroundStyle(.tertiary)
-
-            Picker("Garden", selection: Binding(
-                get: { resolvedGardenID },
-                set: { newValue in
-                    placementGardenID = newValue
-                }
-            )) {
-                Text("Select Garden").tag(Optional<UUID>.none)
-                ForEach(gardens) { garden in
-                    Text(garden.isDefault ? "\(garden.name) (Default)" : garden.name)
-                        .tag(Optional(garden.id))
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-
-            HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.medium) {
-                VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                    Text(title)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
-                    Text(
-                        displayName.isEmpty
-                            ? "Not set — Select on Map"
-                            : displayName
-                    )
-                    .font(FaloTypography.body)
-                    .foregroundStyle(displayName.isEmpty ? .secondary : .primary)
-                }
-
-                Spacer(minLength: 0)
-
-                Button("Select on Map") {
-                    syncPlacementGarden()
-                    mapPickerTarget = mapTarget
-                    isMapPickerPresented = true
-                }
-                .disabled(resolvedGardenID == nil)
-                .help("Assign \(title) by choosing a Location on the Garden map.")
-            }
-
+        HStack(alignment: .bottom, spacing: FaloSpacing.medium) {
             DetailOptionPickerRow(
-                label: "\(title) (list)",
+                label: title,
                 selection: selection,
                 placeholder: "Select Location",
                 options: locationsForSelectedGarden
             )
-            .help("Alternative to Select on Map.")
+            .help(help)
+
+            Button("Select on Map") {
+                syncPlacementGardenFromSelection()
+                mapPickerTarget = mapTarget
+                isMapPickerPresented = true
+            }
+            .disabled(resolvedGardenID == nil)
+            .help("Choose \(title) on the Garden map.")
+            .padding(.bottom, 2)
         }
         .padding(.vertical, FaloSpacing.xSmall)
     }
@@ -498,15 +467,16 @@ struct GrowingSection: View {
         }
     }
 
-    private func syncPlacementGarden() {
-        if placementGardenID == nil {
-            if let homeLocationID, let gardenID = referenceData.location(id: homeLocationID)?.gardenID {
-                placementGardenID = gardenID
-            } else if let locationID, let gardenID = referenceData.location(id: locationID)?.gardenID {
-                placementGardenID = gardenID
-            } else {
-                placementGardenID = profile.defaultGarden?.id
-            }
+    /// Garden filter follows Home, then Winter, then Standing now, then default garden.
+    private func syncPlacementGardenFromSelection() {
+        if let homeLocationID, let gardenID = referenceData.location(id: homeLocationID)?.gardenID {
+            placementGardenID = gardenID
+        } else if let winterLocationID, let gardenID = referenceData.location(id: winterLocationID)?.gardenID {
+            placementGardenID = gardenID
+        } else if let locationID, let gardenID = referenceData.location(id: locationID)?.gardenID {
+            placementGardenID = gardenID
+        } else if placementGardenID == nil {
+            placementGardenID = profile.defaultGarden?.id
         }
     }
 

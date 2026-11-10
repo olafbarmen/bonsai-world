@@ -23,6 +23,8 @@ struct TreeListThumbnail: View {
     var placeholderSystemImage: String = "leaf.fill"
 
     @State private var thumbnail: NSImage?
+    @State private var loadFailed = false
+    @State private var retryToken = 0
 
     static let defaultWidth: CGFloat = 36
     static let defaultHeight: CGFloat = 48
@@ -31,7 +33,6 @@ struct TreeListThumbnail: View {
     static var height: CGFloat { defaultHeight }
 
     var body: some View {
-        let _ = imageService.presentationRevision
         let shape = RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous)
         Color.clear
             .frame(width: width, height: height)
@@ -61,16 +62,22 @@ struct TreeListThumbnail: View {
             .accessibilityLabel(onDoubleClick == nil ? "" : "Open image")
             .accessibilityAddTraits(onDoubleClick == nil ? [] : .isButton)
             .help(onDoubleClick == nil ? "" : "Double-click to open")
-            .task(id: "\(imageID?.uuidString ?? "")-\(width)-\(height)-\(placeholderSystemImage)-\(imageService.presentationRevision)") {
+            .task(id: "\(imageID?.uuidString ?? "")-\(width)-\(height)-\(placeholderSystemImage)-\(retryToken)") {
                 await loadThumbnail()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ImageService.missingImageRetry)) { _ in
+                guard loadFailed else { return }
+                retryToken += 1
             }
     }
 
     private func loadThumbnail() async {
         guard let imageID else {
             thumbnail = nil
+            loadFailed = false
             return
         }
+        loadFailed = false
         let maxPixel = Int(max(width, height) * 2.5)
         do {
             thumbnail = try await imageService.loadDisplayNSImage(
@@ -80,6 +87,7 @@ struct TreeListThumbnail: View {
             )
         } catch {
             thumbnail = nil
+            loadFailed = true
         }
     }
 }

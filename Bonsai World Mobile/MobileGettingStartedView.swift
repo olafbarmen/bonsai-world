@@ -113,10 +113,11 @@ struct MobileGettingStartedView: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             Text("How to find your way around Bonsai World")
-                .font(FaloTypography.headline)
+                .font(FaloTypography.caption)
+                .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             Text("A short guide written for the grower — what each part of the app is for, and how to use it day to day.")
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -125,11 +126,12 @@ struct MobileGettingStartedView: View {
     private func guideSection(title: String, paragraphs: [String]) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             Text(title)
-                .font(FaloTypography.headline)
+                .font(FaloTypography.caption)
+                .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
                 Text(paragraph)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

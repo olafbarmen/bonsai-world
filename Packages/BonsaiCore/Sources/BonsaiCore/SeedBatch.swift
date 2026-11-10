@@ -202,13 +202,15 @@ struct SeedBatchTreatmentPhase: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-struct SeedBatch: Identifiable, Codable, Hashable, Sendable {
+struct SeedBatch: Identifiable, Hashable, Sendable {
     var id: UUID
     /// Display code e.g. `AP-2026-01`.
     var batchCode: String
     var speciesID: UUID
     /// Snapshot for display if Botanical Library entry changes later.
     var botanicalName: String
+    /// Optional personal name — same role as Tree.nickname.
+    var nickname: String
     var commonName: String
     var source: String
     var collectionDate: Date?
@@ -245,6 +247,7 @@ struct SeedBatch: Identifiable, Codable, Hashable, Sendable {
         batchCode: String,
         speciesID: UUID,
         botanicalName: String,
+        nickname: String = "",
         commonName: String = "",
         source: String = "",
         collectionDate: Date? = nil,
@@ -279,6 +282,7 @@ struct SeedBatch: Identifiable, Codable, Hashable, Sendable {
         self.batchCode = batchCode
         self.speciesID = speciesID
         self.botanicalName = botanicalName
+        self.nickname = nickname
         self.commonName = commonName
         self.source = source
         self.collectionDate = collectionDate
@@ -308,6 +312,17 @@ struct SeedBatch: Identifiable, Codable, Hashable, Sendable {
         self.notes = notes
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    /// List / header title: nickname if set, otherwise botanical name, otherwise batch code.
+    var displayTitle: String {
+        let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !nick.isEmpty { return nick }
+        let botanical = botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !botanical.isEmpty { return botanical }
+        let code = batchCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !code.isEmpty { return code }
+        return "Untitled Batch"
     }
 
     var currentPhase: SeedBatchTreatmentPhase? {
@@ -349,5 +364,94 @@ struct SeedBatch: Identifiable, Codable, Hashable, Sendable {
     static func percentLabel(_ rate: Double?) -> String {
         guard let rate else { return "—" }
         return String(format: "%.0f%%", rate * 100)
+    }
+}
+
+extension SeedBatch: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, batchCode, speciesID, botanicalName, nickname, commonName
+        case source, collectionDate, acquisitionDate, seedYear
+        case initialSeedCount, viableSeedCount, stratifiedSeedCount, sownSeedCount
+        case germinatedSeedCount, survivingSeedlingCount, selectedTreeCount, discardedSeedCount
+        case createdTreeIDs, stage, locationID, soilMixID, containerDescription
+        case treatmentPhases, currentTreatmentPhaseIndex, checkIntervalDays
+        case nextCheckTaskID, treatmentCompleteTaskID, events, imageIDs, primaryImageID
+        case notes, createdAt, updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        batchCode = try c.decode(String.self, forKey: .batchCode)
+        speciesID = try c.decode(UUID.self, forKey: .speciesID)
+        botanicalName = try c.decode(String.self, forKey: .botanicalName)
+        nickname = try c.decodeIfPresent(String.self, forKey: .nickname) ?? ""
+        commonName = try c.decodeIfPresent(String.self, forKey: .commonName) ?? ""
+        source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
+        collectionDate = try c.decodeIfPresent(Date.self, forKey: .collectionDate)
+        acquisitionDate = try c.decodeIfPresent(Date.self, forKey: .acquisitionDate)
+        seedYear = try c.decode(Int.self, forKey: .seedYear)
+        initialSeedCount = try c.decode(Int.self, forKey: .initialSeedCount)
+        viableSeedCount = try c.decodeIfPresent(Int.self, forKey: .viableSeedCount) ?? initialSeedCount
+        stratifiedSeedCount = try c.decodeIfPresent(Int.self, forKey: .stratifiedSeedCount) ?? 0
+        sownSeedCount = try c.decodeIfPresent(Int.self, forKey: .sownSeedCount) ?? 0
+        germinatedSeedCount = try c.decodeIfPresent(Int.self, forKey: .germinatedSeedCount) ?? 0
+        survivingSeedlingCount = try c.decodeIfPresent(Int.self, forKey: .survivingSeedlingCount) ?? 0
+        selectedTreeCount = try c.decodeIfPresent(Int.self, forKey: .selectedTreeCount) ?? 0
+        discardedSeedCount = try c.decodeIfPresent(Int.self, forKey: .discardedSeedCount) ?? 0
+        createdTreeIDs = try c.decodeIfPresent([UUID].self, forKey: .createdTreeIDs) ?? []
+        stage = try c.decodeIfPresent(SeedBatchStage.self, forKey: .stage) ?? .planned
+        locationID = try c.decodeIfPresent(UUID.self, forKey: .locationID)
+        soilMixID = try c.decodeIfPresent(UUID.self, forKey: .soilMixID)
+        containerDescription = try c.decodeIfPresent(String.self, forKey: .containerDescription) ?? ""
+        treatmentPhases = try c.decodeIfPresent([SeedBatchTreatmentPhase].self, forKey: .treatmentPhases) ?? []
+        currentTreatmentPhaseIndex = try c.decodeIfPresent(Int.self, forKey: .currentTreatmentPhaseIndex) ?? 0
+        checkIntervalDays = try c.decodeIfPresent(Int.self, forKey: .checkIntervalDays) ?? 7
+        nextCheckTaskID = try c.decodeIfPresent(UUID.self, forKey: .nextCheckTaskID)
+        treatmentCompleteTaskID = try c.decodeIfPresent(UUID.self, forKey: .treatmentCompleteTaskID)
+        events = try c.decodeIfPresent([SeedBatchEvent].self, forKey: .events) ?? []
+        imageIDs = try c.decodeIfPresent([UUID].self, forKey: .imageIDs) ?? []
+        primaryImageID = try c.decodeIfPresent(UUID.self, forKey: .primaryImageID)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? .now
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(batchCode, forKey: .batchCode)
+        try c.encode(speciesID, forKey: .speciesID)
+        try c.encode(botanicalName, forKey: .botanicalName)
+        try c.encode(nickname, forKey: .nickname)
+        try c.encode(commonName, forKey: .commonName)
+        try c.encode(source, forKey: .source)
+        try c.encodeIfPresent(collectionDate, forKey: .collectionDate)
+        try c.encodeIfPresent(acquisitionDate, forKey: .acquisitionDate)
+        try c.encode(seedYear, forKey: .seedYear)
+        try c.encode(initialSeedCount, forKey: .initialSeedCount)
+        try c.encode(viableSeedCount, forKey: .viableSeedCount)
+        try c.encode(stratifiedSeedCount, forKey: .stratifiedSeedCount)
+        try c.encode(sownSeedCount, forKey: .sownSeedCount)
+        try c.encode(germinatedSeedCount, forKey: .germinatedSeedCount)
+        try c.encode(survivingSeedlingCount, forKey: .survivingSeedlingCount)
+        try c.encode(selectedTreeCount, forKey: .selectedTreeCount)
+        try c.encode(discardedSeedCount, forKey: .discardedSeedCount)
+        try c.encode(createdTreeIDs, forKey: .createdTreeIDs)
+        try c.encode(stage, forKey: .stage)
+        try c.encodeIfPresent(locationID, forKey: .locationID)
+        try c.encodeIfPresent(soilMixID, forKey: .soilMixID)
+        try c.encode(containerDescription, forKey: .containerDescription)
+        try c.encode(treatmentPhases, forKey: .treatmentPhases)
+        try c.encode(currentTreatmentPhaseIndex, forKey: .currentTreatmentPhaseIndex)
+        try c.encode(checkIntervalDays, forKey: .checkIntervalDays)
+        try c.encodeIfPresent(nextCheckTaskID, forKey: .nextCheckTaskID)
+        try c.encodeIfPresent(treatmentCompleteTaskID, forKey: .treatmentCompleteTaskID)
+        try c.encode(events, forKey: .events)
+        try c.encode(imageIDs, forKey: .imageIDs)
+        try c.encodeIfPresent(primaryImageID, forKey: .primaryImageID)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
     }
 }

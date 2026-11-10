@@ -105,30 +105,49 @@ enum WeatherRiskAssessment {
         ]
     }
 
-    /// Bonsai-facing risk bullets for today. Empty → card shows a calm "no risk" message.
-    static func todaysRisks(for snapshot: WeatherSnapshot) -> [String] {
-        guard let today = snapshot.today else { return [] }
-        var risks: [String] = []
+    /// Strong-wind Alert copy (today or tomorrow). Threshold: 35 km/h max.
+    static let strongWindAlertMessage =
+        "Strong wind — check your trees. Wind can tip trees, crack pots, and break branches."
 
-        if today.maxTemperatureCelsius >= 30 {
-            risks.append("High heat expected — protect exposed benches and check watering more than once today.")
+    /// Bonsai-facing risk bullets for Alerts / Weather — **today and tomorrow**.
+    /// Tomorrow lines are prefixed with `Tomorrow:`. Empty → calm "no risk" message.
+    static func todaysRisks(for snapshot: WeatherSnapshot) -> [String] {
+        var risks: [String] = []
+        if let today = snapshot.today {
+            risks.append(contentsOf: dayRiskLines(for: today, dayPrefix: nil))
         }
-        if today.minTemperatureCelsius <= 0 {
-            risks.append("Frost risk overnight — move tender trees under cover.")
-        }
-        if let rain = today.precipitationProbabilityPercent, rain >= 60 {
-            risks.append("Heavy rain likely — may wash fertilizer away.")
-        }
-        if let wind = today.windSpeedMaxKph, wind >= 35 {
-            risks.append("Strong wind expected — check wiring and secure lightweight pots.")
-        }
-        if let uv = today.uvIndexMax, uv >= 8 {
-            risks.append("Very high UV — afternoon sun may require additional watering or shade.")
+        if let tomorrow = snapshot.tomorrow {
+            risks.append(contentsOf: dayRiskLines(for: tomorrow, dayPrefix: "Tomorrow"))
         }
         return risks
     }
 
-    static let noRisksMessage = "No significant Bonsai weather risks today."
+    static let noRisksMessage = "No significant Bonsai weather risks today or tomorrow."
+
+    private static func dayRiskLines(for day: DailyWeatherForecast, dayPrefix: String?) -> [String] {
+        func line(_ text: String) -> String {
+            if let dayPrefix { return "\(dayPrefix): \(text)" }
+            return text
+        }
+
+        var risks: [String] = []
+        if day.maxTemperatureCelsius >= 30 {
+            risks.append(line("High heat expected — protect exposed benches and check watering more than once."))
+        }
+        if day.minTemperatureCelsius <= 0 {
+            risks.append(line("Frost risk overnight — move tender trees under cover."))
+        }
+        if isHeavyRain(day) {
+            risks.append(line("Heavy rain likely — may wash fertilizer away."))
+        }
+        if let wind = day.windSpeedMaxKph, wind >= 35 {
+            risks.append(line(strongWindAlertMessage))
+        }
+        if let uv = day.uvIndexMax, uv >= 8 {
+            risks.append(line("Very high UV — afternoon sun may require additional watering or shade."))
+        }
+        return risks
+    }
 
     /// High-heat day for Collection Heat watch (same threshold as ``todaysRisks`` heat line).
     static func isHeatWatchCondition(snapshot: WeatherSnapshot) -> Bool {
@@ -155,7 +174,9 @@ enum WeatherRiskAssessment {
         if environment.windExposure == .exposed {
             let highWind = (today.windSpeedMaxKph ?? 0) >= 35 || (tomorrow?.windSpeedMaxKph ?? 0) >= 35
             if highWind {
-                risks.append("This Location is wind-exposed and strong wind is forecast — shelter or secure lightweight pots.")
+                risks.append(
+                    "This Location is wind-exposed and strong wind is forecast — check your trees. Wind can tip trees, crack pots, and break branches."
+                )
             }
         }
 
@@ -169,8 +190,7 @@ enum WeatherRiskAssessment {
         }
 
         if environment.rainExposure == .fullyExposed {
-            let heavyRain = (today.precipitationProbabilityPercent ?? 0) >= 60
-                || (tomorrow?.precipitationProbabilityPercent ?? 0) >= 60
+            let heavyRain = isHeavyRain(today) || tomorrow.map(isHeavyRain) == true
             if heavyRain {
                 risks.append("This Location is fully rain-exposed and heavy rain is likely — reapply fertilizer if it washes off.")
             }
@@ -190,7 +210,7 @@ enum WeatherRiskAssessment {
     static func nextAction(for snapshot: WeatherSnapshot) -> String {
         let risks = todaysRisks(for: snapshot)
         guard let first = risks.first else {
-            return "No action needed — conditions look calm today."
+            return "No action needed — conditions look calm today and tomorrow."
         }
         return first
     }
@@ -204,11 +224,16 @@ enum WeatherRiskAssessment {
         return .normal
     }
 
+    /// Amount still expected, not the chance of any rain. A wet morning that is already over is not heavy rain.
+    private static func isHeavyRain(_ day: DailyWeatherForecast) -> Bool {
+        if let hour = day.maxHourlyPrecipitationMillimeters, hour >= 8 { return true }
+        if let total = day.precipitationMillimeters, total >= 20 { return true }
+        return false
+    }
+
     private static func rainRisk(for day: DailyWeatherForecast) -> WeatherRiskLevel {
-        guard let probability = day.precipitationProbabilityPercent else { return .normal }
-        if probability >= 80 { return .critical }
-        if probability >= 60 { return .caution }
-        if probability >= 35 { return .watch }
+        if isHeavyRain(day) { return .caution }
+        if (day.precipitationMillimeters ?? 0) >= 5 { return .watch }
         return .normal
     }
 

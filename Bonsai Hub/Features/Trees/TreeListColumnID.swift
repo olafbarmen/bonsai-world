@@ -12,6 +12,8 @@ import Foundation
 /// Botanical Name is the identity column (always visible).
 enum TreeListColumnID: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
     case botanicalName
+    /// Yamadori Trees / Transferred only — inserted after Botanical Name at render time.
+    case trip
     case age
     case style
     case treeStatus
@@ -25,6 +27,7 @@ enum TreeListColumnID: String, CaseIterable, Codable, Identifiable, Hashable, Se
     var title: String {
         switch self {
         case .botanicalName: "Botanical Name"
+        case .trip: "Trip"
         case .age: "Age"
         case .style: "Style"
         case .treeStatus: "Tree Stage"
@@ -44,13 +47,14 @@ enum TreeListColumnID: String, CaseIterable, Codable, Identifiable, Hashable, Se
     var minimumWidth: CGFloat {
         switch self {
         case .botanicalName: 196
+        case .trip: 120
         case .style, .location, .pot: 80
         case .treeStatus, .lastRepot: 80
         case .acquisition, .age: 64
         }
     }
 
-    /// Default column order (and default visible set).
+    /// Default column order for Garden Trees (Trip is injected on Yamadori list scopes).
     /// Count must stay ≤ slots in `TreeListView.table` (indexed `tableColumn(at:)`).
     static let defaultOrder: [TreeListColumnID] = [
         .botanicalName,

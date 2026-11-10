@@ -10,6 +10,7 @@ import SwiftUI
 private enum MobilePotListFilter: String, CaseIterable, Identifiable {
     case active
     case available
+    case reserved
     case inUse
     case sold
     case broken
@@ -22,6 +23,7 @@ private enum MobilePotListFilter: String, CaseIterable, Identifiable {
         switch self {
         case .active: "Active"
         case .available: "Available"
+        case .reserved: "Reserved"
         case .inUse: "In Use"
         case .sold: "Sold"
         case .broken: "Broken"
@@ -32,8 +34,9 @@ private enum MobilePotListFilter: String, CaseIterable, Identifiable {
 
     func matches(_ status: PotStatus) -> Bool {
         switch self {
-        case .active: status == .available || status == .inUse
+        case .active: status == .available || status == .reserved || status == .inUse
         case .available: status == .available
+        case .reserved: status == .reserved
         case .inUse: status == .inUse
         case .sold: status == .sold
         case .broken: status == .broken
@@ -74,7 +77,7 @@ struct PotListView: View {
             }
         }
         .navigationTitle("Pots")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New Pot") { isShowingNew = true }
@@ -123,7 +126,7 @@ struct PotListView: View {
             if displayedPots.isEmpty {
                 Section {
                     Text("No pots match this filter.")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                 }
@@ -151,27 +154,49 @@ struct PotListView: View {
     }
 
     private func potRow(_ pot: Pot) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-            Text(library.displayName(for: pot))
-                .font(FaloTypography.body)
-                .fontWeight(.semibold)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-            HStack(spacing: FaloSpacing.small) {
-                Text(pot.status.title)
+        HStack(alignment: .center, spacing: FaloSpacing.small) {
+            potThumbnail(pot)
+            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                Text(library.displayName(for: pot))
                     .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-                if let treeID = pot.linkedTreeID,
-                   let tree = library.tree(id: treeID)
-                {
-                    Text(MobileTreePresentation.title(for: tree))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                HStack(spacing: FaloSpacing.small) {
+                    Text(pot.status.title)
                         .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textTertiary)
-                        .lineLimit(1)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    if let treeID = pot.linkedTreeID ?? (pot.status == .reserved ? pot.reservedForTreeID : nil),
+                       let tree = library.tree(id: treeID)
+                    {
+                        Text(MobileTreePresentation.title(for: tree))
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textTertiary)
+                            .lineLimit(1)
+                    }
                 }
             }
         }
         .padding(.vertical, FaloSpacing.xSmall)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func potThumbnail(_ pot: Pot) -> some View {
+        if let imageID = pot.listImageID {
+            MobileAssetImage(imageID: imageID)
+        } else {
+            Image(systemName: "shippingbox.fill")
+                .font(.title3)
+                .foregroundStyle(BonsaiWorldColors.textTertiary)
+                .frame(width: 72, height: 72)
+                .background(BonsaiWorldColors.surface)
+                .clipShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                        .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
+                }
+                .accessibilityLabel("No photo")
+        }
     }
 }
 

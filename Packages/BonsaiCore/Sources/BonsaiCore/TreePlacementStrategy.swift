@@ -36,8 +36,8 @@ enum TreeSeasonPlacement: String, Codable, CaseIterable, Identifiable, Hashable,
 
     var title: String {
         switch self {
-        case .summer: "Summer placement"
-        case .winter: "Winter placement"
+        case .summer: "Summer"
+        case .winter: "Winter"
         }
     }
 }

@@ -84,14 +84,20 @@ final class BonsaiNameSequenceStore {
 
     /// Sets high-water marks from remaining trees. Lowers when a deleted tree freed a number.
     func reconcile(with trees: [Tree]) {
-        var next: [UUID: Int] = [:]
+        // Sequence high-water only moves up — never wipe marks when the tree list is empty/unread.
+        var next = highWaterBySpeciesID
+        var changed = false
         for tree in trees {
             guard let speciesID = tree.speciesID,
                   let sequence = TreeNamingService.parseBonsaiNameSequence(tree.bonsaiName)
             else { continue }
-            next[speciesID] = max(next[speciesID] ?? 0, sequence)
+            let previous = next[speciesID] ?? 0
+            if sequence > previous {
+                next[speciesID] = sequence
+                changed = true
+            }
         }
-        guard next != highWaterBySpeciesID else { return }
+        guard changed else { return }
         highWaterBySpeciesID = next
         persist()
     }

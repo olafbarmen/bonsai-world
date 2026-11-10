@@ -7,7 +7,8 @@
 //
 //  Botanical Name: Genus Species ['Cultivar']
 //  Tree Name:      cultivar, else botanical hierarchy
-//  Bonsai Name:    GEN-SPE-CUL-YYYY-NNN (acquisition year; sequence per species)
+//  Bonsai Name:    GEN-SPE-CUL-YYYY-NNN when cultivar is set;
+//                  GEN-SPE-YYYY-NNN when there is no cultivar
 //
 
 import Foundation
@@ -64,9 +65,9 @@ enum TreeNamingService {
         return binomial(genus: genus, species: species)
     }
 
-    // MARK: - Bonsai Name (GEN-SPE-CUL-YYYY-NNN)
+    // MARK: - Bonsai Name (GEN-SPE[-CUL]-YYYY-NNN)
 
-    /// Placeholder when no cultivar is selected. Keeps the five-segment format intact.
+    /// Legacy placeholder for missing cultivar (`GEN-SPE-XXX-YYYY-NNN`). No longer written.
     static let unspecifiedCultivarAbbreviation = "XXX"
 
     /// Official three-letter abbreviation derived from a botanical name
@@ -84,7 +85,9 @@ enum TreeNamingService {
     /// Builds the permanent Bonsai Name.
     /// - Year is the acquisition year (never registration / created date).
     /// - Sequence is caller-supplied (per species; never reused).
-    /// - Missing cultivar → ``unspecifiedCultivarAbbreviation``.
+    /// - Missing cultivar → four segments (`GEN-SPE-YYYY-NNN`).
+    /// - When `speciesName` is a full binomial (`Larix decidua`), the epithet is used
+    ///   so the code becomes `LAR-DEC-…`, not `LAR-LAR-…`.
     static func makeBonsaiName(
         genusName: String,
         speciesName: String,
@@ -93,11 +96,13 @@ enum TreeNamingService {
         sequence: Int
     ) -> String {
         let gen = makeAbbreviation(from: genusName)
-        let spe = makeAbbreviation(from: speciesName)
+        let spe = makeAbbreviation(
+            from: speciesLabelForAbbreviation(genusName: genusName, speciesName: speciesName)
+        )
         guard !gen.isEmpty, !spe.isEmpty else { return "" }
 
         let culRaw = makeAbbreviation(from: cultivarName ?? "")
-        let cul = culRaw.isEmpty ? unspecifiedCultivarAbbreviation : culRaw
+        let cul = culRaw.isEmpty ? nil : culRaw
         return officialBonsaiName(
             genus: gen,
             species: spe,
@@ -105,6 +110,21 @@ enum TreeNamingService {
             acquisitionYear: acquisitionYear,
             sequence: sequence
         )
+    }
+
+    /// Epithet when `speciesName` is a binomial that starts with `genusName`; otherwise the name as given.
+    static func speciesLabelForAbbreviation(genusName: String, speciesName: String) -> String {
+        let genus = genusName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let species = speciesName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !species.isEmpty else { return "" }
+
+        let words = species.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        if words.count >= 2,
+           !genus.isEmpty,
+           words[0].caseInsensitiveCompare(genus) == .orderedSame {
+            return words.dropFirst().joined(separator: " ")
+        }
+        return species
     }
 
     /// Same official format as Add Tree, with fallbacks when lookup strings are empty.
@@ -133,10 +153,17 @@ enum TreeNamingService {
         if !fromNames.isEmpty { return fromNames }
 
         guard let existing = parseOfficialBonsaiName(existingBonsaiName) else { return "" }
+        let cultivarAbbrev: String? = {
+            guard let cul = existing.cultivarAbbreviation,
+                  !cul.isEmpty,
+                  cul != unspecifiedCultivarAbbreviation
+            else { return nil }
+            return cul
+        }()
         return officialBonsaiName(
             genus: existing.genusAbbreviation,
             species: existing.speciesAbbreviation,
-            cultivar: existing.cultivarAbbreviation,
+            cultivar: cultivarAbbrev,
             acquisitionYear: acquisitionYear,
             sequence: sequence
         )
@@ -171,31 +198,96 @@ enum TreeNamingService {
         calendar.component(.year, from: date)
     }
 
-    /// Parses an official five-segment Bonsai Name (`GEN-SPE-CUL-YYYY-NNN`).
+    /// Parses an official Bonsai Name:
+    /// - five segments `GEN-SPE-CUL-YYYY-NNN`
+    /// - four segments `GEN-SPE-YYYY-NNN` (no cultivar)
+    /// Legacy five-segment names with cultivar `XXX` still parse; use
+    /// ``bonsaiNameByRemovingUnspecifiedCultivar(_:)`` to rewrite them.
     static func parseOfficialBonsaiName(_ bonsaiName: String) -> (
         genusAbbreviation: String,
         speciesAbbreviation: String,
-        cultivarAbbreviation: String,
+        cultivarAbbreviation: String?,
         year: Int,
         sequence: Int
     )? {
         let trimmed = bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = trimmed.split(separator: "-").map(String.init)
-        guard parts.count == 5,
-              parts[0].count == 3,
-              parts[1].count == 3,
-              parts[2].count == 3,
-              parts[3].count == 4,
-              let year = Int(parts[3]),
-              let sequence = Int(parts[4]),
-              parts[4].count == 3
-        else { return nil }
-        return (parts[0], parts[1], parts[2], year, sequence)
+        switch parts.count {
+        case 5:
+            guard parts[0].count == 3,
+                  parts[1].count == 3,
+                  parts[2].count == 3,
+                  parts[3].count == 4,
+                  let year = Int(parts[3]),
+                  let sequence = Int(parts[4]),
+                  parts[4].count == 3
+            else { return nil }
+            return (parts[0], parts[1], parts[2], year, sequence)
+        case 4:
+            guard parts[0].count == 3,
+                  parts[1].count == 3,
+                  parts[2].count == 4,
+                  let year = Int(parts[2]),
+                  let sequence = Int(parts[3]),
+                  parts[3].count == 3
+            else { return nil }
+            return (parts[0], parts[1], nil, year, sequence)
+        default:
+            return nil
+        }
     }
 
     /// Parses the trailing sequence (`NNN`) from a Bonsai Name.
     static func parseBonsaiNameSequence(_ bonsaiName: String) -> Int? {
         parseOfficialBonsaiName(bonsaiName)?.sequence
+    }
+
+    /// Rewrites `GEN-SPE-XXX-YYYY-NNN` → `GEN-SPE-YYYY-NNN`. Returns nil when unchanged.
+    static func bonsaiNameByRemovingUnspecifiedCultivar(_ bonsaiName: String) -> String? {
+        guard let parsed = parseOfficialBonsaiName(bonsaiName),
+              parsed.cultivarAbbreviation == unspecifiedCultivarAbbreviation
+        else { return nil }
+        return officialBonsaiName(
+            genus: parsed.genusAbbreviation,
+            species: parsed.speciesAbbreviation,
+            cultivar: nil,
+            acquisitionYear: parsed.year,
+            sequence: parsed.sequence
+        )
+    }
+
+    /// Rewrites mistaken `GEN-GEN-YYYY-NNN` (binomial passed as species) using Botanical Name epithet.
+    /// Example: `LAR-LAR-2026-002` + `Larix decidua` → `LAR-DEC-2026-002`. Returns nil when unchanged.
+    static func bonsaiNameByFixingDuplicatedSpeciesAbbreviation(
+        bonsaiName: String,
+        botanicalName: String
+    ) -> String? {
+        guard let parsed = parseOfficialBonsaiName(bonsaiName),
+              parsed.genusAbbreviation == parsed.speciesAbbreviation
+        else { return nil }
+
+        let parts = namingParts(fromBotanicalName: botanicalName)
+        let epithet = parts.species.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !epithet.isEmpty else { return nil }
+
+        let correctedSpecies = makeAbbreviation(from: epithet)
+        guard !correctedSpecies.isEmpty,
+              correctedSpecies != parsed.speciesAbbreviation
+        else { return nil }
+
+        let cultivar: String? = {
+            guard let cul = parsed.cultivarAbbreviation,
+                  cul != unspecifiedCultivarAbbreviation
+            else { return nil }
+            return cul
+        }()
+        return officialBonsaiName(
+            genus: parsed.genusAbbreviation,
+            species: correctedSpecies,
+            cultivar: cultivar,
+            acquisitionYear: parsed.year,
+            sequence: parsed.sequence
+        )
     }
 
     /// Next sequence for a species: the lowest unused number among remaining trees
@@ -226,12 +318,15 @@ enum TreeNamingService {
     private static func officialBonsaiName(
         genus: String,
         species: String,
-        cultivar: String,
+        cultivar: String?,
         acquisitionYear: Int,
         sequence: Int
     ) -> String {
         let nnn = String(format: "%03d", max(sequence, 1))
-        return "\(genus)-\(species)-\(cultivar)-\(acquisitionYear)-\(nnn)"
+        if let cultivar, !cultivar.isEmpty {
+            return "\(genus)-\(species)-\(cultivar)-\(acquisitionYear)-\(nnn)"
+        }
+        return "\(genus)-\(species)-\(acquisitionYear)-\(nnn)"
     }
 
     private static func firstNonEmpty(_ values: String?...) -> String {

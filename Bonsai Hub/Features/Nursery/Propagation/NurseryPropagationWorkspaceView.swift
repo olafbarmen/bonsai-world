@@ -301,6 +301,7 @@ struct NurseryPropagationDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .faloScrollSurface()
+        .faloWorkspaceCanvas()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .alert("Could not update", isPresented: Binding(
             get: { errorMessage != nil },

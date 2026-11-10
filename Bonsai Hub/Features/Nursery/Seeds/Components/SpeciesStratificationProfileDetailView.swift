@@ -56,13 +56,23 @@ struct SpeciesStratificationProfileDetailView: View {
         DetailCard(title: "Summary") {
             DetailLabeledRow(label: "Treatment", value: profile.treatmentType.title)
             DetailLabeledRow(label: "Dormancy", value: profile.dormancyType.title)
+            if profile.soakingRequired || profile.soakStep != nil {
+                DetailLabeledRow(
+                    label: "Soaking",
+                    value: profile.soakStep?.notes.isEmpty == false
+                        ? (profile.soakStep?.isOptional == true ? "Recommended (optional)" : "Recommended")
+                        : "Recommended"
+                )
+            }
             if let warm = profile.warmStep {
                 if let temp = warm.temperatureLabel {
                     DetailLabeledRow(label: "Warm temperature", value: temp)
                 }
                 if let days = warm.durationLabel {
                     DetailLabeledRow(label: "Warm duration", value: days)
-                } else if profile.treatmentType == .warmThenCold || profile.treatmentType == .variable {
+                } else if profile.treatmentType == .warmThenCold
+                            || profile.treatmentType == .warmStratification
+                            || profile.treatmentType == .variable {
                     DetailLabeledRow(label: "Warm duration", value: "Variable / see sequence")
                 }
             }
@@ -86,7 +96,8 @@ struct SpeciesStratificationProfileDetailView: View {
     private var sequenceCard: some View {
         DetailCard(title: "Treatment sequence") {
             VStack(alignment: .leading, spacing: FaloSpacing.small) {
-                ForEach(Array(profile.orderedSequence.enumerated()), id: \.element.id) { index, phase in
+                let sequence = profile.processSequence
+                ForEach(Array(sequence.enumerated()), id: \.element.id) { index, phase in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(phase.type.title)
@@ -107,7 +118,7 @@ struct SpeciesStratificationProfileDetailView: View {
                             Text(phase.notes).font(FaloTypography.caption).foregroundStyle(.secondary)
                         }
                     }
-                    if index < profile.orderedSequence.count - 1 {
+                    if index < sequence.count - 1 {
                         Image(systemName: "arrow.down")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)

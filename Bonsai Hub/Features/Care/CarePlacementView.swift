@@ -22,6 +22,9 @@ struct CarePlacementView: View {
     @State private var isRegisterPresented = false
     @State private var isPickTreePresented = false
     @State private var isAddTaskPresented = false
+    /// Selected Placement Gap rows (season moves only — same multi-select pattern as Tasks / Winter Care).
+    @State private var selectedGapIDs: Set<String> = []
+    @State private var statusMessage: String?
 
     private var treesMissingLocation: [Tree] {
         treeService.trees
@@ -100,7 +103,7 @@ struct CarePlacementView: View {
 
     private var headerActions: some View {
         HStack(alignment: .top) {
-            Text("Placement gaps from strategy, season, and Location. Open a tree to fix placement. Winter/Spring Care checklists handle the seasonal move steps. Add Task / Register use Seasonal Work Types.")
+            Text("Placement gaps from strategy, season, and Location. Select season gaps and set Season in bulk (same as Tasks), or Open a tree. Winter/Spring Care checklists handle move steps. Add Task / Register use Seasonal Work Types.")
                 .font(FaloTypography.body)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,6 +132,32 @@ struct CarePlacementView: View {
         }
     }
 
+    private var seasonGapItems: [PlacementAdviceItem] {
+        placementAdvice.items.filter {
+            $0.kind == .shouldMoveToWinter || $0.kind == .shouldMoveToSummer
+        }
+    }
+
+    private var seasonGapSelectableIDs: Set<String> {
+        Set(seasonGapItems.map(\.id))
+    }
+
+    private var selectedSeasonGapCount: Int {
+        selectedGapIDs.intersection(seasonGapSelectableIDs).count
+    }
+
+    private var selectedWinterTreeIDs: [UUID] {
+        seasonGapItems
+            .filter { $0.kind == .shouldMoveToWinter && selectedGapIDs.contains($0.id) }
+            .map(\.treeID)
+    }
+
+    private var selectedSummerTreeIDs: [UUID] {
+        seasonGapItems
+            .filter { $0.kind == .shouldMoveToSummer && selectedGapIDs.contains($0.id) }
+            .map(\.treeID)
+    }
+
     private var adviceCard: some View {
         let advice = placementAdvice
         return DetailCard(title: "Placement Gaps") {
@@ -137,24 +166,93 @@ struct CarePlacementView: View {
                     .font(FaloCardTypography.fieldValue)
                     .foregroundStyle(.secondary)
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(advice.items.enumerated()), id: \.element.id) { index, item in
-                        adviceRow(item)
-                        if index < advice.items.count - 1 {
-                            Divider()
+                VStack(alignment: .leading, spacing: FaloSpacing.medium) {
+                    if !seasonGapItems.isEmpty {
+                        seasonBulkBar
+                    }
+                    if let statusMessage {
+                        Text(statusMessage)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(Array(advice.items.enumerated()), id: \.element.id) { index, item in
+                            adviceRow(item)
+                            if index < advice.items.count - 1 {
+                                Divider()
+                            }
                         }
                     }
+                }
+                .onChange(of: advice.items.map(\.id)) { _, validIDs in
+                    selectedGapIDs = selectedGapIDs.intersection(Set(validIDs))
                 }
             }
         }
     }
 
+    private var seasonBulkBar: some View {
+        HStack(spacing: FaloSpacing.medium) {
+            Button(
+                selectedSeasonGapCount == seasonGapItems.count && !seasonGapItems.isEmpty
+                    ? "Deselect All"
+                    : "Select All"
+            ) {
+                if selectedSeasonGapCount == seasonGapItems.count {
+                    selectedGapIDs = []
+                } else {
+                    selectedGapIDs = seasonGapSelectableIDs
+                }
+            }
+            .buttonStyle(.borderless)
+
+            Spacer(minLength: 0)
+
+            Button("Set Season to Winter for selected\(selectedWinterTreeIDs.isEmpty ? "" : " (\(selectedWinterTreeIDs.count))")") {
+                setSeasonForSelected(.winter)
+            }
+            .disabled(selectedWinterTreeIDs.isEmpty)
+            .help("Sets Season to Winter for selected Summer gaps (same as on the tree). Standing now follows Winter Location.")
+
+            Button("Set Season to Summer for selected\(selectedSummerTreeIDs.isEmpty ? "" : " (\(selectedSummerTreeIDs.count))")") {
+                setSeasonForSelected(.summer)
+            }
+            .disabled(selectedSummerTreeIDs.isEmpty)
+            .help("Sets Season to Summer for selected Winter gaps (same as on the tree). Standing now follows Home.")
+        }
+    }
+
     @ViewBuilder
     private func adviceRow(_ item: PlacementAdviceItem) -> some View {
+        let isSeasonGap = item.kind == .shouldMoveToWinter || item.kind == .shouldMoveToSummer
+        let isSelected = selectedGapIDs.contains(item.id)
+
         HStack(alignment: .top, spacing: FaloSpacing.medium) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(BonsaiWorldColors.statusAttention)
-                .padding(.top, 2)
+            if isSeasonGap {
+                Button {
+                    if isSelected {
+                        selectedGapIDs.remove(item.id)
+                    } else {
+                        selectedGapIDs.insert(item.id)
+                    }
+                } label: {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(isSelected ? BonsaiWorldColors.sidebarAccent : .secondary)
+                        .padding(.top, 2)
+                }
+                .buttonStyle(.plain)
+                .help("Select for bulk Season change")
+            } else {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(BonsaiWorldColors.statusAttention)
+                    .padding(.top, 2)
+            }
+
+            if isSeasonGap {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(BonsaiWorldColors.statusAttention)
+                    .padding(.top, 2)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.treeTitle)
@@ -173,6 +271,26 @@ struct CarePlacementView: View {
             .buttonStyle(.borderless)
         }
         .padding(.vertical, FaloSpacing.xSmall)
+    }
+
+    private func setSeasonForSelected(_ season: TreeSeasonPlacement) {
+        let ids = season == .winter ? selectedWinterTreeIDs : selectedSummerTreeIDs
+        guard !ids.isEmpty else { return }
+        let snapshot = weatherService.snapshot
+        var changed = 0
+        for treeID in ids {
+            do {
+                try winterCare.setSeasonPlacement(season, for: treeID, snapshot: snapshot)
+                changed += 1
+            } catch {
+                statusMessage = error.localizedDescription
+                return
+            }
+        }
+        selectedGapIDs = []
+        let seasonTitle = season.title
+        statusMessage =
+            "Set Season to \(seasonTitle) for \(changed) tree\(changed == 1 ? "" : "s")."
     }
 
     private var missingLocationCard: some View {

@@ -32,7 +32,7 @@ struct NewLocationView: View {
             Form {
                 Section {
                     TextField("Name", text: $name)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Name")
 
@@ -51,13 +51,13 @@ struct NewLocationView: View {
                     .accessibilityLabel("Location Type")
 
                     TextField("Description", text: $descriptionText, axis: .vertical)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .lineLimit(2...5)
                         .accessibilityLabel("Description")
 
                     TextField("Notes", text: $notes, axis: .vertical)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .lineLimit(2...6)
                         .accessibilityLabel("Notes")

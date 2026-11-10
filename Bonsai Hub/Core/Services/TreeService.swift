@@ -45,23 +45,110 @@ final class TreeService {
         self.collectionRepository = collectionRepository
         self.photoIndex = photoIndex
         self.bonsaiNameSequences = bonsaiNameSequences
+        let catalogWasRead: Bool
+        if let libraryRepo = repository as? LibraryTreeRepository {
+            switch libraryRepo.readTreesCatalog() {
+            case .loaded:
+                catalogWasRead = true
+            case .missing, .unreadable:
+                catalogWasRead = false
+            }
+        } else {
+            catalogWasRead = true
+        }
         var loaded = repository.getAllTrees()
         // Tree is SSOT for photos. Index may fill empty trees once (legacy), then
         // is rebuilt as a derived mirror and locked — never overwrites Trees again.
-        if let photoIndex {
+        // An unread catalog must not write the photo index, name sequences, or collections.
+        if catalogWasRead, let photoIndex {
             let migratedIDs = Set(photoIndex.migrateMissingPhotosIfNeeded(into: &loaded))
             if !migratedIDs.isEmpty {
-                for tree in loaded where migratedIDs.contains(tree.id) {
-                    _ = try? repository.updateTree(tree)
+                // Patch photos on disk rows only — never replace Season via full updateTree (S3).
+                if let libraryRepo = repository as? LibraryTreeRepository {
+                    for tree in loaded where migratedIDs.contains(tree.id) {
+                        try? libraryRepo.patchPhotoMembership(
+                            treeID: tree.id,
+                            primaryImageID: tree.primaryImageID,
+                            imageIDs: tree.imageIDs
+                        )
+                    }
+                } else {
+                    for tree in loaded where migratedIDs.contains(tree.id) {
+                        _ = try? repository.updateTree(tree)
+                    }
                 }
                 loaded = repository.getAllTrees()
             }
             photoIndex.rebuildFromTreesAsSourceOfTruth(loaded)
         }
+        if catalogWasRead, Self.migrateUnspecifiedCultivarBonsaiNames(in: &loaded, repository: repository) {
+            loaded = repository.getAllTrees()
+        }
+        if catalogWasRead, Self.migrateDuplicatedSpeciesAbbreviationBonsaiNames(in: &loaded, repository: repository) {
+            loaded = repository.getAllTrees()
+        }
         self.trees = loaded
         self.collections = collectionRepository.getAllCollections()
-        ensureSystemSmartCollections()
-        bonsaiNameSequences?.reconcile(with: self.trees)
+        if catalogWasRead {
+            ensureSystemSmartCollections()
+            bonsaiNameSequences?.reconcile(with: self.trees)
+        }
+    }
+
+    /// Rewrites legacy `GEN-SPE-XXX-YYYY-NNN` → `GEN-SPE-YYYY-NNN` and persists.
+    /// Patches name on disk only so Season and other fields are not replaced (S3).
+    @discardableResult
+    private static func migrateUnspecifiedCultivarBonsaiNames(
+        in trees: inout [Tree],
+        repository: any TreeRepository
+    ) -> Bool {
+        var didChange = false
+        let libraryRepo = repository as? LibraryTreeRepository
+        for index in trees.indices {
+            guard let rewritten = TreeNamingService.bonsaiNameByRemovingUnspecifiedCultivar(
+                trees[index].bonsaiName
+            ) else { continue }
+            trees[index].bonsaiName = rewritten
+            if let libraryRepo {
+                try? libraryRepo.patchBonsaiName(treeID: trees[index].id, bonsaiName: rewritten)
+            } else {
+                _ = try? repository.updateTree(trees[index])
+            }
+            didChange = true
+        }
+        return didChange
+    }
+
+    /// Rewrites mistaken `GEN-GEN-YYYY-NNN` (from full binomial as species) using Botanical Name.
+    /// Skips when the corrected name is already used by another tree.
+    @discardableResult
+    private static func migrateDuplicatedSpeciesAbbreviationBonsaiNames(
+        in trees: inout [Tree],
+        repository: any TreeRepository
+    ) -> Bool {
+        var didChange = false
+        let libraryRepo = repository as? LibraryTreeRepository
+        let usedNames = Set(
+            trees.map { $0.bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines) }
+        )
+        for index in trees.indices {
+            guard let rewritten = TreeNamingService.bonsaiNameByFixingDuplicatedSpeciesAbbreviation(
+                bonsaiName: trees[index].bonsaiName,
+                botanicalName: trees[index].botanicalName
+            ) else { continue }
+            let trimmed = rewritten.trimmingCharacters(in: .whitespacesAndNewlines)
+            let current = trees[index].bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed != current, !usedNames.contains(trimmed) else { continue }
+
+            trees[index].bonsaiName = trimmed
+            if let libraryRepo {
+                try? libraryRepo.patchBonsaiName(treeID: trees[index].id, bonsaiName: trimmed)
+            } else {
+                _ = try? repository.updateTree(trees[index])
+            }
+            didChange = true
+        }
+        return didChange
     }
 
     /// Aligns genus / species / cultivar IDs with Botanical Name.
@@ -216,8 +303,79 @@ final class TreeService {
     }
 
     /// Reloads trees from the repository.
+    /// Never replaces a non-empty in-memory catalog with empty / unread without grower choice.
     func reload() {
+        if let libraryRepo = repository as? LibraryTreeRepository {
+            switch libraryRepo.readTreesCatalog() {
+            case .loaded(let loaded):
+                if LibraryCatalogEvidence.shouldRequireChoiceBeforeAdopting(
+                    incomingCount: loaded.count,
+                    baselineCount: trees.count
+                ) {
+                    pendingCatalogAdoption = PendingCatalogAdoption(
+                        incomingTrees: loaded,
+                        reason: loaded.isEmpty ? .incomingEmpty : .incomingShrink
+                    )
+                    print(
+                        "Bonsai World: kept \(trees.count) trees — refused to adopt \(loaded.count) without choice"
+                    )
+                    return
+                }
+                trees = loaded
+                pendingCatalogAdoption = nil
+            case .missing:
+                if trees.isEmpty {
+                    trees = []
+                } else {
+                    print("Bonsai World: kept \(trees.count) trees; Trees.json missing on disk")
+                }
+            case .unreadable(let detail):
+                print("Bonsai World: kept \(trees.count) trees; Trees.json unreadable: \(detail)")
+            }
+            return
+        }
         trees = repository.getAllTrees()
+    }
+
+    /// Incoming catalog that would wipe or shrink memory — grower must choose before adopt.
+    private(set) var pendingCatalogAdoption: PendingCatalogAdoption?
+
+    struct PendingCatalogAdoption: Equatable {
+        var incomingTrees: [Tree]
+        var reason: LibraryCatalogChoiceReason
+    }
+
+    /// Grower confirmed adopting the pending (possibly empty) catalog.
+    func confirmPendingCatalogAdoption() {
+        guard let pending = pendingCatalogAdoption else { return }
+        trees = pending.incomingTrees
+        pendingCatalogAdoption = nil
+        photoIndex?.rebuildFromTreesAsSourceOfTruth(trees)
+        bonsaiNameSequences?.reconcile(with: trees)
+    }
+
+    /// Grower declined — keep memory and clear the pending adopt.
+    func declinePendingCatalogAdoption() {
+        pendingCatalogAdoption = nil
+    }
+
+    /// Empty Personal Library — adopt whatever is on disk now, even if empty.
+    /// Skips the shrink/wipe choice that protects against accidental sync wipes.
+    func adoptDiskCatalogAfterIntentionalEmpty() {
+        if let libraryRepo = repository as? LibraryTreeRepository {
+            switch libraryRepo.readTreesCatalog() {
+            case .loaded(let loaded):
+                trees = loaded
+            case .missing, .unreadable:
+                trees = []
+            }
+        } else {
+            trees = repository.getAllTrees()
+        }
+        pendingCatalogAdoption = nil
+        collections = collectionRepository.getAllCollections()
+        photoIndex?.rebuildFromTreesAsSourceOfTruth(trees)
+        bonsaiNameSequences?.reconcile(with: trees)
     }
 
     /// True when any remaining tree (In Care or Former) already has this Bonsai Name.
@@ -374,6 +532,21 @@ final class TreeService {
         clearCarePolicyCollection(id)
         try collectionRepository.deleteCollection(id: id)
         refreshCollections()
+    }
+
+    /// Writes a collection back after Undo, including care-policy links on its trees.
+    func restoreCollection(_ collection: Collection) throws {
+        if collectionRepository.getCollection(id: collection.id) != nil {
+            _ = try collectionRepository.updateCollection(collection)
+        } else {
+            _ = try collectionRepository.createCollection(collection)
+        }
+        refreshCollections()
+        if collection.isCarePolicyCollection {
+            try assignCarePolicyToMembers(collectionID: collection.id)
+        } else {
+            clearCarePolicyCollection(collection.id)
+        }
     }
 
     /// Applies a Detail metadata draft. Membership is not part of the draft.
@@ -539,6 +712,25 @@ final class TreeService {
         updated.bonsaiName = existing.bonsaiName
         updated.modifiedDate = .now
 
+        let saved = try repository.updateTree(updated)
+        photoIndex?.saveBinding(
+            treeID: saved.id,
+            primaryImageID: saved.primaryImageID,
+            imageIDs: saved.imageIDs
+        )
+        reload()
+        return saved
+    }
+
+    /// Puts a tree back exactly as snapshotted. Used by Edit → Undo.
+    /// Skips the identity lock so a graduated name or nursery flag can return.
+    @discardableResult
+    func restoreTreeSnapshot(_ tree: Tree) throws -> Tree {
+        if repository.getTree(id: tree.id) == nil {
+            return try createTree(tree)
+        }
+        var updated = tree
+        updated.modifiedDate = .now
         let saved = try repository.updateTree(updated)
         photoIndex?.saveBinding(
             treeID: saved.id,
@@ -872,6 +1064,19 @@ final class TreeService {
             tree.primaryImageID = imageIDs.first
         }
         try updateTree(tree)
+    }
+
+    /// Removes gallery ids that are not in the image catalog (orphans that show as leaf placeholders).
+    /// Requires a loaded, non-empty catalog — never run while Images/Catalog is still attaching
+    /// (that would wipe every tree gallery).
+    func pruneOrphanGalleryImages(isCatalogued: (UUID) -> Bool, catalogIsReady: Bool) {
+        guard catalogIsReady else { return }
+        for tree in trees {
+            let kept = tree.imageIDs.filter(isCatalogued)
+            let primaryOK = tree.primaryImageID.map(isCatalogued) ?? true
+            guard kept.count != tree.imageIDs.count || !primaryOK else { continue }
+            try? setImageIDs(treeID: tree.id, imageIDs: kept)
+        }
     }
 
     /// Updates denormalized “latest” Tree measurement fields from a history record.

@@ -1,0 +1,53 @@
+---
+description: How to archive and publish Bonsai World (iPhone) to TestFlight on this Mac
+alwaysApply: true
+---
+
+# TestFlight iOS upload (this Mac)
+
+This Intel Mac (macOS 15) **cannot** run App Store Xcode 26.4+ (needs macOS 26). Do **not** tell the grower to install App Store Xcode again.
+
+## Toolchain
+
+- **Mac app / daily work:** `/Applications/Xcode.app` → **16.4** (iOS 18.5 SDK)
+- **iPhone TestFlight archive only:** `~/Downloads/Xcode.app` → **Xcode 26.3** (iOS 26.2 SDK)
+- Always set `DEVELOPER_DIR="$HOME/Downloads/Xcode.app/Contents/Developer"` for iOS archive/export
+- Never archive Bonsai World for App Store Connect with Xcode 16.4 — ASC rejects iOS 18.5 SDK builds
+- Keep 16.4 as `xcode-select` default for Mac; do not open the project in the Xcode 26.3 GUI (upgrade/lock risk)
+
+## Archive + upload
+
+1. Bump `CURRENT_PROJECT_VERSION` on the **Bonsai World** iOS target if needed
+2. Archive (agent sandbox often blocks CoreSimulator/`actool` — if so, run in the grower’s Terminal):
+
+```bash
+cd "/Users/olafbarmen/Developer/Falo Universe/Bonsai Hub"
+./Scripts/archive_ios_xcode26.sh
+```
+
+3. Export/upload:
+
+```bash
+export DEVELOPER_DIR="$HOME/Downloads/Xcode.app/Contents/Developer"
+rm -rf /tmp/BonsaiWorldExport26
+xcodebuild -exportArchive \
+  -archivePath ".derivedDataIOS26/BonsaiWorld.xcarchive" \
+  -exportPath "/tmp/BonsaiWorldExport26" \
+  -exportOptionsPlist "Scripts/ExportOptions-AppStore.plist" \
+  -allowProvisioningUpdates
+```
+
+4. Choose **App Store Connect** upload — not Xcode Cloud
+
+## After the build appears in TestFlight
+
+1. App Store Connect → **Bonsai World** → **TestFlight** → **iOS**
+2. Answer **Missing Compliance** on the new build if shown (usually No for standard HTTPS)
+3. Assign the build to internal groups (**BonsaiWorld** and/or **BonsaiWorld iOS**): use the group’s **Builds → +** if the build-row **+** will not select groups
+4. Internal testing often **does not** send a new email — open **TestFlight** on the iPhone → Update / install the new build number (or delete app and reinstall from TestFlight)
+
+## Do not
+
+- Archive iOS TestFlight with `/Applications/Xcode.app` (16.4)
+- Ask to reinstall Xcode from the App Store on this machine
+- Stop after upload without assigning TestFlight groups

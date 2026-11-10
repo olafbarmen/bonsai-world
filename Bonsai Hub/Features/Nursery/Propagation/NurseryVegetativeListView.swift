@@ -58,6 +58,7 @@ struct NurseryVegetativeListView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .faloWorkspaceCanvas()
         .onAppear { syncSelectionFromAppState() }
         .onChange(of: selectedProjectID) { _, _ in
             syncSelectionFromAppState()

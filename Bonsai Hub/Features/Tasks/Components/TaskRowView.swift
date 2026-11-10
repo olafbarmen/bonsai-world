@@ -109,6 +109,12 @@ struct TaskRowView: View {
                 Button("Open Soil Stocktake") {
                     appState.presentSoilStocktake()
                 }
+            } else if let kind = occurrence.libraryInventoryKind, kind.isSeasonalPrep {
+                ForEach(SeasonalPrepNavigation.routes(for: kind), id: \.self) { route in
+                    Button(SeasonalPrepNavigation.buttonTitle(for: route)) {
+                        appState.selectSection(route)
+                    }
+                }
             }
         }
         .accessibilityElement(children: .contain)

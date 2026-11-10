@@ -2,28 +2,101 @@
 //  FertilizerGuidesView.swift
 //  Bonsai World
 //
-//  Knowledge → Fertilizer Guides — matrices first, short why underneath.
+//  Knowledge → Fertilizer Guides — Mac workspace: left stages + topics,
+//  right pane shows the selected stage or topic.
 //
 
 import SwiftUI
 
+/// Topics use the same titles as the previous single-page guide.
+private enum FertilizerGuideTopic: String, Hashable, CaseIterable, Identifiable {
+    case beforeYouFertilize
+    case glance
+    case whenToFeed
+    case speciesGuide
+    case choosing
+    case bottomLine
+    case inDepth
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .beforeYouFertilize: "Before you fertilize"
+        case .glance: "Fertilizing at a glance"
+        case .whenToFeed: "When does feeding start?"
+        case .speciesGuide: "Species guide"
+        case .choosing: "Choosing a fertilizer"
+        case .bottomLine: "The bottom line"
+        case .inDepth: FertilizerGuides.inDepthTitle
+        }
+    }
+
+    var caption: String {
+        switch self {
+        case .beforeYouFertilize: "What is this tree trying to become?"
+        case .glance: "Development, recovery, and refinement at a glance"
+        case .whenToFeed: "Tree signal → action"
+        case .speciesGuide: "Starting points by species group"
+        case .choosing: "Choose by function, not by brand"
+        case .bottomLine: "Growth, patience, or control"
+        case .inDepth: FertilizerGuides.inDepthLead
+        }
+    }
+
+    /// Sidebar topics below the stage intents.
+    static var sidebarTopics: [FertilizerGuideTopic] {
+        allCases.filter { $0 != .beforeYouFertilize }
+    }
+}
+
+private enum FertilizerGuideSidebarItem: Hashable, Identifiable {
+    case stage(String)
+    case topic(FertilizerGuideTopic)
+
+    var id: String {
+        switch self {
+        case .stage(let name): "stage-\(name)"
+        case .topic(let topic): "topic-\(topic.rawValue)"
+        }
+    }
+}
+
+private enum FertilizerSpeciesTopic: Hashable, Identifiable {
+    case group(String)
+    case pineSpecialTiming
+
+    var id: String {
+        switch self {
+        case .group(let leading): leading
+        case .pineSpecialTiming: "pine-special-timing"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .group(let leading): leading
+        case .pineSpecialTiming: "Pine — special timing"
+        }
+    }
+}
+
 struct FertilizerGuidesView: View {
+    @State private var selection: FertilizerGuideSidebarItem? =
+        FertilizerGuides.stageIntents.first.map { .stage($0.stage) }
+    @State private var speciesPath = NavigationPath()
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge + FaloSpacing.large) {
-                titleBlock
-                beforeYouFertilize
-                glance
-                whenToFeed
-                speciesGuide
-                pineTiming
-                choosingFertilizer
-                bottomLine
-                inDepth
-            }
-            .padding(FaloSpacing.xLarge)
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HSplitView {
+            sidebar
+                .faloScrollSurface()
+                .frame(minWidth: 220, idealWidth: 280, maxWidth: 340)
+
+            detailPane
+                .frame(minWidth: 400)
+        }
+        .onChange(of: selection) { _, _ in
+            speciesPath = NavigationPath()
         }
         .faloScrollSurface()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -31,16 +104,165 @@ struct FertilizerGuidesView: View {
         .bonsaiWorkspaceNavigationTitle("Fertilizer Guides")
     }
 
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.medium) {
-            Text(FertilizerGuides.chapterTitle)
-                .font(FaloTypography.headline)
-                .accessibilityAddTraits(.isHeader)
+    private var sidebar: some View {
+        List(selection: $selection) {
+            Section {
+                ForEach(FertilizerGuides.stageIntents, id: \.stage) { intent in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(intent.stage)
+                            .font(FaloCardTypography.fieldValue)
+                        Text(intent.action)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    .padding(.vertical, FaloSpacing.xSmall)
+                    .tag(FertilizerGuideSidebarItem.stage(intent.stage))
+                    .accessibilityLabel("\(intent.stage), \(intent.action)")
+                }
+            } header: {
+                Text("Before you fertilize")
+            }
 
-            Text(FertilizerGuides.openingLine)
-                .font(FaloTypography.body)
+            Section {
+                ForEach(FertilizerGuideTopic.sidebarTopics) { topic in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(topic.title)
+                            .font(FaloCardTypography.fieldValue)
+                        Text(topic.caption)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    .padding(.vertical, FaloSpacing.xSmall)
+                    .tag(FertilizerGuideSidebarItem.topic(topic))
+                }
+            }
         }
     }
+
+    private var detailPane: some View {
+        NavigationStack(path: $speciesPath) {
+            Group {
+                if let selection {
+                    switch selection {
+                    case .stage(let name):
+                        stageScroll(name)
+                    case .topic(let topic):
+                        topicScroll(topic)
+                    }
+                } else {
+                    ContentUnavailableView(
+                        FertilizerGuides.chapterTitle,
+                        systemImage: "leaf.circle",
+                        description: Text(FertilizerGuides.openingLine)
+                    )
+                }
+            }
+            .navigationDestination(for: FertilizerSpeciesTopic.self) { topic in
+                speciesDestination(topic)
+            }
+        }
+    }
+
+    private func stageScroll(_ stage: String) -> some View {
+        let intent = FertilizerGuides.stageIntents.first { $0.stage == stage }
+        let card = FertilizerGuides.inDepthStages.first { $0.title == stage }
+        let columnIndex = FertilizerGuides.glanceColumnHeaders.firstIndex(of: stage)
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
+                DetailCard(title: stage) {
+                    if let intent {
+                        Text(intent.action)
+                            .font(FaloCardTypography.fieldLabel)
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, FaloSpacing.xSmall)
+                    }
+                    if let card {
+                        inDepthBody(lead: card.lead, paragraphs: card.paragraphs, bullets: card.bullets)
+                    }
+                }
+
+                if let columnIndex {
+                    DetailCard(title: "Fertilizing at a glance") {
+                        VStack(alignment: .leading, spacing: FaloSpacing.medium) {
+                            ForEach(FertilizerGuides.glanceRows) { row in
+                                if row.cells.indices.contains(columnIndex) {
+                                    HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.medium) {
+                                        Text(row.leading)
+                                            .font(FaloCardTypography.fieldLabel)
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 168, alignment: .leading)
+                                        Text(row.cells[columnIndex])
+                                            .font(FaloCardTypography.fieldValue)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityLabel("\(row.leading), \(row.cells[columnIndex])")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(FertilizerGuides.lookAtTheTree)
+                    .font(FaloTypography.body)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(FaloSpacing.xLarge)
+            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle(stage)
+    }
+
+    private func topicScroll(_ topic: FertilizerGuideTopic) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
+                switch topic {
+                case .beforeYouFertilize:
+                    beforeYouFertilize
+                case .glance:
+                    glance
+                case .whenToFeed:
+                    whenToFeed
+                case .speciesGuide:
+                    speciesGuideHub
+                case .choosing:
+                    choosingFertilizer
+                case .bottomLine:
+                    bottomLine
+                case .inDepth:
+                    inDepth
+                }
+            }
+            .padding(FaloSpacing.xLarge)
+            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle(topic.title)
+    }
+
+    @ViewBuilder
+    private func speciesDestination(_ topic: FertilizerSpeciesTopic) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
+                switch topic {
+                case .group(let leading):
+                    speciesGroupDetail(leading: leading)
+                case .pineSpecialTiming:
+                    pineTiming
+                }
+            }
+            .padding(FaloSpacing.xLarge)
+            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle(topic.title)
+    }
+
+    // MARK: - Topics (existing titles and copy)
 
     private var beforeYouFertilize: some View {
         DetailCard(title: "Before you fertilize") {
@@ -99,18 +321,92 @@ struct FertilizerGuidesView: View {
         }
     }
 
-    private var speciesGuide: some View {
-        guideSection(
-            title: "Species guide",
-            note: FertilizerGuides.startingPointsNote,
-            why: nil
-        ) {
-            KnowledgeGuideMatrix(
-                leadingHeader: "Species group",
-                columnHeaders: FertilizerGuides.speciesColumnHeaders,
-                rows: FertilizerGuides.speciesRows,
-                leadingColumnWidth: 168
-            )
+    private var speciesGuideHub: some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.large) {
+            Text(FertilizerGuides.startingPointsNote)
+                .font(FaloTypography.caption)
+                .foregroundStyle(.secondary)
+
+            DetailCard(title: "Species guide") {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(FertilizerGuides.speciesRows) { row in
+                        NavigationLink(value: FertilizerSpeciesTopic.group(row.leading)) {
+                            HStack {
+                                Text(row.leading)
+                                    .font(FaloTypography.body)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, FaloSpacing.small)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if row.leading != FertilizerGuides.speciesRows.last?.leading {
+                            Divider()
+                        }
+                    }
+                }
+            }
+
+            NavigationLink(value: FertilizerSpeciesTopic.pineSpecialTiming) {
+                HStack {
+                    VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                        Text("Pine — special timing")
+                            .font(FaloTypography.body)
+                        Text("Single-flush and double-flush pine")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, FaloSpacing.xSmall)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func speciesGroupDetail(leading: String) -> some View {
+        let row = FertilizerGuides.speciesRows.first { $0.leading == leading }
+        return VStack(alignment: .leading, spacing: FaloSpacing.large) {
+            Text(FertilizerGuides.startingPointsNote)
+                .font(FaloTypography.caption)
+                .foregroundStyle(.secondary)
+
+            if let row {
+                DetailCard(title: row.leading) {
+                    VStack(alignment: .leading, spacing: FaloSpacing.medium) {
+                        ForEach(Array(FertilizerGuides.speciesColumnHeaders.enumerated()), id: \.offset) { index, header in
+                            if row.cells.indices.contains(index) {
+                                HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.medium) {
+                                    Text(header)
+                                        .font(FaloCardTypography.fieldLabel)
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 120, alignment: .leading)
+                                    Text(row.cells[index])
+                                        .font(FaloCardTypography.fieldValue)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("\(header), \(row.cells[index])")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if leading.hasPrefix("Pine") {
+                NavigationLink(value: FertilizerSpeciesTopic.pineSpecialTiming) {
+                    Text("Pine — special timing")
+                        .font(FaloTypography.body)
+                }
+            }
         }
     }
 
@@ -212,6 +508,8 @@ struct FertilizerGuidesView: View {
             cardGrid(FertilizerGuides.inDepthMistakes)
         }
     }
+
+    // MARK: - Shared layout
 
     private func cardRow(_ cards: [FertilizerInDepthCard]) -> some View {
         HStack(alignment: .top, spacing: FaloSpacing.medium) {

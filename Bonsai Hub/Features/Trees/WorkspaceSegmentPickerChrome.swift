@@ -24,20 +24,32 @@ struct WorkspaceSegmentPickerChrome<Selection: Hashable>: View {
     }
 
     var body: some View {
-        HStack {
+        // Fixed `Text` title — do not rely on `Picker(title:)` label. On macOS that
+        // system label appears/moves when a VSplit list pane is resized taller, so
+        // “Yamadori Trees” / “Trees” jumps under the segments.
+        HStack(alignment: .center, spacing: FaloSpacing.medium) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityAddTraits(.isHeader)
+
             Picker(title, selection: $selection) {
                 ForEach(options, id: \.value) { option in
                     Text(option.label).tag(option.value)
                 }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .frame(width: Self.segmentWidth)
+            .accessibilityLabel(title)
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, FaloSpacing.xLarge)
         .padding(.top, FaloSpacing.medium)
         .padding(.bottom, FaloSpacing.medium)
+        .layoutPriority(1)
     }
 
     /// Fixed width so list and detail pickers match (maxWidth alone sizes to text).

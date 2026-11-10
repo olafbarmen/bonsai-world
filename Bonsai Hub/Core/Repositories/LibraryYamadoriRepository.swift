@@ -193,6 +193,16 @@ final class LibraryYamadoriRepository: YamadoriRepository {
     }
 
     private func persist() throws {
+        // Never rewrite an empty catalog after a failed/partial load (iCloud race).
+        if trips.isEmpty, finds.isEmpty {
+            let loaded = loadFromDisk()
+            if !loaded.trips.isEmpty || !loaded.finds.isEmpty {
+                throw LibraryYamadoriRepositoryError.writeFailed(
+                    "Kept existing Yamadori — refused to save an empty catalog over it."
+                )
+            }
+        }
+
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -203,10 +213,15 @@ final class LibraryYamadoriRepository: YamadoriRepository {
             throw LibraryYamadoriRepositoryError.encodeFailed
         }
         do {
+            try storage.beginLibraryCatalogWrite()
             try storage.savePackageFile(
                 relativePath: LibraryPackageLayout.yamadoriFileName,
                 data: data
             )
+        } catch let StorageError.foreignWriterActive(message) {
+            throw LibraryYamadoriRepositoryError.writeFailed(message)
+        } catch let StorageError.catalogOverwriteRefused(message) {
+            throw LibraryYamadoriRepositoryError.writeFailed(message)
         } catch {
             throw LibraryYamadoriRepositoryError.writeFailed(error.localizedDescription)
         }

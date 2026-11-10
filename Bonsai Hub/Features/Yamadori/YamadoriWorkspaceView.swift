@@ -35,6 +35,12 @@ enum YamadoriWorkspaceTab: String, CaseIterable, Identifiable, Hashable, Sendabl
 
 struct YamadoriWorkspaceView: View {
     @Environment(AppState.self) private var appState
+    @Environment(YamadoriService.self) private var yamadoriService
+    @Environment(ReferenceDataService.self) private var referenceData
+    @Environment(TreeService.self) private var treeService
+
+    @State private var transferFindID: UUID?
+    @State private var isTransferPresented = false
 
     var body: some View {
         @Bindable var appState = appState
@@ -42,7 +48,7 @@ struct YamadoriWorkspaceView: View {
         VStack(spacing: 0) {
             Picker("Yamadori", selection: $appState.selectedYamadoriWorkspaceTab) {
                 ForEach(YamadoriWorkspaceTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
+                    Text(tabTitle(for: tab)).tag(tab)
                 }
             }
             .pickerStyle(.segmented)
@@ -54,6 +60,7 @@ struct YamadoriWorkspaceView: View {
             VSplitView {
                 listPane
                     .frame(minHeight: 120, idealHeight: 240)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
                 detailPane
                     .frame(minHeight: 200)
@@ -68,6 +75,63 @@ struct YamadoriWorkspaceView: View {
         .onChange(of: appState.selectedYamadoriWorkspaceTab) { _, newTab in
             clearSelection(for: newTab)
         }
+        .onAppear { consumeTransferQuickAction() }
+        .onChange(of: appState.pendingYamadoriQuickAction) { _, _ in
+            consumeTransferQuickAction()
+        }
+        .sheet(isPresented: $isTransferPresented) {
+            if let findID = transferFindID {
+                YamadoriTransferSheet(findID: findID) { tree in
+                    appState.selectedTreeID = tree.id
+                    appState.selectedYamadoriWorkspaceTab = .transferredTrees
+                    appState.selectedYamadoriFindID = nil
+                }
+                .environment(yamadoriService)
+                .environment(referenceData)
+            }
+        }
+    }
+
+    private func tabTitle(for tab: YamadoriWorkspaceTab) -> String {
+        "\(tab.title) (\(tabCount(for: tab)))"
+    }
+
+    /// Same sets each list pane shows (active / in-care rows).
+    private func tabCount(for tab: YamadoriWorkspaceTab) -> Int {
+        switch tab {
+        case .yamadories:
+            yamadoriService.getAllYamadori().count
+        case .uncollectedFindings:
+            yamadoriService.getAllFinds().filter(\.status.isUncollected).count
+        case .yamadoriTrees:
+            treeService.treesInCare.filter(\.yamadoriNursery).count
+        case .transferredTrees:
+            treeService.treesInCare.filter {
+                $0.sourceYamadoriID != nil && !$0.yamadoriNursery
+            }.count
+        }
+    }
+
+    /// Context Tools → Move to My Trees must work on Yamadori Trees (Tree detail),
+    /// where ``YamadoriFindDetailView`` is not mounted.
+    private func consumeTransferQuickAction() {
+        guard let request = appState.pendingYamadoriQuickAction,
+              request.command == .transferToTree else { return }
+
+        let findID = appState.selectedYamadoriFindID
+            ?? appState.selectedTreeID.flatMap { treeService.getTree(id: $0)?.sourceYamadoriID }
+            ?? appState.selectedTreeID.flatMap { yamadoriService.find(linkedToTreeID: $0)?.id }
+
+        guard let findID,
+              let find = yamadoriService.getFind(id: findID),
+              find.status.canTransferToTree else {
+            appState.clearPendingYamadoriQuickAction()
+            return
+        }
+
+        transferFindID = findID
+        isTransferPresented = true
+        appState.clearPendingYamadoriQuickAction()
     }
 
     @ViewBuilder

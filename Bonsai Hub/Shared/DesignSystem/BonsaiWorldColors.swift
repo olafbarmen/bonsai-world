@@ -21,8 +21,8 @@ enum BonsaiWorldColors {
 
     static var canvas: Color {
         switch theme {
-        case .light: Color(hex: 0xF7F4EF)
-        case .dark: Color(hex: 0xE6E1D8)
+        // Light matches the previous Dark page: slightly deeper cream, light cards.
+        case .light, .dark: Color(hex: 0xE6E1D8)
         }
     }
 

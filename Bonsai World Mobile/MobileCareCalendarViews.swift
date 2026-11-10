@@ -24,7 +24,8 @@ struct MobileCareCalendarListView: View {
             NavigationLink(value: MobileRoute.careCalendarEntry(entry.id)) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.title)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     Text(entry.subtitle)
                         .font(FaloTypography.caption)
@@ -35,6 +36,7 @@ struct MobileCareCalendarListView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle(CareCalendarKnowledge.pageTitle)
+        .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             Text(contextLine)
                 .font(FaloTypography.caption)
@@ -74,7 +76,7 @@ struct MobileCareCalendarEntryView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: FaloSpacing.large) {
                         Text(entry.subtitle)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         Text(CareCalendarKnowledge.contextLine(
                             gardenName: garden?.name,
@@ -96,13 +98,14 @@ struct MobileCareCalendarEntryView: View {
                             chapters: entry.chapters
                         ) {
                             Text(note)
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                         }
                         ForEach(entry.chapters) { chapter in
                             VStack(alignment: .leading, spacing: FaloSpacing.medium) {
                                 Text(chapter.phase)
-                                    .font(FaloTypography.headline)
+                                    .font(FaloTypography.caption)
+                                    .fontWeight(.semibold)
                                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                                 ForEach(chapter.tasks) { group in
                                     VStack(alignment: .leading, spacing: 2) {
@@ -110,14 +113,14 @@ struct MobileCareCalendarEntryView: View {
                                             .font(FaloTypography.caption.weight(.semibold))
                                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                                         Text(group.line)
-                                            .font(FaloTypography.body)
+                                            .font(FaloTypography.caption)
                                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                                     }
                                     .accessibilityElement(children: .combine)
                                 }
                                 if !chapter.note.isEmpty {
                                     Text(chapter.note)
-                                        .font(FaloTypography.body)
+                                        .font(FaloTypography.caption)
                                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                                 }
                             }

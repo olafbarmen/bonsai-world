@@ -32,6 +32,8 @@ enum PotDatingConfidence: String, Codable, Hashable, Sendable, CaseIterable {
 /// Where a Pot currently stands in its lifecycle.
 enum PotStatus: String, Codable, Hashable, Sendable, CaseIterable {
     case available
+    /// Held for a planned Repotting. Not on the tree until that work is completed.
+    case reserved
     case inUse
     case sold
     case broken
@@ -40,6 +42,7 @@ enum PotStatus: String, Codable, Hashable, Sendable, CaseIterable {
     var title: String {
         switch self {
         case .available: "Available"
+        case .reserved: "Reserved"
         case .inUse: "In Use"
         case .sold: "Sold"
         case .broken: "Broken"
@@ -47,7 +50,7 @@ enum PotStatus: String, Codable, Hashable, Sendable, CaseIterable {
         }
     }
 
-    /// Pots normally offered when assigning to a Tree.
+    /// Pots normally offered when assigning to a Tree right now.
     var isNormallyAvailable: Bool { self == .available }
 }
 
@@ -57,6 +60,8 @@ struct PotHistoryEntry: Identifiable, Hashable, Sendable {
         case purchased
         case linkedToTree
         case unlinkedFromTree
+        case reservedForTree
+        case reservationReleased
         case sold
         case broken
         case retired
@@ -68,6 +73,8 @@ struct PotHistoryEntry: Identifiable, Hashable, Sendable {
             case .purchased: "Purchased"
             case .linkedToTree: "Linked to Tree"
             case .unlinkedFromTree: "Unlinked from Tree"
+            case .reservedForTree: "Reserved for Tree"
+            case .reservationReleased: "Reservation released"
             case .sold: "Sold"
             case .broken: "Broken"
             case .retired: "Retired"
@@ -183,6 +190,8 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
     /// The Tree currently using this pot, if any. Owning side of Pot ↔ Tree is
     /// synchronized by PotService — never edit directly on Tree or Pot alone.
     var linkedTreeID: UUID?
+    /// Tree a planned Repotting is holding this pot for. Set only while status is Reserved.
+    var reservedForTreeID: UUID?
 
     // MARK: - Sale (when status == .sold)
 
@@ -252,6 +261,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         purchaseNotes: String = "",
         status: PotStatus = .available,
         linkedTreeID: UUID? = nil,
+        reservedForTreeID: UUID? = nil,
         saleDate: Date? = nil,
         salePrice: Decimal? = nil,
         saleBuyerName: String = "",
@@ -294,6 +304,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         self.purchaseNotes = purchaseNotes
         self.status = status
         self.linkedTreeID = linkedTreeID
+        self.reservedForTreeID = reservedForTreeID
         self.saleDate = saleDate
         self.salePrice = salePrice
         self.saleBuyerName = saleBuyerName
@@ -328,7 +339,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         case lengthMillimetres, widthMillimetres, heightMillimetres, diameterMillimetres
         case condition
         case purchaseDate, purchasePrice, purchaseSellerName, purchaseNotes
-        case status, linkedTreeID
+        case status, linkedTreeID, reservedForTreeID
         case saleDate, salePrice, saleBuyerName, saleNotes
         case brokenDate, brokenReason, brokenNotes
         case retiredDate, retiredNotes
@@ -365,6 +376,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         purchaseNotes = try c.decodeIfPresent(String.self, forKey: .purchaseNotes) ?? ""
         status = try c.decodeIfPresent(PotStatus.self, forKey: .status) ?? .available
         linkedTreeID = try c.decodeIfPresent(UUID.self, forKey: .linkedTreeID)
+        reservedForTreeID = try c.decodeIfPresent(UUID.self, forKey: .reservedForTreeID)
         saleDate = try c.decodeIfPresent(Date.self, forKey: .saleDate)
         salePrice = try c.decodeIfPresent(Decimal.self, forKey: .salePrice)
         saleBuyerName = try c.decodeIfPresent(String.self, forKey: .saleBuyerName) ?? ""
@@ -410,6 +422,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         try c.encode(purchaseNotes, forKey: .purchaseNotes)
         try c.encode(status, forKey: .status)
         try c.encodeIfPresent(linkedTreeID, forKey: .linkedTreeID)
+        try c.encodeIfPresent(reservedForTreeID, forKey: .reservedForTreeID)
         try c.encodeIfPresent(saleDate, forKey: .saleDate)
         try c.encodeIfPresent(salePrice, forKey: .salePrice)
         try c.encode(saleBuyerName, forKey: .saleBuyerName)

@@ -23,6 +23,11 @@ final class YamadoriService {
     private(set) var records: [Yamadori]
     private(set) var finds: [YamadoriFind]
 
+    /// Live progress while ``markCollectedBatch`` runs (sheet observes these).
+    private(set) var isCollectBatchRunning = false
+    private(set) var collectBatchCompleted = 0
+    private(set) var collectBatchTotal = 0
+
     init(repository: any YamadoriRepository, treeService: TreeService) {
         self.repository = repository
         self.treeService = treeService
@@ -121,6 +126,85 @@ final class YamadoriService {
         return created
     }
 
+    /// Copies Find fields onto new Finds. New YAM codes each time; display name and photos are not copied.
+    /// Transfer links are cleared. Count is kept inside 1...99.
+    @discardableResult
+    func duplicateFind(id: UUID, count: Int = 1) throws -> [YamadoriFind] {
+        guard let source = getFind(id: id) else {
+            throw YamadoriRepositoryError.notFound(id)
+        }
+        let copies = min(99, max(1, count))
+        var created: [YamadoriFind] = []
+        created.reserveCapacity(copies)
+        for _ in 0..<copies {
+            let now = Date.now
+            let existing = finds + created
+            let code = YamadoriIDService.nextCode(existing: existing)
+            let observations = source.observations.map {
+                YamadoriObservation(
+                    date: $0.date,
+                    text: $0.text,
+                    category: $0.category,
+                    imageIDs: []
+                )
+            }
+            let find = YamadoriFind(
+                yamadoriID: source.yamadoriID,
+                yamadoriCode: code,
+                displayName: "",
+                genusID: source.genusID,
+                speciesID: source.speciesID,
+                cultivarID: source.cultivarID,
+                speciesEstimate: source.speciesEstimate,
+                status: Self.duplicatedStatus(from: source.status),
+                createdDate: now,
+                modifiedDate: now,
+                discoveryDate: source.discoveryDate ?? now,
+                latitude: source.latitude,
+                longitude: source.longitude,
+                evaluationTrunk: source.evaluationTrunk,
+                evaluationNebari: source.evaluationNebari,
+                evaluationMovement: source.evaluationMovement,
+                evaluationTaper: source.evaluationTaper,
+                evaluationBranches: source.evaluationBranches,
+                evaluationHealth: source.evaluationHealth,
+                evaluationAccessibility: source.evaluationAccessibility,
+                evaluationDifficulty: source.evaluationDifficulty,
+                evaluationOverall: source.evaluationOverall,
+                collectionDate: source.collectionDate,
+                collectionObservations: source.collectionObservations,
+                rootNotes: source.rootNotes,
+                transportNotes: source.transportNotes,
+                initialPlacement: source.initialPlacement,
+                initialRecoveryNotes: source.initialRecoveryNotes,
+                recoveryStartDate: source.recoveryStartDate,
+                recoveryLocationNotes: source.recoveryLocationNotes,
+                recoveryCareNotes: source.recoveryCareNotes,
+                establishmentAssessment: source.establishmentAssessment,
+                establishedDate: source.establishedDate,
+                transferDate: nil,
+                linkedTreeID: nil,
+                transferNotes: "",
+                primaryImageID: nil,
+                imageIDs: [],
+                observations: observations,
+                history: [YamadoriHistoryEntry(kind: .created, date: now)],
+                notes: source.notes
+            )
+            created.append(try repository.createFind(find))
+        }
+        reload()
+        return created
+    }
+
+    private static func duplicatedStatus(from status: YamadoriStatus) -> YamadoriStatus {
+        switch status {
+        case .transferred: return .collected
+        case .abandoned, .archived: return .scout
+        default: return status
+        }
+    }
+
     // MARK: - Update trip
 
     @discardableResult
@@ -187,6 +271,13 @@ final class YamadoriService {
             updated.linkedTreeID = nil
             try? updateFind(updated)
         }
+    }
+
+    /// Restores a Find → Tree link after Undo Delete Tree.
+    func relinkTree(findID: UUID, treeID: UUID) {
+        guard var find = getFind(id: findID) else { return }
+        find.linkedTreeID = treeID
+        try? updateFind(find)
     }
 
     func applyFindDraft(id: UUID, draft: YamadoriFindDetailDraft) throws {
@@ -373,6 +464,75 @@ final class YamadoriService {
         )
         let updated = try updateFind(find)
         return (updated, created)
+    }
+
+    /// Mark many Finds collected in one MainActor turn (sheet-safe).
+    /// Progress is published on ``collectBatchCompleted`` / ``collectBatchTotal``.
+    func markCollectedBatch(
+        findIDs: [UUID],
+        draft: YamadoriCollectDraft,
+        acquisitionMethodID: UUID,
+        treeStageID: UUID,
+        namesByFindID: [UUID: (genus: String, species: String, cultivar: String?)],
+        validLocationIDs: Set<UUID>,
+        date: Date = .now
+    ) -> YamadoriCollectBatchResult {
+        var trees: [Tree] = []
+        var failures: [(code: String, message: String)] = []
+        var skippedAlreadyCollected = 0
+
+        isCollectBatchRunning = true
+        collectBatchTotal = findIDs.count
+        collectBatchCompleted = 0
+        defer {
+            isCollectBatchRunning = false
+            collectBatchTotal = 0
+            collectBatchCompleted = 0
+        }
+
+        for id in findIDs {
+            defer { collectBatchCompleted += 1 }
+
+            guard let find = getFind(id: id) else {
+                failures.append((code: id.uuidString, message: "Find not found."))
+                continue
+            }
+            if !find.status.isUncollected {
+                skippedAlreadyCollected += 1
+                continue
+            }
+            guard find.genusID != nil, find.speciesID != nil else {
+                failures.append((code: find.yamadoriCode, message: YamadoriServiceError.genusAndSpeciesRequired.localizedDescription))
+                continue
+            }
+            guard let names = namesByFindID[id] else {
+                failures.append((code: find.yamadoriCode, message: YamadoriServiceError.genusAndSpeciesRequired.localizedDescription))
+                continue
+            }
+
+            do {
+                let result = try markCollected(
+                    id: id,
+                    draft: draft,
+                    acquisitionMethodID: acquisitionMethodID,
+                    treeStageID: treeStageID,
+                    genusName: names.genus,
+                    speciesName: names.species,
+                    cultivarName: names.cultivar,
+                    validLocationIDs: validLocationIDs,
+                    date: date
+                )
+                trees.append(result.tree)
+            } catch {
+                failures.append((code: find.yamadoriCode, message: error.localizedDescription))
+            }
+        }
+
+        return YamadoriCollectBatchResult(
+            trees: trees,
+            failures: failures,
+            skippedAlreadyCollected: skippedAlreadyCollected
+        )
     }
 
     /// Backward-compatible Mark Collected without Tree creation inputs — requires linked Tree already.

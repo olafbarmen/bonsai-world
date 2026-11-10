@@ -2,7 +2,7 @@
 //  PostponeTaskSheet.swift
 //  Bonsai World
 //
-//  Moves one CareTask due date (Mac Postpone labels: Amount, By Days/Weeks).
+//  Moves one Task or Schedule occurrence due date (Mac Postpone labels).
 //
 
 import SwiftUI
@@ -13,6 +13,7 @@ enum MobileTaskPostpone {
     enum Unit: String, CaseIterable, Identifiable, Sendable {
         case days
         case weeks
+        case months
 
         var id: Self { self }
 
@@ -20,6 +21,7 @@ enum MobileTaskPostpone {
             switch self {
             case .days: "Days"
             case .weeks: "Weeks"
+            case .months: "Months"
             }
         }
 
@@ -27,8 +29,14 @@ enum MobileTaskPostpone {
             switch self {
             case .days: .day
             case .weeks: .weekOfYear
+            case .months: .month
             }
         }
+    }
+
+    /// Earliest allowed new due date (today).
+    static func earliestDue(now: Date = .now, calendar: Calendar = .current) -> Date {
+        calendar.startOfDay(for: now)
     }
 
     /// Pushes the later of the current due date and today. Count is kept inside 1...7.
@@ -46,7 +54,7 @@ enum MobileTaskPostpone {
 }
 
 struct PostponeTaskSheet: View {
-    let task: CareTask
+    let item: DemoLibrary.MobileTaskItem
     var onFinished: () -> Void = {}
 
     @Environment(DemoLibrary.self) private var library
@@ -54,15 +62,14 @@ struct PostponeTaskSheet: View {
 
     @State private var count = 1
     @State private var unit: MobileTaskPostpone.Unit = .days
+    @State private var dueDate = MobileTaskPostpone.earliestDue()
 
-    private var dueDate: Date {
-        MobileTaskPostpone.date(from: task.dueDate, count: count, unit: unit)
-    }
+    private var earliestDue: Date { MobileTaskPostpone.earliestDue() }
 
     private var title: String {
-        let trimmed = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        return CanonicalWorkTypeID.name(for: task.workTypeID)
+        return CanonicalWorkTypeID.name(for: item.workTypeID)
     }
 
     var body: some View {
@@ -70,7 +77,7 @@ struct PostponeTaskSheet: View {
             Form {
                 Section {
                     Text(title)
-                        .font(FaloTypography.body.weight(.semibold))
+                        .font(FaloTypography.caption.weight(.semibold))
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     Text("This time only. Repeating rules (for example every few years) stay the same.")
                         .font(FaloTypography.caption)
@@ -93,9 +100,13 @@ struct PostponeTaskSheet: View {
                     .pickerStyle(.segmented)
                     .accessibilityLabel("By")
 
-                    LabeledContent("New due date") {
-                        Text(dueDate, style: .date)
-                    }
+                    DatePicker(
+                        "New due date",
+                        selection: $dueDate,
+                        in: earliestDue...,
+                        displayedComponents: .date
+                    )
+                    .accessibilityLabel("New due date")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -114,11 +125,19 @@ struct PostponeTaskSheet: View {
             .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.light, for: .navigationBar)
+            .onAppear { applyRelativePostpone() }
+            .onChange(of: count) { _, _ in applyRelativePostpone() }
+            .onChange(of: unit) { _, _ in applyRelativePostpone() }
         }
     }
 
+    private func applyRelativePostpone() {
+        dueDate = MobileTaskPostpone.date(from: item.dueDate, count: count, unit: unit)
+    }
+
     private func save() {
-        library.postponeTask(id: task.id, to: dueDate)
+        let due = max(Calendar.current.startOfDay(for: dueDate), earliestDue)
+        library.postponeOccurrence(item, to: due)
         onFinished()
         dismiss()
     }
@@ -126,11 +145,14 @@ struct PostponeTaskSheet: View {
 
 #Preview {
     PostponeTaskSheet(
-        task: CareTask(
+        item: DemoLibrary.MobileTaskItem(
+            id: "preview",
+            source: .task(UUID()),
             title: "Water",
             workTypeID: CanonicalWorkTypeID.watering,
-            treeIDs: [UUID()],
-            dueDate: .now
+            treeID: UUID(),
+            dueDate: .now,
+            isInstant: true
         )
     )
     .environment(DemoLibrary.preview)

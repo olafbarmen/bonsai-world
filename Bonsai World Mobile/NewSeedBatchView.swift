@@ -2,7 +2,7 @@
 //  NewSeedBatchView.swift
 //  Bonsai World
 //
-//  Field New Seed Batch — Mac NewSeedBatchView fields the model already supports.
+//  Field New Seed Batch — Mac catalog species pick + Nickname / Notes.
 //
 
 import SwiftUI
@@ -13,49 +13,120 @@ struct NewSeedBatchView: View {
 
     var onCreated: (UUID) -> Void
 
-    @State private var name: String = ""
-    @State private var species: String = ""
+    @State private var search = ""
+    @State private var selectedSpeciesID: UUID?
+    @State private var nickname: String = ""
     @State private var seedCount = "50"
     @State private var source = ""
     @State private var seedYear = Calendar.current.component(.year, from: Date())
     @State private var locationID: UUID?
     @State private var notes = ""
 
+    private var matches: [SpeciesStratificationProfile] {
+        Array(library.matchingStratificationProfiles(search: search).prefix(40))
+    }
+
+    private var selectedProfile: SpeciesStratificationProfile? {
+        guard let selectedSpeciesID else { return nil }
+        return library.stratificationProfile(speciesID: selectedSpeciesID)
+    }
+
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        selectedProfile != nil
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name)
-                        .font(FaloTypography.body)
+                    TextField("Search botanical or common name", text: $search)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
-                        .accessibilityLabel("Name")
-                    TextField("Species", text: $species)
-                        .font(FaloTypography.body)
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        .accessibilityLabel("Search species")
+                        .onChange(of: search) { _, _ in
+                            if let selected = selectedProfile,
+                               !matches.contains(where: { $0.speciesID == selected.speciesID }) {
+                                selectedSpeciesID = nil
+                            }
+                        }
+
+                    if search.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+                        Text("Type at least 2 characters to search the catalog.")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    } else if matches.isEmpty {
+                        Text("No matching species.")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    } else {
+                        Picker("Species", selection: $selectedSpeciesID) {
+                            Text("Select").tag(Optional<UUID>.none)
+                            ForEach(matches) { profile in
+                                Text("\(profile.scientificName) — \(profile.commonName)")
+                                    .tag(Optional(profile.speciesID))
+                            }
+                        }
                         .accessibilityLabel("Species")
+                    }
+
                 } header: {
                     Text("Species")
-                } footer: {
-                    Text("Stage starts as Planned.")
+                }
+
+                if let selectedProfile {
+                    Section {
+                        Text(selectedProfile.treatmentType.title)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(selectedProfile.treatmentPhasesForStart) { step in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(step.type.title)
+                                    .font(FaloTypography.caption)
+                                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                                if step.isOptional {
+                                    Text("optional")
+                                        .font(FaloTypography.caption)
+                                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                                }
+                                if let days = step.durationLabel {
+                                    Text("Advised: \(days)")
+                                        .font(FaloTypography.caption)
+                                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                                }
+                                if let temp = step.temperatureLabel {
+                                    Text(temp)
+                                        .font(FaloTypography.caption)
+                                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                        }
+                    } header: {
+                        Text("Recommended process")
+                    } footer: {
+                        Text("Same stratification catalog as Mac Settings → Bonsai Knowledge.")
+                    }
                 }
 
                 Section {
+                    TextField("Nickname", text: $nickname)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        .accessibilityLabel("Nickname")
                     TextField("Number of seeds", text: $seedCount)
                         .keyboardType(.numberPad)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Number of seeds")
                     TextField("Source", text: $source)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Source")
                     TextField("Seed year", value: $seedYear, format: .number.grouping(.never))
                         .keyboardType(.numberPad)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Seed year")
                     Picker("Location", selection: $locationID) {
@@ -67,7 +138,7 @@ struct NewSeedBatchView: View {
                     .accessibilityLabel("Location")
                     TextField("Notes", text: $notes, axis: .vertical)
                         .lineLimit(3...6)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Notes")
                 } header: {
@@ -96,10 +167,13 @@ struct NewSeedBatchView: View {
     }
 
     private func save() {
+        guard let profile = selectedProfile else { return }
         let count = Int(seedCount.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         guard let batch = library.addSeedBatch(
-            name: name,
-            species: species,
+            name: profile.scientificName,
+            species: profile.commonName,
+            nickname: nickname,
+            speciesID: profile.speciesID,
             initialSeedCount: max(0, count),
             source: source,
             seedYear: seedYear,

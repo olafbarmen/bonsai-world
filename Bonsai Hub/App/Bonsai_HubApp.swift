@@ -3,6 +3,7 @@
 //  Bonsai World
 //
 
+import AppKit
 import SwiftUI
 
 @main
@@ -48,6 +49,11 @@ struct Bonsai_HubApp: App {
     @State private var fertilizerBagsService: FertilizerBagsService
     @State private var repottingCareService: RepottingCareService
     @State private var speciesCareService: SpeciesCareService
+    @State private var seasonalPrepService: SeasonalPrepService
+    /// Grower dismissed “no trees” for this empty session. Cleared when trees appear.
+    @State private var isEmptyTreesChoicePresented = false
+    @State private var isLibraryBackupReminderPresented = false
+    @State private var didOfferLibraryBackupReminderThisSession = false
 
     init() {
         let previewData = PreviewData()
@@ -115,12 +121,26 @@ struct Bonsai_HubApp: App {
             locationRepository: locationRepository,
             potBrandRepository: potBrandRepository
         )
+        if library.isLibraryReady {
+            referenceDataManager.attachLibrarySoilMixRepository(
+                LibrarySoilMixRepository(storage: storage)
+            )
+            referenceDataManager.attachLibraryReferenceCatalogRepository(
+                LibraryReferenceCatalogRepository(storage: storage)
+            )
+        }
         _referenceDataManager = State(initialValue: referenceDataManager)
         let botanicalService = BotanicalService(store: referencePreviewData)
+        if library.isLibraryReady {
+            botanicalService.attachLibraryBotanicalCatalogRepository(
+                LibraryBotanicalCatalogRepository(storage: storage)
+            )
+        }
         _botanicalService = State(initialValue: botanicalService)
         _storageService = State(initialValue: storage)
         _libraryService = State(initialValue: library)
         let imageService = ImageService(storage: storage, previewData: imageCatalog)
+        imageService.startMissingImageRetries()
         _imageService = State(initialValue: imageService)
         _imageImportService = State(
             initialValue: ImageImportService(storage: storage, imageCatalog: imageCatalog)
@@ -164,6 +184,7 @@ struct Bonsai_HubApp: App {
             taskRepository: taskRepository,
             scheduleRepository: scheduleRepository
         )
+        taskService.attachPotService(potService)
         _taskService = State(initialValue: taskService)
         _winterCareService = State(
             initialValue: WinterCareService(
@@ -203,6 +224,13 @@ struct Bonsai_HubApp: App {
                 treeService: treeService,
                 taskService: taskService,
                 workService: workService
+            )
+        )
+        _seasonalPrepService = State(
+            initialValue: SeasonalPrepService(
+                taskService: taskService,
+                workService: workService,
+                referenceData: referenceDataService
             )
         )
         _speciesCareService = State(
@@ -320,7 +348,7 @@ struct Bonsai_HubApp: App {
             .joined(separator: "|")
         let weatherKey = weatherService.snapshot.map { String($0.fetchedAt.timeIntervalSince1970) } ?? "nil"
         // Do not include taskService.revision — sync writes Tasks and would loop forever.
-        return "\(treesKey)|\(climateKey)|\(locationsKey)|\(referenceDataManager.revision)|\(weatherKey)|\(appSettings.winterCareReminderMonth)|\(appSettings.winterCareReminderDay)|\(appSettings.winterCareFrostCelsius)|\(appSettings.springCareReminderMonth)|\(appSettings.springCareReminderDay)|\(appSettings.greenhouseSpringReminderMonth)|\(appSettings.greenhouseSpringReminderDay)|\(appSettings.fertilizerBagsIntervalWeeks)"
+        return "\(treesKey)|\(climateKey)|\(locationsKey)|\(referenceDataManager.revision)|\(weatherKey)|\(appSettings.winterCareReminderMonth)|\(appSettings.winterCareReminderDay)|\(appSettings.winterCareFrostCelsius)|\(appSettings.springCareReminderMonth)|\(appSettings.springCareReminderDay)|\(appSettings.greenhouseSpringReminderMonth)|\(appSettings.greenhouseSpringReminderDay)|\(appSettings.fertilizerBagsIntervalWeeks)|\(appSettings.careAutomationEpoch)"
     }
 
     var body: some Scene {
@@ -367,6 +395,7 @@ struct Bonsai_HubApp: App {
             .environment(greenhouseCareService)
             .environment(fertilizerBagsService)
             .environment(repottingCareService)
+            .environment(seasonalPrepService)
             .environment(growingIntelligence)
             .environment(weatherService)
             .task(id: taskService.revision) {
@@ -381,6 +410,13 @@ struct Bonsai_HubApp: App {
                     hemisphere: userProfile.defaultGarden?.hemisphere,
                     season: userProfile.defaultGarden?.season
                 )
+                try? seasonalPrepService.sync(
+                    hemisphere: userProfile.defaultGarden?.hemisphere,
+                    season: userProfile.defaultGarden?.season
+                )
+                for tree in treeService.trees {
+                    try? repottingCareService.syncSchedule(for: tree.id)
+                }
             }
             .task {
                 // Cold launch with an already-open library never fires isLibraryReady onChange.
@@ -388,6 +424,7 @@ struct Bonsai_HubApp: App {
                 if libraryService.isLibraryReady {
                     userProfile.attachLibraryProfileStorage(storageService)
                 }
+                attachTreeDeleteUndo()
             }
             .onChange(of: libraryService.isLibraryReady) { wasReady, isReady in
                 guard isReady, !wasReady else { return }
@@ -403,6 +440,7 @@ struct Bonsai_HubApp: App {
             }
             .task(id: libraryService.isLibraryReady) {
                 guard libraryService.isLibraryReady else { return }
+                libraryService.requestImageFoldersDownloadOnce()
                 libraryService.startExternalLibraryRefresh {
                     reloadSharedLibraryPhotos()
                 }
@@ -410,6 +448,89 @@ struct Bonsai_HubApp: App {
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 libraryService.refreshExternalLibraryIfChanged()
+            }
+            .onChange(of: treeService.trees.count) { _, count in
+                if count > 0, treeService.pendingCatalogAdoption == nil {
+                    appState.emptyTreesLibraryAcknowledged = false
+                    isEmptyTreesChoicePresented = false
+                } else {
+                    presentEmptyTreesChoiceIfNeeded()
+                }
+            }
+            .onChange(of: treeService.pendingCatalogAdoption?.reason) { _, _ in
+                presentEmptyTreesChoiceIfNeeded()
+            }
+            .onChange(of: libraryService.librarySessionRevision) { _, _ in
+                // Empty Personal bumps revision while intentionally empty — keep acknowledgment.
+                if appState.emptyTreesLibraryAcknowledged, treeService.trees.isEmpty {
+                    isEmptyTreesChoicePresented = false
+                    return
+                }
+                if treeService.trees.count > 0 {
+                    appState.emptyTreesLibraryAcknowledged = false
+                }
+                presentEmptyTreesChoiceIfNeeded()
+            }
+            .onChange(of: appState.emptyTreesLibraryAcknowledged) { _, acknowledged in
+                if acknowledged {
+                    isEmptyTreesChoicePresented = false
+                }
+            }
+            .task(id: libraryService.isLibraryReady) {
+                presentEmptyTreesChoiceIfNeeded()
+                presentLibraryBackupReminderIfNeeded()
+            }
+            .onChange(of: isEmptyTreesChoicePresented) { _, isPresented in
+                if !isPresented {
+                    presentLibraryBackupReminderIfNeeded()
+                }
+            }
+            .sheet(isPresented: $isEmptyTreesChoicePresented) {
+                EmptyTreesLibraryChoiceView {
+                    appState.acknowledgeEmptyTreesLibrary()
+                    isEmptyTreesChoicePresented = false
+                }
+                .environment(libraryService)
+                .environment(storageService)
+                .environment(treeService)
+                .environment(userProfile)
+                .environment(appState)
+            }
+            .sheet(isPresented: $isLibraryBackupReminderPresented) {
+                LibraryBackupReminderSheet(
+                    onSaveBackup: {
+                        let outcome = await LibraryZipBackupWorkflow.saveBackupZIP(
+                            storage: storageService,
+                            userProfile: userProfile,
+                            referenceDataManager: referenceDataManager,
+                            botanicalService: botanicalService,
+                            appSettings: appSettings
+                        )
+                        switch outcome {
+                        case .saved(let destination):
+                            ExportFileDelivery.stripQuarantine(from: destination)
+                            NSWorkspace.shared.open(destination)
+                            isLibraryBackupReminderPresented = false
+                        case .cancelled:
+                            break
+                        case .failed:
+                            // Keep the modal open so the grower can try again or choose another action.
+                            break
+                        }
+                    },
+                    onNotThisTime: {
+                        appSettings.noteLibraryBackupSkippedThisTime()
+                        isLibraryBackupReminderPresented = false
+                    },
+                    onPostpone: {
+                        appSettings.noteLibraryBackupPostponed()
+                        isLibraryBackupReminderPresented = false
+                    },
+                    onOpenSettings: {
+                        isLibraryBackupReminderPresented = false
+                        appState.openLibraryManagement()
+                    }
+                )
             }
         }
         .windowResizability(.contentMinSize)
@@ -692,6 +813,28 @@ struct Bonsai_HubApp: App {
     }
 
     @MainActor
+    private func presentEmptyTreesChoiceIfNeeded() {
+        guard libraryService.isLibraryReady else { return }
+        if treeService.pendingCatalogAdoption != nil {
+            isEmptyTreesChoicePresented = true
+            return
+        }
+        guard treeService.trees.isEmpty else { return }
+        guard !appState.emptyTreesLibraryAcknowledged else { return }
+        isEmptyTreesChoicePresented = true
+    }
+
+    @MainActor
+    private func presentLibraryBackupReminderIfNeeded() {
+        guard libraryService.isLibraryReady else { return }
+        guard !isEmptyTreesChoicePresented else { return }
+        guard !didOfferLibraryBackupReminderThisSession else { return }
+        guard appSettings.isLibraryBackupReminderDue else { return }
+        didOfferLibraryBackupReminderThisSession = true
+        isLibraryBackupReminderPresented = true
+    }
+
+    @MainActor
     private func reloadSharedLibraryPhotos() {
         treeService.reload()
         imageService.attachStorage(storageService)
@@ -716,6 +859,7 @@ struct Bonsai_HubApp: App {
         treeService = service
         let potRepository = Self.makePotRepository(storage: storageService, libraryReady: true)
         potService = PotService(repository: potRepository, treeService: service)
+        taskService.attachPotService(potService)
         let yamadoriRepository = Self.makeYamadoriRepository(storage: storageService, libraryReady: true)
         yamadoriService = YamadoriService(repository: yamadoriRepository, treeService: service)
         imageService.attachStorage(storageService)
@@ -745,6 +889,15 @@ struct Bonsai_HubApp: App {
             referencePreviewData: referencePreviewData
         )
         referenceDataManager.attachLibraryPotBrandRepository(potBrandRepository)
+
+        let soilMixRepository = LibrarySoilMixRepository(storage: storageService)
+        referenceDataManager.attachLibrarySoilMixRepository(soilMixRepository)
+        referenceDataManager.attachLibraryReferenceCatalogRepository(
+            LibraryReferenceCatalogRepository(storage: storageService)
+        )
+        botanicalService.attachLibraryBotanicalCatalogRepository(
+            LibraryBotanicalCatalogRepository(storage: storageService)
+        )
 
         let workRepository = Self.makeWorkRepository(
             storage: storageService,
@@ -814,6 +967,24 @@ struct Bonsai_HubApp: App {
         measurementHistory.reload()
         bonsaiNameSequenceStore.reload()
         service.reconcileMeasurementDimensions(using: measurementHistory)
+        attachTreeDeleteUndo()
+    }
+
+    @MainActor
+    private func attachTreeDeleteUndo() {
+        appState.treeDeleteUndoTarget.attach(
+            treeService: treeService,
+            potService: potService,
+            taskService: taskService,
+            yamadoriService: yamadoriService,
+            measurementHistory: measurementHistory,
+            appState: appState
+        )
+        appState.libraryUndo.attach(
+            treeService: treeService,
+            yamadoriService: yamadoriService,
+            imageService: imageService
+        )
     }
 
     // MARK: - Repository bootstrap

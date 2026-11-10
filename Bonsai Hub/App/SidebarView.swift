@@ -131,15 +131,18 @@ struct SidebarView: View {
             let sectionActions = ContextQuickActionsCatalog.actions(
                 for: appState.selectedSection,
                 treesContext: ContextQuickActionsCatalog.TreesContext(
-                    selectedTreeID: appState.selectedTreeID,
+                    selectedTreeID: appState.selectedTreeID ?? appState.treeWorkspaceTreeID,
                     interactionMode: appState.treeDetailInteractionMode,
-                    isInCare: appState.selectedTreeID.flatMap {
+                    isInCare: (appState.selectedTreeID ?? appState.treeWorkspaceTreeID).flatMap {
                         treeService.getTree(id: $0)?.isInCare
                     } ?? true,
-                    isFavorite: appState.selectedTreeID.map {
+                    isFavorite: (appState.selectedTreeID ?? appState.treeWorkspaceTreeID).map {
                         treeService.isFavoriteTree($0)
                     } ?? false,
-                    isTreeWorkspaceWindow: appState.isTreeWorkspaceWindow
+                    isTreeWorkspaceWindow: appState.isTreeWorkspaceWindow,
+                    isYamadoriNursery: (appState.selectedTreeID ?? appState.treeWorkspaceTreeID).flatMap {
+                        treeService.getTree(id: $0)?.yamadoriNursery
+                    } ?? false
                 ),
                 collectionsContext: ContextQuickActionsCatalog.CollectionsContext(
                     selectedCollectionID: appState.selectedCollectionID,
@@ -188,7 +191,8 @@ struct SidebarView: View {
                             $0.stage == .developing
                                 || $0.stage == .seedling
                                 || $0.selectedTreeCount > $0.createdTreeIDs.count
-                        } ?? false
+                        } ?? false,
+                        isEditing: appState.isEditingSeedBatch
                     )
                 }(),
                 mediaSelectedImageID: appState.selectedMediaImageID
@@ -221,16 +225,14 @@ struct SidebarView: View {
                     .foregroundStyle(BonsaiWorldColors.sidebarTextPrimary)
                     .lineLimit(1)
 
-                Text(appSettings.experienceEdition.menuTitle)
-                    .font(SidebarChrome.subpageFont)
-                    .foregroundStyle(BonsaiWorldColors.sidebarTextSecondary)
-                    .lineLimit(1)
+                // Experience edition subtitle deferred —
+                // Documentation/Project/DeferredSettingsFeatures.md
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityLabel("\(WorldIdentity.appName), \(appSettings.experienceEdition.menuTitle)")
+        .accessibilityLabel(WorldIdentity.appName)
     }
 
     private var sidebarProfileFooter: some View {
@@ -491,6 +493,10 @@ struct SidebarView: View {
             appState.requestTreeQuickAction(.addJournal)
         case ContextQuickActionsCatalog.viewTreeHistoryID:
             appState.requestTreeQuickAction(.viewTreeHistory)
+        case ContextQuickActionsCatalog.openBonsAIID:
+            if let treeID = appState.selectedTreeID ?? appState.treeWorkspaceTreeID {
+                appState.openBonsAI(treeID: treeID)
+            }
         case ContextQuickActionsCatalog.openTreeWorkspaceID:
             if let treeID = appState.selectedTreeID {
                 appState.openTreeInPlace(treeID: treeID)
@@ -541,10 +547,15 @@ struct SidebarView: View {
             default:
                 break
             }
+        case ContextQuickActionsCatalog.seedEditBatchID:
+            requestSeedBatchQuickAction(.editBatch)
+        case ContextQuickActionsCatalog.seedFinishEditID:
+            requestSeedBatchQuickAction(.finishEdit)
         case ContextQuickActionsCatalog.seedStartStratificationID:
             requestSeedBatchQuickAction(.startStratification)
         case ContextQuickActionsCatalog.seedShowAllBatchesID:
             appState.selectedSeedBatchID = nil
+            appState.isEditingSeedBatch = false
             appState.selectedSeedWorkspaceTab = .seedWork
         case ContextQuickActionsCatalog.seedSkipToReadyToSowID:
             requestSeedBatchQuickAction(.skipToReadyToSow)
@@ -566,6 +577,8 @@ struct SidebarView: View {
             requestSeedBatchQuickAction(.createTrees)
         case ContextQuickActionsCatalog.seedMarkFailedID:
             requestSeedBatchQuickAction(.markFailed)
+        case ContextQuickActionsCatalog.seedDeleteBatchID:
+            requestSeedBatchQuickAction(.deleteBatch)
         case ContextQuickActionsCatalog.editFieldTreeID:
             appState.fieldTreeDetailInteractionMode = .editing
         case ContextQuickActionsCatalog.finishFieldTreeEditID:
@@ -666,6 +679,8 @@ struct SidebarView: View {
             appState.requestYamadoriQuickAction(.editYamadori)
         case ContextQuickActionsCatalog.addYamadoriFindID:
             appState.requestYamadoriQuickAction(.addFind)
+        case ContextQuickActionsCatalog.duplicateYamadoriFindID:
+            appState.requestYamadoriQuickAction(.duplicateFind)
         case ContextQuickActionsCatalog.addYamadoriObservationID:
             appState.requestYamadoriQuickAction(.addObservation)
         case ContextQuickActionsCatalog.addYamadoriImageID:
@@ -675,6 +690,13 @@ struct SidebarView: View {
         case ContextQuickActionsCatalog.markYamadoriCollectedID:
             appState.requestYamadoriQuickAction(.markCollected)
         case ContextQuickActionsCatalog.transferYamadoriToTreeID:
+            // Yamadori Trees tab selects a Tree, not a Find — resolve the linked Find first.
+            if appState.selectedYamadoriFindID == nil,
+               let treeID = appState.selectedTreeID,
+               let find = yamadoriService.find(linkedToTreeID: treeID) {
+                appState.selectedYamadoriFindID = find.id
+                appState.selectedYamadoriID = find.yamadoriID
+            }
             appState.requestYamadoriQuickAction(.transferToTree)
         case ContextQuickActionsCatalog.abandonYamadoriID:
             appState.requestYamadoriQuickAction(.abandon)

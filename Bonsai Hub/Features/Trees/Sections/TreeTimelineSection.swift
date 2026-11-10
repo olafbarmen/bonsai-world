@@ -15,6 +15,8 @@ struct TreeTimelineSection: View {
     let events: [TreeTimelineEvent]
     /// Overview uses plain chrome so Timeline does not compete with presence cards.
     var usesRaisedChrome: Bool = true
+    /// When false, body only (e.g. inside ExpandableSection).
+    var showsTitle: Bool = true
     var onViewTreeHistory: (() -> Void)? = nil
 
     private static let stillToCome = ["Care", "Documents"]
@@ -25,7 +27,7 @@ struct TreeTimelineSection: View {
                 DetailCard(title: "Timeline") {
                     timelineBody
                 }
-            } else {
+            } else if showsTitle {
                 VStack(alignment: .leading, spacing: TreeOverviewSpacing.titleToContent) {
                     Text("Timeline")
                         .font(FaloTypography.sectionHeading)
@@ -35,6 +37,9 @@ struct TreeTimelineSection: View {
                     timelineBody
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+            } else {
+                timelineBody
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
     }

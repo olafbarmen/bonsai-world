@@ -74,6 +74,8 @@ final class TaskService {
     private let botanicalService: BotanicalService
     private var taskRepository: TaskRepository
     private var scheduleRepository: ScheduleRepository
+    /// Set once PotService exists. Completing a Repotting moves its reserved pot onto the tree.
+    private var potService: PotService?
 
     /// Cache for ``liveSmartCollectionMembers()`` — invalidated when Tasks/Work/tree count change.
     private var liveSmartMembersCache: (
@@ -106,6 +108,11 @@ final class TaskService {
         tasks = self.taskRepository.getAllTasks()
         schedules = self.scheduleRepository.getAllSchedules()
         pruneExpiredMissedOneOffTasks()
+    }
+
+    /// PotService is created beside TaskService. Call this after both exist.
+    func attachPotService(_ potService: PotService) {
+        self.potService = potService
     }
 
     /// Switches Task persistence to a Library-backed repository once one becomes
@@ -323,10 +330,10 @@ final class TaskService {
 
     /// One Repotting occurrence per tree (earliest due), overdue through this month.
     func pendingRepottingOccurrences() -> [TaskOccurrence] {
-        // Include This Year so March–May plans show before the season opens.
+        // Include next year so a spring plan made in autumn still shows here.
         pendingOccurrencesMatching(
             isRepotting(workTypeID:),
-            horizons: [.overdue, .today, .thisWeek, .thisMonth, .thisYear]
+            horizons: [.overdue, .today, .thisWeek, .thisMonth, .thisYear, .nextYear]
         )
     }
 
@@ -466,7 +473,9 @@ final class TaskService {
                 return []
             }
             if let kind = task.libraryInventoryKind {
-                return [TaskOccurrence(task: task, libraryInventoryKind: kind, isInstant: completesInstantly(task))]
+                // Seasonal prep is a checklist acknowledge (no Add Work form).
+                let instant = completesInstantly(task) || kind.isSeasonalPrep
+                return [TaskOccurrence(task: task, libraryInventoryKind: kind, isInstant: instant)]
             }
             if task.systemKind == .greenhouseSpringCheck, !task.locationIDs.isEmpty {
                 return [TaskOccurrence(task: task, greenhouseSpringCheck: true, isInstant: true)]
@@ -528,6 +537,48 @@ final class TaskService {
                 now: now,
                 calendar: calendar
             )
+        }
+    }
+
+    /// Dashboard Tasks card — exclusive buckets (H1 + Upcoming = next 60 days).
+    /// - Today: overdue + due today
+    /// - This Week: remainder of this calendar week (not today)
+    /// - Upcoming: after this week, through start-of-day + 60 days
+    func dashboardExclusiveTaskCounts(
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> (today: Int, thisWeek: Int, upcoming: Int) {
+        let overdue = pendingOccurrences(due: .overdue).count
+        let todayOnly = pendingOccurrences(due: .today).count
+        let thisWeekExclusive = pendingOccurrences(due: .thisWeek).filter {
+            !calendar.isDateInToday($0.dueDate)
+        }.count
+        let upcoming = pendingOccurrencesUpcomingExclusive(
+            withinDays: 60,
+            now: now,
+            calendar: calendar
+        ).count
+        return (overdue + todayOnly, thisWeekExclusive, upcoming)
+    }
+
+    /// Due after this calendar week and within `days` from start of today (exclusive of Today / This Week).
+    func pendingOccurrencesUpcomingExclusive(
+        withinDays days: Int,
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> [TaskOccurrence] {
+        let startOfToday = calendar.startOfDay(for: now)
+        guard let limit = calendar.date(byAdding: .day, value: days, to: startOfToday),
+              let endExclusive = calendar.date(byAdding: .day, value: 1, to: limit)
+        else {
+            return []
+        }
+        return allOccurrences().filter { occurrence in
+            let due = occurrence.dueDate
+            if isOverdue(due, now: now, calendar: calendar) { return false }
+            if calendar.isDateInToday(due) { return false }
+            if calendar.isDate(due, equalTo: now, toGranularity: .weekOfYear) { return false }
+            return due < endExclusive
         }
     }
 
@@ -892,7 +943,18 @@ final class TaskService {
         return updated
     }
 
+    /// Drops pending system tasks of one kind so a turned-off auto task leaves Tasks.
+    func deletePendingSystemTasks(kind: CareTaskSystemKind) throws {
+        let ids = tasks.filter { $0.status == .pending && $0.systemKind == kind }.map(\.id)
+        for id in ids {
+            try deleteTask(id: id)
+        }
+    }
+
     func deleteTask(id: UUID) throws {
+        if let task = tasks.first(where: { $0.id == id }) {
+            releasePlannedPot(task.plannedPotID)
+        }
         try taskRepository.deleteTask(id: id)
         tasks.removeAll { $0.id == id }
         revision += 1
@@ -925,11 +987,138 @@ final class TaskService {
 
     @discardableResult
     private func markCompleted(_ task: CareTask, resultingWorkRecordID: UUID?) throws -> CareTask {
-        var updated = task
+        let source = tasks.first { $0.id == task.id } ?? task
+        let treeID = source.treeIDs.count == 1 ? source.treeIDs.first : nil
+        applyReservedPot(source.plannedPotID, toTreeID: treeID)
+        var updated = source
+        updated.plannedPotID = nil
         updated.status = .completed
         updated.completedAt = .now
         updated.resultingWorkRecordID = resultingWorkRecordID
         return try updateTask(updated)
+    }
+
+    /// Inventory pot reserved for this Repotting, when it is still held for that tree.
+    func plannedPot(for occurrence: TaskOccurrence) -> Pot? {
+        guard let potService else { return nil }
+        switch occurrence.source {
+        case .task(let task):
+            let live = tasks.first { $0.id == task.id } ?? task
+            guard live.treeIDs.count == 1, let treeID = live.treeIDs.first else { return nil }
+            return reservedPot(live.plannedPotID, forTreeID: treeID, potService: potService)
+        case .schedule(let scheduleID):
+            guard let treeID = occurrence.treeID,
+                  let potID = schedules.first(where: { $0.id == scheduleID })?.plannedPotByTreeID[treeID]
+            else { return nil }
+            return reservedPot(potID, forTreeID: treeID, potService: potService)
+        }
+    }
+
+    /// Holds an Available pot on a one-tree Repotting task until that task is completed.
+    func setPlannedPot(_ potID: UUID?, forTask id: UUID) throws {
+        guard var task = tasks.first(where: { $0.id == id }), task.status == .pending else {
+            throw TaskServiceError.notFound(id)
+        }
+        guard task.treeIDs.count == 1, let treeID = task.treeIDs.first else {
+            throw TaskServiceError.noTrees
+        }
+        guard let potService else { return }
+        let previous = task.plannedPotID
+        if previous == potID { return }
+        if let potID {
+            try potService.reservePot(potID, forTreeID: treeID)
+            detachPlannedPot(potID, exceptTaskID: id, exceptScheduleID: nil, exceptTreeID: nil)
+        }
+        task.plannedPotID = potID
+        _ = try updateTask(task)
+        if let previous, previous != potID {
+            releasePlannedPot(previous)
+        }
+    }
+
+    /// Moves a pot reserved on a Repotting schedule onto the tree, then clears that plan.
+    /// Used when Repotting Work is saved outside ``completeScheduleOccurrence``.
+    func consumePlannedPot(forSchedule id: UUID, treeID: UUID) {
+        guard var schedule = schedules.first(where: { $0.id == id }) else { return }
+        let potID = schedule.plannedPotByTreeID[treeID]
+        applyReservedPot(potID, toTreeID: treeID)
+        guard schedule.plannedPotByTreeID.removeValue(forKey: treeID) != nil else { return }
+        schedule.modifiedDate = .now
+        _ = try? updateSchedule(schedule)
+    }
+
+    /// Holds an Available pot on the next Repotting occurrence for one tree.
+    func setPlannedPot(_ potID: UUID?, forSchedule id: UUID, treeID: UUID) throws {
+        guard let existing = schedules.first(where: { $0.id == id }) else {
+            throw TaskServiceError.notFound(id)
+        }
+        guard let potService else { return }
+        let previous = existing.plannedPotByTreeID[treeID]
+        if previous == potID { return }
+        if let potID {
+            try potService.reservePot(potID, forTreeID: treeID)
+            detachPlannedPot(potID, exceptTaskID: nil, exceptScheduleID: id, exceptTreeID: treeID)
+        }
+        guard var schedule = schedules.first(where: { $0.id == id }) else {
+            throw TaskServiceError.notFound(id)
+        }
+        if let potID {
+            schedule.plannedPotByTreeID[treeID] = potID
+        } else {
+            schedule.plannedPotByTreeID.removeValue(forKey: treeID)
+        }
+        _ = try updateSchedule(schedule)
+        if let previous, previous != potID {
+            releasePlannedPot(previous)
+        }
+    }
+
+    private func reservedPot(_ potID: UUID?, forTreeID treeID: UUID, potService: PotService) -> Pot? {
+        guard let potID, let pot = potService.getPot(id: potID) else { return nil }
+        guard pot.status == .reserved, pot.reservedForTreeID == treeID else { return nil }
+        return pot
+    }
+
+    private func applyReservedPot(_ potID: UUID?, toTreeID treeID: UUID?) {
+        guard let potID, let treeID, let potService else { return }
+        guard let pot = potService.getPot(id: potID),
+              pot.status == .reserved,
+              pot.reservedForTreeID == treeID
+        else { return }
+        try? potService.assignPot(potID, toTreeID: treeID)
+    }
+
+    private func releasePlannedPot(_ potID: UUID?) {
+        guard let potID else { return }
+        try? potService?.releaseReservation(potID: potID)
+    }
+
+    /// Drops other Repotting plans that pointed at this pot. Does not change the pot itself.
+    private func detachPlannedPot(
+        _ potID: UUID,
+        exceptTaskID: UUID?,
+        exceptScheduleID: UUID?,
+        exceptTreeID: UUID?
+    ) {
+        for task in tasks where task.plannedPotID == potID && task.id != exceptTaskID {
+            var updated = task
+            updated.plannedPotID = nil
+            try? updateTask(updated)
+        }
+        for schedule in schedules {
+            var map = schedule.plannedPotByTreeID
+            var changed = false
+            for (treeID, plannedID) in map where plannedID == potID {
+                if schedule.id == exceptScheduleID, treeID == exceptTreeID { continue }
+                map.removeValue(forKey: treeID)
+                changed = true
+            }
+            if changed {
+                var updated = schedule
+                updated.plannedPotByTreeID = map
+                try? updateSchedule(updated)
+            }
+        }
     }
 
     // MARK: - Schedules (writes)
@@ -995,6 +1184,11 @@ final class TaskService {
     }
 
     func deleteSchedule(id: UUID) throws {
+        if let schedule = schedules.first(where: { $0.id == id }) {
+            for potID in schedule.plannedPotByTreeID.values {
+                releasePlannedPot(potID)
+            }
+        }
         try scheduleRepository.deleteSchedule(id: id)
         schedules.removeAll { $0.id == id }
         revision += 1
@@ -1160,7 +1354,16 @@ final class TaskService {
             fertilizerTypeID: schedule.fertilizerTypeID,
             scheduleID: schedule.id
         )
+        let plannedPotID = schedule.plannedPotByTreeID[treeID]
+        applyReservedPot(plannedPotID, toTreeID: treeID)
+        var changed = false
+        if schedule.plannedPotByTreeID.removeValue(forKey: treeID) != nil {
+            changed = true
+        }
         if schedule.postponedDueByTreeID.removeValue(forKey: treeID) != nil {
+            changed = true
+        }
+        if changed {
             schedule.modifiedDate = .now
             _ = try updateSchedule(schedule)
         }

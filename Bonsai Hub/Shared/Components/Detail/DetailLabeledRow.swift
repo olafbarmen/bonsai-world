@@ -21,6 +21,8 @@ struct DetailLabeledRow: View {
     var allowsSelection: Bool
     /// Max lines for the value. `nil` wraps without truncation.
     var valueLineLimit: Int?
+    /// Optional ⓘ next to the label (derived / inherited fields). Hover shows help.
+    var infoHelp: String?
 
     init(
         label: String,
@@ -28,7 +30,8 @@ struct DetailLabeledRow: View {
         emptyDisplay: String = FaloDisplayValue.empty,
         monospaced: Bool = false,
         allowsSelection: Bool = true,
-        valueLineLimit: Int? = nil
+        valueLineLimit: Int? = nil,
+        infoHelp: String? = nil
     ) {
         self.label = label
         self.value = value
@@ -36,17 +39,23 @@ struct DetailLabeledRow: View {
         self.monospaced = monospaced
         self.allowsSelection = allowsSelection
         self.valueLineLimit = valueLineLimit
+        self.infoHelp = infoHelp
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.medium) {
-            Text(label)
-                .font(FaloCardTypography.fieldLabel)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .frame(width: Self.labelColumnWidth, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.xSmall) {
+                Text(label)
+                    .font(FaloCardTypography.fieldLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                if let infoHelp {
+                    DetailFieldInfoButton(help: infoHelp)
+                }
+            }
+            .frame(width: Self.labelColumnWidth, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
 
             Group {
                 if allowsSelection {
@@ -59,7 +68,14 @@ struct DetailLabeledRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label), \(displayValue)")
+        .accessibilityLabel(accessibilityCombinedLabel)
+    }
+
+    private var accessibilityCombinedLabel: String {
+        if let infoHelp {
+            return "\(label), \(displayValue). \(infoHelp)"
+        }
+        return "\(label), \(displayValue)"
     }
 
     private var valueText: some View {

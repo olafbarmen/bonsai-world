@@ -75,6 +75,10 @@ final class GreenhouseCareService {
     }
 
     func syncGreenhouseSpringCheckTask(calendar: Calendar = .current, now: Date = .now) throws {
+        guard CareAutomationStore.isOn(CareTaskSystemKind.greenhouseSpringCheck.rawValue) else {
+            try taskService.deletePendingSystemTasks(kind: .greenhouseSpringCheck)
+            return
+        }
         let needing = locationsNeedingCheck(calendar: calendar, now: now)
         let needingIDs = needing.map(\.id)
 

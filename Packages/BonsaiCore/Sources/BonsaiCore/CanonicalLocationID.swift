@@ -44,16 +44,37 @@ enum CanonicalLocationID {
         Item(id: id(n: index + 1), name: name)
     }
 
-    /// Seed catalog matching Mac `LocationReferencePreviewData.all` (IDs, names, types).
-    static let seedLocations: [Location] = names.enumerated().map { index, name in
+    /// Generic Bonsai World defaults only (Outdoor / Greenhouse / Cold Frame / Bench /
+    /// Winter Storage / Indoor). Personal placements (Trapp, beds, …) must never ship
+    /// as universal seed — they stay in the grower's own `Database/Locations.json`.
+    static let masterSeedNameCount = 6
+
+    /// Seed for empty libraries — master locations only.
+    static let seedLocations: [Location] = (0..<masterSeedNameCount).map { index in
+        Location(
+            id: id(n: index + 1),
+            name: names[index],
+            gardenID: defaultGardenID,
+            locationTypeID: locationTypeID(n: seedTypeN[index]),
+            sortOrder: index + 1,
+            isSystemSeed: true
+        )
+    }
+
+    /// Full historical catalog (includes former personal seed names) for ID → name lookup.
+    static let allCatalogLocations: [Location] = names.enumerated().map { index, name in
         Location(
             id: id(n: index + 1),
             name: name,
             gardenID: defaultGardenID,
             locationTypeID: locationTypeID(n: seedTypeN[index]),
-            sortOrder: index + 1
+            sortOrder: index + 1,
+            isSystemSeed: index < masterSeedNameCount
         )
     }
+
+    /// Master seed IDs (n = 1…masterSeedNameCount).
+    static let masterSeedIDs: Set<UUID> = Set((1...masterSeedNameCount).map { id(n: $0) })
 
     static func name(for id: UUID) -> String? {
         catalog.first { $0.id == id }?.name
@@ -72,7 +93,7 @@ enum CanonicalLocationID {
         var name: String
     }
 
-    /// Exact `LocationReferencePreviewData.all` name order (n = 1…15).
+    /// Historical name order (n = 1…15). Only n = 1…masterSeedNameCount ship as seed.
     private static let names: [String] = [
         "Hage",
         "Drivhus",

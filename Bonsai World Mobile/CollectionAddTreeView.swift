@@ -46,7 +46,7 @@ struct CollectionAddTreeView: View {
                                 MobileTreeImage(tree: tree, style: .list)
                                 VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                                     Text(MobileTreePresentation.title(for: tree))
-                                        .font(FaloTypography.body)
+                                        .font(FaloTypography.caption)
                                         .fontWeight(.semibold)
                                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                                     if !MobileTreePresentation.subtitle(for: tree).isEmpty {

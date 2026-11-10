@@ -22,7 +22,7 @@ struct Tree: Identifiable, Codable, Hashable, Sendable {
     var botanicalName: String
     /// Optional personal name (e.g. "Grandpa", "Terrace Juniper"). Empty when unset.
     var nickname: String
-    /// Permanent registry code (GEN-SPE-CUL-YYYY-NNN). Set at creation; empty when unset.
+    /// Permanent registry code (`GEN-SPE-CUL-YYYY-NNN` or `GEN-SPE-YYYY-NNN`). Set at creation; empty when unset.
     var bonsaiName: String
 
     // MARK: - Botanical (Reference Data)

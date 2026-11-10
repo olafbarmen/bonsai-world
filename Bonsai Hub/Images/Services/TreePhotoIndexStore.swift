@@ -99,6 +99,10 @@ final class TreePhotoIndexStore {
     /// Rebuilds the index as a derived mirror of Tree SSOT and locks migration off.
     /// Safe to call on every library open — Tree always wins after this.
     func rebuildFromTreesAsSourceOfTruth(_ trees: [Tree]) {
+        // An unread catalog comes back as no trees. Do not wipe a photo index that already has rows.
+        if trees.isEmpty, !index.bindings.isEmpty {
+            return
+        }
         ssotLocked = true
         index = TreePhotoIndex(
             bindings: trees.map {

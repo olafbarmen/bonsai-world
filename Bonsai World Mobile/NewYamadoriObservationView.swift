@@ -30,7 +30,7 @@ struct NewYamadoriObservationView: View {
                 Section("Observation") {
                     TextEditor(text: $text)
                         .frame(minHeight: 120)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Observation")
                 }

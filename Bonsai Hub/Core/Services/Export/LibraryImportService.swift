@@ -12,6 +12,8 @@ enum LibraryImportError: Error, LocalizedError {
     case missingTreesSheet
     case libraryFolderAlreadyExists
     case invalidLibraryPackage
+    case incompleteCatalogOnlyBackup
+    case noSectionsSelected
     case unzipFailed
     case importCancelled
     case noOpenLibrary
@@ -26,6 +28,10 @@ enum LibraryImportError: Error, LocalizedError {
             "A library folder with this name already exists at the chosen location."
         case .invalidLibraryPackage:
             "This ZIP is not a valid Bonsai World Library backup. Export a ZIP from Library Management, then choose that file."
+        case .incompleteCatalogOnlyBackup:
+            "This ZIP only has the tree catalog (TreesCatalog / Trees.json) — not a full library backup. Save a new backup from Library Management → Save backup (ZIP). That file includes trees, pots, seeds, yamadori, profile, collections, tasks, shaping, reference data, cuttings, air layers, and the rest of your data."
+        case .noSectionsSelected:
+            "Choose at least one area to restore, or Cancel."
         case .unzipFailed:
             "Could not open the ZIP file. Try choosing it again, or save a new backup and load that."
         case .importCancelled:
@@ -51,7 +57,7 @@ enum LibraryImportService {
 
     // MARK: - ZIP (in-place restore into the open library)
 
-    /// Inspects a library ZIP in a temporary folder and returns a preview for replacing `currentLibraryRoot`.
+    /// Inspects a library ZIP in a temporary folder and returns a preview for restoring into `currentLibraryRoot`.
     static func previewLibraryZip(
         sourceURL: URL,
         currentLibraryRoot: URL
@@ -61,12 +67,58 @@ enum LibraryImportService {
 
         let localZip = try copyZipIntoAppTemporaryFolder(sourceURL, workParent: workParent)
         let extractedRoot = try extractLocalZip(localZip, into: workParent, replaceExisting: true)
+        try rejectIncompleteCatalogOnlyBackup(at: extractedRoot)
         let treeCount = try countTrees(in: extractedRoot)
         return LibraryZipImportPreview(
             treeCount: treeCount,
             libraryFolderName: Library.defaultName,
-            destinationPath: currentLibraryRoot.path
+            destinationPath: currentLibraryRoot.path,
+            availableSections: LibraryRestoreSection.allCases
         )
+    }
+
+    /// Full replace when every section is selected; otherwise copies only the checked areas.
+    @discardableResult
+    static func applyLibraryZip(
+        fromZip sourceURL: URL,
+        currentLibraryRoot: URL,
+        sections: Set<LibraryRestoreSection>
+    ) throws -> URL {
+        guard !sections.isEmpty else { throw LibraryImportError.noSectionsSelected }
+
+        if sections == Set(LibraryRestoreSection.allCases) {
+            return try replaceOpenLibrary(fromZip: sourceURL, currentLibraryRoot: currentLibraryRoot)
+        }
+
+        let fileManager = FileManager.default
+        let workParent = try makeTemporaryWorkDirectory()
+        defer { try? fileManager.removeItem(at: workParent) }
+
+        let localZip = try copyZipIntoAppTemporaryFolder(sourceURL, workParent: workParent)
+        let extractedRoot = try extractLocalZip(localZip, into: workParent, replaceExisting: true)
+        try rejectIncompleteCatalogOnlyBackup(at: extractedRoot)
+
+        for section in sections {
+            for relative in section.relativeFiles {
+                try copyPackageFileIfPresent(
+                    relativePath: relative,
+                    from: extractedRoot,
+                    to: currentLibraryRoot,
+                    fileManager: fileManager
+                )
+            }
+            for relative in section.relativeFolders {
+                try replacePackageFolderIfPresent(
+                    relativePath: relative,
+                    from: extractedRoot,
+                    to: currentLibraryRoot,
+                    fileManager: fileManager
+                )
+            }
+        }
+
+        try validateLibraryRoot(currentLibraryRoot)
+        return currentLibraryRoot
     }
 
     /// Replaces the open library package with the contents of a Bonsai World library ZIP.
@@ -81,6 +133,7 @@ enum LibraryImportService {
 
         let localZip = try copyZipIntoAppTemporaryFolder(sourceURL, workParent: workParent)
         let extractedRoot = try extractLocalZip(localZip, into: workParent, replaceExisting: true)
+        try rejectIncompleteCatalogOnlyBackup(at: extractedRoot)
 
         let backupRoot = currentLibraryRoot
             .deletingLastPathComponent()
@@ -165,10 +218,25 @@ enum LibraryImportService {
         }
 
         guard fileManager.fileExists(atPath: libraryRoot.path) else {
+            if looksLikeTreesCatalogOnlyZip(in: parentDirectory) {
+                throw LibraryImportError.incompleteCatalogOnlyBackup
+            }
             throw LibraryImportError.invalidLibraryPackage
         }
         try validateLibraryRoot(libraryRoot)
         return libraryRoot
+    }
+
+    /// ZIP that only unpacks Trees.json / TreesCatalog.zip (no library package folder).
+    private static func looksLikeTreesCatalogOnlyZip(in parentDirectory: URL) -> Bool {
+        let fileManager = FileManager.default
+        let candidates = [
+            parentDirectory.appendingPathComponent("Trees.json"),
+            parentDirectory.appendingPathComponent("TreesCatalog.zip"),
+            parentDirectory.appendingPathComponent("Database/Trees.json"),
+            parentDirectory.appendingPathComponent("Database/TreesCatalog.zip"),
+        ]
+        return candidates.contains { fileManager.fileExists(atPath: $0.path) }
     }
 
     private static func validateLibraryRoot(_ root: URL) throws {
@@ -185,6 +253,99 @@ enum LibraryImportService {
         }
     }
 
+    /// TreesCatalog.zip / Trees-only archives are not full library backups.
+    private static func rejectIncompleteCatalogOnlyBackup(at libraryRoot: URL) throws {
+        let fileManager = FileManager.default
+        let database = libraryRoot.appendingPathComponent(LibraryPackageLayout.database, isDirectory: true)
+        guard fileManager.fileExists(atPath: database.path) else {
+            throw LibraryImportError.incompleteCatalogOnlyBackup
+        }
+
+        let names: Set<String>
+        do {
+            names = Set(
+                try fileManager.contentsOfDirectory(atPath: database.path)
+                    .filter { !$0.hasPrefix(".") }
+            )
+        } catch {
+            throw LibraryImportError.invalidLibraryPackage
+        }
+
+        let treeOnlyMarkers: Set<String> = [
+            "Trees.json",
+            "TreesCatalog.zip",
+            "CatalogSyncStamp.json",
+            "WriterLease.json",
+        ]
+        let fullBackupMarkers = [
+            "Collections.json",
+            "Yamadori.json",
+            "Locations.json",
+            "Gardens.json",
+            "UserProfile.json",
+            "Pots.json",
+            "Tasks.json",
+            "Work.json",
+            "SeedBatches.json",
+            "NurseryPropagationProjects.json",
+            "ReferenceCatalog.json",
+            "BotanicalCatalog.json",
+            "SoilMixes.json",
+            "PotBrandsAndMakers.json",
+            "Journal.json",
+            "Schedules.json",
+        ]
+        let hasTrees = names.contains("Trees.json") || names.contains("TreesCatalog.zip")
+        let hasFullMarker = fullBackupMarkers.contains { names.contains($0) }
+        let nonTreeNames = names.subtracting(treeOnlyMarkers)
+        // TreesCatalog-style archive wrapped in a library folder: trees (+ stamp/lease) only.
+        if hasTrees && !hasFullMarker && nonTreeNames.isEmpty {
+            throw LibraryImportError.incompleteCatalogOnlyBackup
+        }
+    }
+
+    private static func copyPackageFileIfPresent(
+        relativePath: String,
+        from sourceRoot: URL,
+        to destinationRoot: URL,
+        fileManager: FileManager
+    ) throws {
+        let source = sourceRoot.appendingPathComponent(relativePath, isDirectory: false)
+        guard fileManager.fileExists(atPath: source.path) else { return }
+        let destination = destinationRoot.appendingPathComponent(relativePath, isDirectory: false)
+        try fileManager.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        if fileManager.fileExists(atPath: destination.path) {
+            try fileManager.removeItem(at: destination)
+        }
+        try fileManager.copyItem(at: source, to: destination)
+    }
+
+    private static func replacePackageFolderIfPresent(
+        relativePath: String,
+        from sourceRoot: URL,
+        to destinationRoot: URL,
+        fileManager: FileManager
+    ) throws {
+        let source = sourceRoot.appendingPathComponent(relativePath, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: source.path, isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else { return }
+
+        let destination = destinationRoot.appendingPathComponent(relativePath, isDirectory: true)
+        if fileManager.fileExists(atPath: destination.path) {
+            try fileManager.removeItem(at: destination)
+        }
+        try fileManager.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try fileManager.copyItem(at: source, to: destination)
+    }
+
     /// Counts trees without requiring a full `Tree` model decode (preview only).
     private static func countTrees(in libraryRoot: URL) throws -> Int {
         let treesURL = libraryRoot.appendingPathComponent(LibraryPackageLayout.treesFileName)
@@ -194,9 +355,7 @@ enum LibraryImportService {
                let trees = object["trees"] as? [Any] {
                 return trees.count
             }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(LibraryTreesFile.self, from: data).trees.count
+            return try LibraryTreesCatalog.decode(data).count
         } catch let error as LibraryImportError {
             throw error
         } catch {

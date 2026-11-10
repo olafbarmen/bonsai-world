@@ -178,6 +178,8 @@ struct CareSchedule: Identifiable, Hashable, Sendable {
     /// Per-tree postponed due date for the *current* occurrence only.
     /// Does not change recurrence. Cleared when that tree’s occurrence is completed.
     var postponedDueByTreeID: [UUID: Date]
+    /// Inventory pot held for the next Repotting on each tree. Applied when that occurrence is completed.
+    var plannedPotByTreeID: [UUID: UUID]
 
     var createdDate: Date
     var modifiedDate: Date
@@ -194,6 +196,7 @@ struct CareSchedule: Identifiable, Hashable, Sendable {
         notes: String = "",
         isActive: Bool = true,
         postponedDueByTreeID: [UUID: Date] = [:],
+        plannedPotByTreeID: [UUID: UUID] = [:],
         createdDate: Date = .now,
         modifiedDate: Date = .now
     ) {
@@ -208,6 +211,7 @@ struct CareSchedule: Identifiable, Hashable, Sendable {
         self.notes = notes
         self.isActive = isActive
         self.postponedDueByTreeID = postponedDueByTreeID
+        self.plannedPotByTreeID = plannedPotByTreeID
         self.createdDate = createdDate
         self.modifiedDate = modifiedDate
     }
@@ -219,7 +223,7 @@ extension CareSchedule: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, workTypeID, fertilizerTypeID, target, treeIDs
         case recurrence, seasonalWindow, systemKind, notes, isActive
-        case postponedDueByTreeID, createdDate, modifiedDate
+        case postponedDueByTreeID, plannedPotByTreeID, createdDate, modifiedDate
     }
 
     init(from decoder: Decoder) throws {
@@ -249,6 +253,11 @@ extension CareSchedule: Codable {
         })
         createdDate = try container.decode(Date.self, forKey: .createdDate)
         modifiedDate = try container.decode(Date.self, forKey: .modifiedDate)
+        let rawPlanned = try container.decodeIfPresent([String: String].self, forKey: .plannedPotByTreeID) ?? [:]
+        plannedPotByTreeID = Dictionary(uniqueKeysWithValues: rawPlanned.compactMap { key, value in
+            guard let treeID = UUID(uuidString: key), let potID = UUID(uuidString: value) else { return nil }
+            return (treeID, potID)
+        })
     }
 
     func encode(to encoder: Encoder) throws {
@@ -267,5 +276,9 @@ extension CareSchedule: Codable {
         try container.encode(rawPostponed, forKey: .postponedDueByTreeID)
         try container.encode(createdDate, forKey: .createdDate)
         try container.encode(modifiedDate, forKey: .modifiedDate)
+        let rawPlanned = Dictionary(uniqueKeysWithValues: plannedPotByTreeID.map {
+            ($0.key.uuidString, $0.value.uuidString)
+        })
+        try container.encode(rawPlanned, forKey: .plannedPotByTreeID)
     }
 }

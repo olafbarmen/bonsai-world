@@ -33,7 +33,7 @@ struct GardenListView: View {
             }
         }
         .navigationTitle("Gardens")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New Garden") {
@@ -74,7 +74,7 @@ struct GardenListView: View {
         let pinned = locations.filter { $0.geographicPosition != nil }.count
         return VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
             Text(garden.name)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             Text(gardenLocationsCaption(total: locationCount, pinned: pinned))

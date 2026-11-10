@@ -8,6 +8,7 @@ import Foundation
 enum YamadoriQuickActionCommand: String, Hashable, Sendable {
     case editYamadori
     case addFind
+    case duplicateFind
     case addObservation
     case addImage
     case advanceStatus

@@ -42,7 +42,8 @@ struct LocationProfileView: View {
             Section {
                 VStack(alignment: .leading, spacing: FaloSpacing.small) {
                     Text(location.name)
-                        .font(FaloTypography.pageTitle)
+                        .font(FaloTypography.caption)
+                        .fontWeight(.semibold)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                     if let typeName, !typeName.isEmpty {
                         Text(typeName)
@@ -51,12 +52,12 @@ struct LocationProfileView: View {
                     }
                     if !description.isEmpty {
                         Text(description)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                     }
                     if !notes.isEmpty {
                         Text(notes)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                     }
                     Text(treesHere.count == 1 ? "1 Tree" : "\(treesHere.count) Trees")
@@ -89,14 +90,14 @@ struct LocationProfileView: View {
                     .listRowBackground(BonsaiWorldColors.surface)
                 } else {
                     Text("No pin")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                 }
 
                 NavigationLink(value: MobileRoute.editLocation(location.id)) {
                     Text("Edit Map")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.accent)
                 }
                 .listRowBackground(BonsaiWorldColors.surface)
@@ -107,13 +108,13 @@ struct LocationProfileView: View {
             Section("Trees Here") {
                 if treesHere.isEmpty {
                     Text("Empty")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                     Button("New Tree") {
                         isShowingNewTree = true
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.accent)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -134,7 +135,7 @@ struct LocationProfileView: View {
                 Button("Delete Location", role: .destructive) {
                     confirmDelete = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .listRowBackground(BonsaiWorldColors.surface)
@@ -186,7 +187,7 @@ struct LocationProfileView: View {
                 .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textSecondary)
             Text(value)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
         }
         .listRowBackground(BonsaiWorldColors.surface)
@@ -199,7 +200,7 @@ struct LocationProfileView: View {
             MobileTreeImage(tree: tree, style: .list)
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                 Text(MobileTreePresentation.title(for: tree))
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                 if !MobileTreePresentation.subtitle(for: tree).isEmpty {

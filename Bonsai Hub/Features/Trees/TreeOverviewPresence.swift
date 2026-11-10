@@ -101,6 +101,8 @@ struct TreeOverviewHeroBanner<Photo: View, CurrentState: View, Species: View>: V
     let cultivarName: String
     let propagation: String
     let origin: String
+    /// Parent Yamadori trip when Origin is Yamadori.
+    var trip: String = ""
     let countryOfOrigin: String
     let healthTitle: String
     let healthSystemImage: String
@@ -216,6 +218,9 @@ struct TreeOverviewHeroBanner<Photo: View, CurrentState: View, Species: View>: V
             DashboardMetricRow(title: "Cultivar", value: display(cultivarName), compact: true)
             DashboardMetricRow(title: "Propagation", value: display(propagation), compact: true)
             DashboardMetricRow(title: "Origin", value: display(origin), compact: true)
+            if !trip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                DashboardMetricRow(title: "Trip", value: display(trip), compact: true)
+            }
             DashboardMetricRow(title: "Country of Origin", value: display(countryOfOrigin), compact: true)
 
             Spacer(minLength: 0)
@@ -385,48 +390,61 @@ struct TreeOverviewHealthCareCard: View {
     var lastWateredLabel: String? = nil
     var lastFertilizedLabel: String? = nil
     var fillsRowHeight: Bool = false
+    /// When false, content only (embedded in ExpandableSection).
+    var showsModuleChrome: Bool = true
 
     var body: some View {
-        TreeOverviewModuleCard(title: "Health & Care", fillsRowHeight: fillsRowHeight) {
-            if healthNeedsAttention {
-                DashboardMetricRow(
-                    title: "Health",
-                    value: healthTitle,
-                    systemImage: healthSystemImage,
-                    isEmphasized: true,
-                    compact: true
-                )
+        Group {
+            if showsModuleChrome {
+                TreeOverviewModuleCard(title: "Health & Care", fillsRowHeight: fillsRowHeight) {
+                    healthCareBody
+                }
+            } else {
+                healthCareBody
             }
-            if !healthCause.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                DashboardMetricRow(
-                    title: "Cause",
-                    value: healthCause,
-                    systemImage: "text.alignleft",
-                    compact: true
-                )
-            }
-            if let placementStrategy {
-                strategyRow(placementStrategy)
-            }
-            if let seasonPlacement, placementStrategy == .seasonal {
-                seasonRow(seasonPlacement)
-            }
-            if let lastWateredLabel {
-                DashboardMetricRow(
-                    title: "Last Watered",
-                    value: lastWateredLabel,
-                    systemImage: "drop",
-                    compact: true
-                )
-            }
-            if let lastFertilizedLabel {
-                DashboardMetricRow(
-                    title: "Last Fertilized",
-                    value: lastFertilizedLabel,
-                    systemImage: "leaf.circle",
-                    compact: true
-                )
-            }
+        }
+    }
+
+    @ViewBuilder
+    private var healthCareBody: some View {
+        if healthNeedsAttention {
+            DashboardMetricRow(
+                title: "Health",
+                value: healthTitle,
+                systemImage: healthSystemImage,
+                isEmphasized: true,
+                compact: true
+            )
+        }
+        if !healthCause.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            DashboardMetricRow(
+                title: "Cause",
+                value: healthCause,
+                systemImage: "text.alignleft",
+                compact: true
+            )
+        }
+        if let placementStrategy {
+            strategyRow(placementStrategy)
+        }
+        if let seasonPlacement, placementStrategy == .seasonal {
+            seasonRow(seasonPlacement)
+        }
+        if let lastWateredLabel {
+            DashboardMetricRow(
+                title: "Last Watered",
+                value: lastWateredLabel,
+                systemImage: "drop",
+                compact: true
+            )
+        }
+        if let lastFertilizedLabel {
+            DashboardMetricRow(
+                title: "Last Fertilized",
+                value: lastFertilizedLabel,
+                systemImage: "leaf.circle",
+                compact: true
+            )
         }
     }
 
@@ -527,13 +545,25 @@ struct TreeOverviewAdditionalInfoCard: View {
     let source: String
     let value: String
     var fillsRowHeight: Bool = false
+    var showsModuleChrome: Bool = true
 
     var body: some View {
-        TreeOverviewModuleCard(title: "Additional Information", fillsRowHeight: fillsRowHeight) {
-            DashboardMetricRow(title: "Acquired", value: display(acquired), systemImage: "calendar", compact: true)
-            DashboardMetricRow(title: "Source", value: display(source), systemImage: "shippingbox", compact: true)
-            DashboardMetricRow(title: "Value", value: display(value), systemImage: "banknote", compact: true)
+        Group {
+            if showsModuleChrome {
+                TreeOverviewModuleCard(title: "Additional Information", fillsRowHeight: fillsRowHeight) {
+                    additionalInfoBody
+                }
+            } else {
+                additionalInfoBody
+            }
         }
+    }
+
+    @ViewBuilder
+    private var additionalInfoBody: some View {
+        DashboardMetricRow(title: "Acquired", value: display(acquired), systemImage: "calendar", compact: true)
+        DashboardMetricRow(title: "Source", value: display(source), systemImage: "shippingbox", compact: true)
+        DashboardMetricRow(title: "Value", value: display(value), systemImage: "banknote", compact: true)
     }
 
     private func display(_ value: String) -> String {
@@ -594,16 +624,28 @@ struct TreeOverviewCollectionsCard: View {
     let items: [(id: UUID, name: String)]
     var onSelect: ((UUID) -> Void)? = nil
     var fillsRowHeight: Bool = false
+    var showsModuleChrome: Bool = true
 
     var body: some View {
-        TreeOverviewModuleCard(title: "Collections", fillsRowHeight: fillsRowHeight) {
-            if items.isEmpty {
-                Text("Not in any Collection")
-                    .font(FaloTypography.body)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+        Group {
+            if showsModuleChrome {
+                TreeOverviewModuleCard(title: "Collections", fillsRowHeight: fillsRowHeight) {
+                    collectionsBody
+                }
             } else {
-                CollectionTokenFlowLayoutAdapter(items: items, onSelect: onSelect)
+                collectionsBody
             }
+        }
+    }
+
+    @ViewBuilder
+    private var collectionsBody: some View {
+        if items.isEmpty {
+            Text("Not in any Collection")
+                .font(FaloTypography.body)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
+        } else {
+            CollectionTokenFlowLayoutAdapter(items: items, onSelect: onSelect)
         }
     }
 }
@@ -679,6 +721,8 @@ private struct OverviewChipFlowLayout: Layout {
 
 struct TreeOverviewPhotosCard: View {
     let imageIDs: [UUID]
+    /// Always included in the strip (first) when present — hero primary must not fall off the 4-slot prefix.
+    var primaryImageID: UUID? = nil
     let imageService: ImageService
     var allowsEditing: Bool
     var onSelectImage: (UUID) -> Void
@@ -697,7 +741,16 @@ struct TreeOverviewPhotosCard: View {
     private static let overviewPhotoLimit = 4
 
     private var visibleIDs: [UUID] {
-        Array(imageIDs.prefix(Self.overviewPhotoLimit))
+        guard !imageIDs.isEmpty else { return [] }
+        var result: [UUID] = []
+        if let primary = primaryImageID, imageIDs.contains(primary) {
+            result.append(primary)
+        }
+        for id in imageIDs where !result.contains(id) {
+            guard result.count < Self.overviewPhotoLimit else { break }
+            result.append(id)
+        }
+        return result
     }
 
     var body: some View {

@@ -41,6 +41,7 @@ struct SeedBatchCreateDraft: Hashable, Sendable {
     var speciesID: UUID
     var botanicalName: String
     var commonName: String
+    var nickname: String = ""
     var initialSeedCount: Int
     var source: String
     var collectionDate: Date?
@@ -49,6 +50,27 @@ struct SeedBatchCreateDraft: Hashable, Sendable {
     var locationID: UUID?
     var notes: String
     var imageID: UUID?
+}
+
+/// Editable identity / notes fields — Tree Edit Mode parity for seed batches.
+struct SeedBatchEditDraft: Hashable, Sendable {
+    var nickname: String
+    var notes: String
+    var source: String
+    var seedYear: Int
+    var locationID: UUID?
+    var containerDescription: String
+    var initialSeedCount: Int
+
+    init(batch: SeedBatch) {
+        nickname = batch.nickname
+        notes = batch.notes
+        source = batch.source
+        seedYear = batch.seedYear
+        locationID = batch.locationID
+        containerDescription = batch.containerDescription
+        initialSeedCount = batch.initialSeedCount
+    }
 }
 
 @Observable
@@ -111,6 +133,7 @@ final class SeedBatchService {
             batchCode: code,
             speciesID: draft.speciesID,
             botanicalName: draft.botanicalName,
+            nickname: draft.nickname.trimmingCharacters(in: .whitespacesAndNewlines),
             commonName: draft.commonName,
             source: draft.source.trimmingCharacters(in: .whitespacesAndNewlines),
             collectionDate: draft.collectionDate,
@@ -135,6 +158,39 @@ final class SeedBatchService {
         )
 
         let saved = try repository.createBatch(batch)
+        reload()
+        return saved
+    }
+
+    // MARK: - Edit identity / notes
+
+    @discardableResult
+    func updateDetails(batchID: UUID, draft: SeedBatchEditDraft) throws -> SeedBatch {
+        guard var batch = repository.getBatch(id: batchID) else {
+            throw SeedBatchServiceError.notFound(batchID)
+        }
+        let count = draft.initialSeedCount
+        guard count > 0 else {
+            throw SeedBatchServiceError.invalidCount("Initial seed count must be at least 1.")
+        }
+
+        batch.nickname = draft.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        batch.notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        batch.source = draft.source.trimmingCharacters(in: .whitespacesAndNewlines)
+        batch.seedYear = draft.seedYear
+        batch.locationID = draft.locationID
+        batch.containerDescription = draft.containerDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let previousInitial = batch.initialSeedCount
+        batch.initialSeedCount = count
+        if batch.viableSeedCount == previousInitial {
+            batch.viableSeedCount = count
+        } else if batch.viableSeedCount > count {
+            batch.viableSeedCount = count
+        }
+
+        batch.updatedAt = .now
+        let saved = try repository.updateBatch(batch)
         reload()
         return saved
     }
@@ -164,14 +220,7 @@ final class SeedBatchService {
             throw SeedBatchServiceError.missingSpeciesProfile
         }
 
-        let treatmentSteps = profile.orderedSequence.filter {
-            switch $0.type {
-            case .warmStratification, .coldStratification, .scarification, .soaking:
-                true
-            default:
-                false
-            }
-        }
+        let treatmentSteps = profile.treatmentPhasesForStart
 
         if treatmentSteps.isEmpty || profile.treatmentType == .none {
             batch.stage = .readyToSow
@@ -674,6 +723,20 @@ final class SeedBatchService {
         let saved = try repository.updateBatch(batch)
         reload()
         return saved
+    }
+
+    /// Permanently removes the batch and pending stratification Tasks linked to it.
+    func deleteBatch(id: UUID) throws {
+        guard let batch = repository.getBatch(id: id) else {
+            throw SeedBatchServiceError.notFound(id)
+        }
+        for taskID in [batch.nextCheckTaskID, batch.treatmentCompleteTaskID].compactMap({ $0 }) {
+            if let task = taskService.tasks.first(where: { $0.id == taskID && $0.status == .pending }) {
+                try? taskService.deleteTask(id: task.id)
+            }
+        }
+        try repository.deleteBatch(id: id)
+        reload()
     }
 
     // MARK: - Tasks helpers

@@ -170,6 +170,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case appearance
     case experience
     case notifications
+    case care
     case social
     case libraryManagement
     case seedStratificationKnowledge
@@ -186,6 +187,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .appearance: "Appearance"
         case .experience: "Experience"
         case .notifications: "Notifications"
+        case .care: "Care"
         case .social: "Social"
         case .libraryManagement: "Library Management"
         case .seedStratificationKnowledge: "Seed Stratification"
@@ -202,6 +204,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .appearance: "paintbrush"
         case .experience: "square.stack.3d.up"
         case .notifications: "bell"
+        case .care: "drop"
         case .social: "person.2"
         case .libraryManagement: "externaldrive"
         case .seedStratificationKnowledge: "leaf.arrow.triangle.circlepath"

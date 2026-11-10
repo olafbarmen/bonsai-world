@@ -4,11 +4,11 @@
 //
 //  CRUD for flat Settings → Reference Data lists.
 //  Botanical Genus / Species / Cultivar is managed only by BotanicalService.
-//  Persistence is not implemented for most lists — mutations stay in memory.
-//  Locations are the exception: they persist through an injected
-//  LocationRepository (UserDefaults-free — PreviewLocationRepository before a
-//  Library exists, Database/Locations.json once one is open; see
-//  LocationMigrationService and ``attachLibraryLocationRepository(_:)``).
+//  Flat lists persist via ``LibraryReferenceCatalogRepository`` →
+//  Database/ReferenceCatalog.json (same envelope as iPhone).
+//  Locations persist through ``LocationRepository`` → Locations.json.
+//  Soil Mixes via ``LibrarySoilMixRepository`` → SoilMixes.json.
+//  Pot Brands via ``PotBrandRepository`` → PotBrandsAndMakers.json.
 //
 //  Flat saves / active / delete go through ``ReferenceListItem`` helpers —
 //  do not add per-list duplicate save methods.
@@ -23,6 +23,8 @@ final class ReferenceDataManager {
     private let store: ReferencePreviewData
     private var locationRepository: LocationRepository
     private var potBrandRepository: PotBrandRepository
+    private var soilMixRepository: LibrarySoilMixRepository?
+    private var referenceCatalogRepository: LibraryReferenceCatalogRepository?
 
     init(
         store: ReferencePreviewData,
@@ -34,13 +36,32 @@ final class ReferenceDataManager {
         self.potBrandRepository = potBrandRepository ?? PreviewPotBrandRepository(store: store)
     }
 
+    /// Loads `Database/ReferenceCatalog.json` when present; otherwise seeds the file
+    /// from in-memory PreviewData so ZIP backups always include flat Reference Data.
+    func attachLibraryReferenceCatalogRepository(_ repository: LibraryReferenceCatalogRepository) {
+        referenceCatalogRepository = repository
+        if let catalog = repository.load() {
+            catalog.apply(to: store)
+        } else {
+            persistReferenceCatalogIfNeeded()
+        }
+    }
+
+    /// Writes flat Reference Data lists to the open library (for ZIP / safety backup).
+    func flushReferenceCatalogToOpenLibrary() {
+        persistReferenceCatalogIfNeeded()
+        persistSoilMixesIfNeeded()
+        persistPotBrandsIfNeeded()
+        persistLocationsIfNeeded()
+    }
+
     /// Switches Location persistence to a Library-backed repository once one becomes
     /// available (mirrors `UserProfileStore.attachLibraryGardenRepository(_:)`).
     /// The caller is expected to have migrated the prior source into it first
     /// (see `LocationMigrationService`); this re-reads the result into `store`.
     func attachLibraryLocationRepository(_ repository: LocationRepository) {
         locationRepository = repository
-        store.locations = repository.getAllLocations()
+        store.locations = Self.annotateMasterSeedLocations(repository.getAllLocations())
         store.noteMutation()
     }
 
@@ -51,6 +72,19 @@ final class ReferenceDataManager {
         potBrandRepository = repository
         store.potBrands = repository.getAllBrands()
         store.potMakers = repository.getAllMakers()
+        store.noteMutation()
+    }
+
+    /// Loads Soil Mixes from `Database/SoilMixes.json`. Seeds the Mac catalog
+    /// starters when the file is missing or empty, then keeps store in sync.
+    func attachLibrarySoilMixRepository(_ repository: LibrarySoilMixRepository) {
+        soilMixRepository = repository
+        var mixes = repository.getAllMixes()
+        if mixes.isEmpty {
+            mixes = SoilMixCatalogSeed.all
+            try? repository.replaceCatalog(mixes: mixes)
+        }
+        store.soilMixes = mixes
         store.noteMutation()
     }
 
@@ -179,6 +213,7 @@ final class ReferenceDataManager {
         }
 
         store.noteMutation()
+        persistReferenceCatalogIfNeeded()
         return true
     }
 
@@ -230,6 +265,10 @@ final class ReferenceDataManager {
         store.noteMutation()
         if category == .locations {
             persistLocationsIfNeeded()
+        } else if category == .soilMixes {
+            persistSoilMixesIfNeeded()
+        } else {
+            persistReferenceCatalogIfNeeded()
         }
     }
 
@@ -281,6 +320,10 @@ final class ReferenceDataManager {
         store.noteMutation()
         if category == .locations {
             persistLocationsIfNeeded()
+        } else if category == .soilMixes {
+            persistSoilMixesIfNeeded()
+        } else {
+            persistReferenceCatalogIfNeeded()
         }
     }
 
@@ -339,7 +382,17 @@ final class ReferenceDataManager {
         }
 
         store.noteMutation()
+        persistSoilMixesIfNeeded()
         return true
+    }
+
+    private func persistSoilMixesIfNeeded() {
+        guard let soilMixRepository else { return }
+        do {
+            try soilMixRepository.replaceCatalog(mixes: store.soilMixes)
+        } catch {
+            print("Bonsai World could not save Soil Mixes: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Work Types
@@ -377,6 +430,7 @@ final class ReferenceDataManager {
         }
 
         store.noteMutation()
+        persistReferenceCatalogIfNeeded()
         return true
     }
 
@@ -416,6 +470,7 @@ final class ReferenceDataManager {
         }
 
         store.noteMutation()
+        persistReferenceCatalogIfNeeded()
         return fertilizerType
     }
 
@@ -490,6 +545,7 @@ final class ReferenceDataManager {
             notes: draft.notes.trimmingCharacters(in: .whitespacesAndNewlines),
             sortOrder: draft.sortOrder,
             isActive: draft.isActive,
+            isSystemSeed: draft.isSystemSeed,
             geographicPosition: draft.geographicPosition,
             environment: draft.environment,
             greenhouseSpringCheckYear: preservedCheckYear
@@ -527,6 +583,10 @@ final class ReferenceDataManager {
 
     private func persistLocationsIfNeeded() {
         try? locationRepository.replaceCatalog(with: store.locations)
+    }
+
+    private func persistReferenceCatalogIfNeeded() {
+        referenceCatalogRepository?.persist(from: store)
     }
 
     // MARK: - Pot Brands & Makers
@@ -714,5 +774,18 @@ final class ReferenceDataManager {
 
     private func persistPotBrandsIfNeeded() {
         try? potBrandRepository.replaceCatalog(brands: store.potBrands, makers: store.potMakers, seedVersion: nil)
+    }
+
+    /// Marks master location IDs as system seed without touching grower-created rows.
+    private static func annotateMasterSeedLocations(_ locations: [LocationReference]) -> [LocationReference] {
+        let masterIDs = Set(LocationReferencePreviewData.all.map(\.id))
+        return locations.map { location in
+            guard masterIDs.contains(location.id), !location.isSystemSeed else {
+                return location
+            }
+            var copy = location
+            copy.isSystemSeed = true
+            return copy
+        }
     }
 }

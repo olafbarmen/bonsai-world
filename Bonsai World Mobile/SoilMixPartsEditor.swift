@@ -2,81 +2,132 @@
 //  SoilMixPartsEditor.swift
 //  Bonsai World
 //
-//  Field soil composition — 2–3 free-text name + % lines (A1).
+//  Soil mix composition. Same choices as Mac: pick a soil component,
+//  then add another row. There is no limit of three.
 //
 
 import SwiftUI
 
 struct SoilMixPartDraftLine: Identifiable, Hashable {
     var id: UUID
-    var name: String
+    var componentID: UUID?
+    /// Name kept when a saved part is not in the active component list.
+    var fallbackName: String
     var percentageText: String
 
-    init(id: UUID = UUID(), name: String = "", percentageText: String = "") {
+    init(
+        id: UUID = UUID(),
+        componentID: UUID? = nil,
+        fallbackName: String = "",
+        percentageText: String = ""
+    ) {
         self.id = id
-        self.name = name
+        self.componentID = componentID
+        self.fallbackName = fallbackName
         self.percentageText = percentageText
     }
 
-    static func emptyLines(count: Int = 3) -> [SoilMixPartDraftLine] {
-        (0..<count).map { _ in SoilMixPartDraftLine() }
+    static func emptyLine() -> SoilMixPartDraftLine {
+        SoilMixPartDraftLine()
     }
 
-    static func from(_ parts: [SoilMixPart], slotCount: Int = 3) -> [SoilMixPartDraftLine] {
-        var lines = parts.prefix(slotCount).map {
-            SoilMixPartDraftLine(
-                id: $0.id,
-                name: $0.componentName,
-                percentageText: $0.percentage > 0 ? "\($0.percentage)" : ""
+    static func from(_ parts: [SoilMixPart], components: [SoilComponent]) -> [SoilMixPartDraftLine] {
+        parts.map { part in
+            let matchedID = resolvedComponentID(for: part, components: components)
+            return SoilMixPartDraftLine(
+                id: part.id,
+                componentID: matchedID,
+                fallbackName: part.componentName,
+                percentageText: part.percentage > 0 ? "\(part.percentage)" : ""
             )
         }
-        while lines.count < slotCount {
-            lines.append(SoilMixPartDraftLine())
-        }
-        return lines
     }
 
-    static func toParts(_ lines: [SoilMixPartDraftLine]) -> [SoilMixPart] {
+    static func toParts(_ lines: [SoilMixPartDraftLine], components: [SoilComponent]) -> [SoilMixPart] {
         lines.compactMap { line in
-            let name = line.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let componentID = line.componentID else { return nil }
+            let catalogName = components.first { $0.id == componentID }?.name
+            let name = (catalogName ?? line.fallbackName).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { return nil }
             let pct = Int(line.percentageText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
             return SoilMixPart(
                 id: line.id,
-                componentID: line.id,
+                componentID: componentID,
                 componentName: name,
                 percentage: max(0, min(100, pct))
             )
         }
     }
 
-    static func totalPercentage(of lines: [SoilMixPartDraftLine]) -> Int {
-        toParts(lines).reduce(0) { $0 + $1.percentage }
+    static func totalPercentage(of lines: [SoilMixPartDraftLine], components: [SoilComponent]) -> Int {
+        toParts(lines, components: components).reduce(0) { $0 + $1.percentage }
+    }
+
+    private static func resolvedComponentID(for part: SoilMixPart, components: [SoilComponent]) -> UUID? {
+        if components.contains(where: { $0.id == part.componentID }) {
+            return part.componentID
+        }
+        let name = part.componentName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let byName = components.first(where: {
+            $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+        }) {
+            return byName.id
+        }
+        return name.isEmpty ? nil : part.componentID
     }
 }
 
 struct SoilMixPartsEditor: View {
     @Binding var lines: [SoilMixPartDraftLine]
+    var components: [SoilComponent]
 
-    private var total: Int { SoilMixPartDraftLine.totalPercentage(of: lines) }
+    private var total: Int {
+        SoilMixPartDraftLine.totalPercentage(of: lines, components: components)
+    }
 
     var body: some View {
         Section {
             ForEach($lines) { $line in
-                HStack(spacing: FaloSpacing.medium) {
-                    TextField("Component", text: $line.name)
-                        .font(FaloTypography.body)
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                        .accessibilityLabel("Component name")
+                HStack(spacing: FaloSpacing.small) {
+                    Picker("Component", selection: $line.componentID) {
+                        Text("Select Component").tag(Optional<UUID>.none)
+                        if let componentID = line.componentID,
+                           !components.contains(where: { $0.id == componentID }) {
+                            Text(line.fallbackName.isEmpty ? "Component" : line.fallbackName)
+                                .tag(Optional(componentID))
+                        }
+                        ForEach(components) { component in
+                            Text(component.name).tag(Optional(component.id))
+                        }
+                    }
+                    .font(FaloTypography.caption)
+                    .accessibilityLabel("Component")
+
                     TextField("%", text: $line.percentageText)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .keyboardType(.numberPad)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 52)
                         .accessibilityLabel("Percentage")
+
+                    Button(role: .destructive) {
+                        lines.removeAll { $0.id == line.id }
+                    } label: {
+                        Image(systemName: "minus.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove component")
                 }
             }
+
+            Button {
+                lines.append(SoilMixPartDraftLine.emptyLine())
+            } label: {
+                Label("Add Component", systemImage: "plus")
+            }
+            .font(FaloTypography.caption.weight(.semibold))
+            .accessibilityLabel("Add Component")
         } header: {
             Text("Composition")
         } footer: {

@@ -7,6 +7,7 @@
 //
 
 import AppKit
+import Darwin
 import Foundation
 import Observation
 
@@ -26,6 +27,19 @@ final class ImageService {
     /// sheets that load many tree thumbnails, e.g. Assign to Tree).
     @ObservationIgnored
     private var thumbnailCache: [String: NSImage] = [:]
+    @ObservationIgnored
+    private var derivativeBackfillTask: Task<Void, Never>?
+    @ObservationIgnored
+    private var isDerivativeBackfillRunning = false
+    /// Asks list and Gallery tiles that failed to try again. Does not bump
+    /// `presentationRevision` — that reloaded every visible photo and blinked the grid.
+    nonisolated static let missingImageRetry = Notification.Name("no.olafbarmen.BonsaiWorld.missingImageRetry")
+    @ObservationIgnored
+    private var missingImageRetryTimer: Timer?
+    @ObservationIgnored
+    private var missingImageActivateObserver: NSObjectProtocol?
+    @ObservationIgnored
+    private var ignoredLaunchActivation = false
 
     init(storage: StorageService, previewData: ImagePreviewData) {
         self.storage = storage
@@ -41,6 +55,31 @@ final class ImageService {
         previewData.attachStorage(storage)
         presentationStore.attachStorage(storage)
         catalogRevision += 1
+        startDerivativeBackfillIfNeeded()
+    }
+
+    /// Failed thumbnails try again when the app becomes active, then every 10 minutes.
+    /// Photos that already loaded are left alone.
+    func startMissingImageRetries() {
+        guard missingImageRetryTimer == nil else { return }
+        let center = NotificationCenter.default
+        missingImageActivateObserver = center.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                if !self.ignoredLaunchActivation {
+                    self.ignoredLaunchActivation = true
+                    return
+                }
+                center.post(name: Self.missingImageRetry, object: nil)
+            }
+        }
+        missingImageRetryTimer = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { _ in
+            center.post(name: Self.missingImageRetry, object: nil)
+        }
     }
 
     // MARK: - Metadata
@@ -48,6 +87,44 @@ final class ImageService {
     /// Loads metadata for a single image asset (catalog only).
     func metadata(for id: UUID) -> ImageAsset? {
         previewData.asset(id: id)
+    }
+
+    /// `true` when the id is in Images/Catalog (file may still be downloading).
+    func isCatalogued(_ id: UUID) -> Bool {
+        previewData.asset(id: id) != nil
+    }
+
+    /// Catalog finished a disk load and has at least one asset — safe to prune orphans.
+    var isCatalogReadyForOrphanPrune: Bool {
+        previewData.didLoadFromDisk && !previewData.assets.isEmpty
+    }
+
+    /// Keeps gallery order; drops ids that are not in the catalog (orphan leaf placeholders).
+    func cataloguedIDs(in ids: [UUID]) -> [UUID] {
+        ids.filter { previewData.asset(id: $0) != nil }
+    }
+
+    /// List photo: a saved Thumbnail first, then catalog primary / first.
+    func listImageID(for tree: Tree) -> UUID? {
+        var seen = Set<UUID>()
+        var candidates: [UUID] = []
+        if let primary = tree.primaryImageID {
+            candidates.append(primary)
+        }
+        candidates.append(contentsOf: tree.imageIDs)
+        for id in candidates where seen.insert(id).inserted {
+            if storage.imageDerivativeExists(id: StorageAssetID(id), kind: .thumbnail) {
+                return id
+            }
+        }
+        seen.removeAll()
+        for id in candidates where seen.insert(id).inserted {
+            if residentOriginalURL(for: id) != nil {
+                return id
+            }
+        }
+        if let primary = tree.primaryImageID, isCatalogued(primary) { return primary }
+        return tree.imageIDs.first { isCatalogued($0) }
     }
 
     /// Loads metadata for many assets, preserving `ids` order.
@@ -92,14 +169,17 @@ final class ImageService {
             throw StorageError.assetNotFound(StorageAssetID(id))
         }
         let fileExtension = Self.fileExtension(fromRelativePath: asset.relativePath, fileName: asset.fileName)
+        // Do not bump presentationRevision on notDownloaded — that reloaded every
+        // Gallery/list thumbnail on a 3s loop and made the whole grid blink.
         return try await storage.loadImage(
             id: StorageAssetID(id),
             fileExtension: fileExtension
         )
     }
 
-    /// Original pixels with the saved display crop for `context`. Original file is never modified.
-    /// Pass `maxPixelSize` for list/grid thumbs so decode stays off the main thread and small.
+    /// Display pixels with the saved crop for `context`.
+    /// - `maxPixelSize` set → prefers package Thumbnail (≤768) or Preview (>768); never needs Original when those exist.
+    /// - `maxPixelSize` nil → Original (open / workspace / print full).
     func loadDisplayNSImage(
         for id: UUID,
         context: ImagePresentationContext = .galleryCard,
@@ -110,7 +190,7 @@ final class ImageService {
             return cached
         }
 
-        let data = try await loadOriginalData(for: id)
+        let data = try await loadDisplaySourceData(for: id, maxPixelSize: maxPixelSize)
         let recipe = presentationMetadata(for: id, context: context)
         let crop = recipe.cropNormalizedRect.cgRect
         let rotation = recipe.rotationDegrees
@@ -136,6 +216,145 @@ final class ImageService {
             thumbnailCache[cacheKey] = decoded
         }
         return decoded
+    }
+
+    /// Bytes for UI: Thumbnail / Preview when `maxPixelSize` is set; otherwise Original.
+    private func loadDisplaySourceData(for id: UUID, maxPixelSize: Int?) async throws -> Data {
+        guard let maxPixelSize else {
+            return try await loadOriginalData(for: id)
+        }
+        let preferred = ImageDerivativeKind.preferred(forMaxPixelSize: maxPixelSize)
+        let fallback: ImageDerivativeKind = preferred == .thumbnail ? .preview : .thumbnail
+        if let data = try await storage.loadImageDerivative(id: StorageAssetID(id), kind: preferred) {
+            return data
+        }
+        if let data = try await storage.loadImageDerivative(id: StorageAssetID(id), kind: fallback) {
+            return data
+        }
+        if let url = residentOriginalURL(for: id),
+           let data = await Self.readOriginalFileWithTimeout(url, seconds: 2),
+           !data.isEmpty {
+            return data
+        }
+        throw StorageError.notDownloaded(StorageAssetID(id))
+    }
+
+    /// Local Original only — no iCloud download, no wait on a missing file.
+    private func residentOriginalURL(for id: UUID) -> URL? {
+        guard let root = storage.libraryPackageRootURL else { return nil }
+        var extensions: [String] = []
+        if let asset = previewData.asset(id: id) {
+            extensions.append(Self.fileExtension(fromRelativePath: asset.relativePath, fileName: asset.fileName))
+        }
+        for extra in ["jpeg", "jpg", "png"] where !extensions.contains(extra) {
+            extensions.append(extra)
+        }
+        let originals = root.appendingPathComponent(LibraryPackageLayout.imagesOriginals, isDirectory: true)
+        for ext in extensions {
+            let url = originals.appendingPathComponent(id.uuidString).appendingPathExtension(ext)
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            if Self.isDatalessFile(url) { continue }
+            return url
+        }
+        return nil
+    }
+
+    /// Background pass: create missing Thumbnails/Previews from local Originals only.
+    /// Does not cancel an in-flight pass — `attachStorage` can run more than once at launch.
+    private func startDerivativeBackfillIfNeeded() {
+        guard !isDerivativeBackfillRunning else { return }
+        let assets = previewData.allAssets()
+        guard !assets.isEmpty else { return }
+        guard let root = storage.libraryPackageRootURL else { return }
+        isDerivativeBackfillRunning = true
+        let work: [(UUID, String)] = assets.compactMap { asset in
+            let id = StorageAssetID(asset.id)
+            let needsThumb = !storage.imageDerivativeExists(id: id, kind: .thumbnail)
+            let needsPreview = !storage.imageDerivativeExists(id: id, kind: .preview)
+            guard needsThumb || needsPreview else { return nil }
+            let ext = Self.fileExtension(fromRelativePath: asset.relativePath, fileName: asset.fileName)
+            return (asset.id, ext)
+        }
+        guard !work.isEmpty else {
+            isDerivativeBackfillRunning = false
+            return
+        }
+        derivativeBackfillTask = Task(priority: .utility) { [weak self] in
+            defer {
+                Task { @MainActor in self?.isDerivativeBackfillRunning = false }
+            }
+            var built = 0
+            for (assetID, fileExtension) in work {
+                if Task.isCancelled { return }
+                let originalURL = root
+                    .appendingPathComponent(LibraryPackageLayout.imagesOriginals, isDirectory: true)
+                    .appendingPathComponent(assetID.uuidString)
+                    .appendingPathExtension(fileExtension)
+                guard FileManager.default.fileExists(atPath: originalURL.path) else { continue }
+                // Skip dataless — same SF_DATALESS check as LocalStorageProvider.
+                if Self.isDatalessFile(originalURL) {
+                    UbiquitousDownload.request(originalURL)
+                    continue
+                }
+                guard let original = await Self.readOriginalFileWithTimeout(originalURL, seconds: 3),
+                      !original.isEmpty else {
+                    continue
+                }
+                var pairs: [(ImageDerivativeKind, Data)] = []
+                for kind in [ImageDerivativeKind.thumbnail, .preview] {
+                    if let jpeg = ImageDerivativeEncoder.jpegData(from: original, kind: kind) {
+                        pairs.append((kind, jpeg))
+                    }
+                }
+                guard !pairs.isEmpty else { continue }
+                // Write on this utility thread — MainActor save into iCloud can stall the UI loop.
+                for (kind, jpeg) in pairs {
+                    let dest = root.appendingPathComponent(kind.relativePath(id: assetID), isDirectory: false)
+                    try? FileManager.default.createDirectory(
+                        at: dest.deletingLastPathComponent(),
+                        withIntermediateDirectories: true
+                    )
+                    try? jpeg.write(to: dest, options: .atomic)
+                }
+                built += 1
+            }
+            guard built > 0 else { return }
+            await MainActor.run { [weak self] in
+                self?.thumbnailCache.removeAll()
+                self?.catalogRevision += 1
+            }
+        }
+    }
+
+    private static func readOriginalFileWithTimeout(_ url: URL, seconds: TimeInterval) async -> Data? {
+        await Task.detached(priority: .utility) {
+            final class Box: @unchecked Sendable {
+                var data: Data?
+            }
+            let box = Box()
+            let group = DispatchGroup()
+            group.enter()
+            DispatchQueue.global(qos: .utility).async {
+                defer { group.leave() }
+                guard let handle = try? FileHandle(forReadingFrom: url) else { return }
+                defer { try? handle.close() }
+                box.data = try? handle.readToEnd()
+            }
+            guard group.wait(timeout: .now() + seconds) == .success else { return nil }
+            return box.data
+        }.value
+    }
+
+    private static func isDatalessFile(_ url: URL) -> Bool {
+        var attributeList = attrlist()
+        attributeList.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        attributeList.commonattr = attrgroup_t(ATTR_CMN_FLAGS)
+        var buffer = (length: UInt32(0), flags: UInt32(0))
+        let result = url.withUnsafeFileSystemRepresentation { pathPtr -> Int32 in
+            guard let pathPtr else { return -1 }
+            return getattrlist(pathPtr, &attributeList, &buffer, MemoryLayout.size(ofValue: buffer), 0)
+        }
+        return result == 0 && (buffer.flags & UInt32(SF_DATALESS) != 0)
     }
 
     /// Display name for filmstrip (Photo Name, never file name).
@@ -242,6 +461,43 @@ final class ImageService {
         presentationStore.remove(for: id)
         thumbnailCache.removeAll()
         presentationRevision += 1
+    }
+
+    /// Bytes and catalog row for Edit → Undo after a photo is deleted.
+    func snapshotDeletedPhoto(_ id: UUID) async -> LibraryDeletedPhoto? {
+        guard let asset = previewData.asset(id: id) else { return nil }
+        let fileExtension = Self.fileExtension(fromRelativePath: asset.relativePath, fileName: asset.fileName)
+        guard let original = try? await storage.loadImage(
+            id: StorageAssetID(id),
+            fileExtension: fileExtension
+        ) else { return nil }
+        return LibraryDeletedPhoto(
+            asset: asset,
+            original: original,
+            presentations: presentationStore.recipes(for: id)
+        )
+    }
+
+    /// Puts a deleted photo's bytes and catalog row back.
+    func restoreDeletedPhoto(_ photo: LibraryDeletedPhoto) async {
+        let fileExtension = Self.fileExtension(
+            fromRelativePath: photo.asset.relativePath,
+            fileName: photo.asset.fileName
+        )
+        do {
+            try await storage.saveImage(
+                id: StorageAssetID(photo.asset.id),
+                data: photo.original,
+                fileExtension: fileExtension
+            )
+        } catch {
+            return
+        }
+        previewData.upsert(photo.asset)
+        if !photo.presentations.isEmpty {
+            savePresentationMetadata(photo.presentations)
+        }
+        catalogRevision += 1
     }
 
     /// Removes catalog entry and deletes original bytes from the library.

@@ -47,31 +47,32 @@ enum DashboardCollectionSummary {
         return developmentStageIDs.contains(stageID)
     }
 
-    /// Column 1 — In Care / Finished / Development / Yamadori / Without Stage,
+    /// Column 1 — My Trees / Finished / Development / Yamadori / Without Stage,
     /// then Died / Sold (always) and other disposal outcomes when count > 0.
-    /// Care buckets count only trees still in care (no disposal method).
+    /// My Trees matches Garden → Trees and iPhone Home: in care, not Yamadori Trees.
     static func heroMetrics(
         trees: [Tree],
         treeStages: [TreeStage],
         acquisitionMethods: [AcquisitionMethod],
         disposalMethods: [DisposalMethod]
     ) -> [Metric] {
+        let myTrees = gardenTreesInCare(from: trees)
         let inCare = trees.filter(\.isInCare)
         let activeStageIDs = Set(treeStages.map(\.id))
         let finishedStageIDs = matchingIDs(in: treeStages, exactNames: finishedStageNames)
         let developmentStageIDs = matchingIDs(in: treeStages, exactNames: developmentStageNames)
         let yamadoriMethodIDs = matchingIDs(in: acquisitionMethods, exactNames: yamadoriAcquisitionNames)
 
-        let finishedCount = inCare.count { $0.treeStageID.map(finishedStageIDs.contains) == true }
-        let developmentCount = inCare.count { $0.treeStageID.map(developmentStageIDs.contains) == true }
+        let finishedCount = myTrees.count { $0.treeStageID.map(finishedStageIDs.contains) == true }
+        let developmentCount = myTrees.count { $0.treeStageID.map(developmentStageIDs.contains) == true }
         let yamadoriCount = inCare.count { $0.acquisitionMethodID.map(yamadoriMethodIDs.contains) == true }
-        let withoutStageCount = inCare.count { tree in
+        let withoutStageCount = myTrees.count { tree in
             guard let stageID = tree.treeStageID else { return true }
             return !activeStageIDs.contains(stageID)
         }
 
         var metrics: [Metric] = [
-            Metric(id: "inCare", label: "My Trees", count: inCare.count),
+            Metric(id: "inCare", label: "My Trees", count: myTrees.count),
             Metric(id: "finished", label: "Finished Bonsai", count: finishedCount),
             Metric(id: "development", label: "Development Trees", count: developmentCount),
             Metric(id: "yamadori", label: "Yamadori", count: yamadoriCount),

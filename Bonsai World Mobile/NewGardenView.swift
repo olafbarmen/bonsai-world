@@ -31,30 +31,30 @@ struct NewGardenView: View {
             Form {
                 Section("General") {
                     TextField("Garden Name", text: $name)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Garden Name")
 
                     Toggle("Default Garden", isOn: $isDefault)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .accessibilityLabel("Default Garden")
                 }
 
                 Section("Address") {
                     TextField("Address", text: $address)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Address")
                     TextField("Postal Code", text: $postalCode)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Postal Code")
                     TextField("City", text: $city)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("City")
                     TextField("Country", text: $country)
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Country")
                 }
@@ -66,7 +66,7 @@ struct NewGardenView: View {
                             Text(item.title).tag(Optional(item))
                         }
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .accessibilityLabel("Hemisphere")
 
                     Picker("Season", selection: $season) {
@@ -75,7 +75,7 @@ struct NewGardenView: View {
                             Text(item.title).tag(Optional(item))
                         }
                     }
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .accessibilityLabel("Season")
                 } header: {
                     Text("Climate")

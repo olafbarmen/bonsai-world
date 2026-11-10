@@ -51,7 +51,7 @@ struct GettingStartedView: View {
                     title: "Care",
                     paragraphs: [
                         "Care is guidance for keeping trees healthy. Sidebar order: Watering, Fertilizing, Placement, Winter Care, Spring Care, then Repotting, Health, and Seasonal Care. Watering, Fertilizing, Placement, Winter Care, and Spring Care include recommendation engines; the others track Tasks and Work.",
-                        "On each tree, Placement strategy is Always outdoors or Seasonal. Season is Summer or Winter placement. Where the tree stands now is Location. Care → Placement lists gaps (missing Location, Seasonal trees on the wrong season during Winter or Spring Care). Winter Care (date or frost) and Spring Care (date only) are checklists for Seasonal trees — multi-select in Care, also in Tasks. Greenhouse, Cold Greenhouse, and Polytunnel Locations get a spring heat / vent check under Spring Care (date in Settings → Notifications)."
+                        "On each tree, Placement strategy is Always outdoors or Seasonal. Season is Summer or Winter placement. Where the tree stands now is Location. Care → Placement lists gaps (missing Location, Seasonal trees on the wrong season during Winter or Spring Care). Winter Care (date or frost) and Spring Care (date only) are checklists for Seasonal trees — multi-select in Care, also in Tasks. Greenhouse, Cold Greenhouse, and Polytunnel Locations get a spring heat / vent check under Spring Care (date in Settings → Care)."
                     ]
                 )
 

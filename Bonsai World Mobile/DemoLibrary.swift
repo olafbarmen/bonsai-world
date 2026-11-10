@@ -56,6 +56,9 @@ final class DemoLibrary: @unchecked Sendable {
     /// Newest library-file modification seen at the last load. Used to pick up Mac saves.
     @ObservationIgnored private var loadedContentStamp: String?
     @ObservationIgnored private var refreshTimer: Timer?
+    /// Failed photos try again on this signal. Successful photos ignore it.
+    nonisolated static let missingImageRetry = Notification.Name("no.olafbarmen.BonsaiWorld.missingImageRetry")
+    @ObservationIgnored private var missingImageRetryTimer: Timer?
     /// Ignores our own writes for a moment so a save does not reload the screen.
     @ObservationIgnored private var suppressRefreshUntil: Date?
     @ObservationIgnored private var derivativeBackfillTask: Task<Void, Never>?
@@ -65,11 +68,40 @@ final class DemoLibrary: @unchecked Sendable {
     private static let lastAppliedWriterLeaseKey = "bonsai.mobile.lastAppliedWriterLeaseAt"
     /// True only after a materialized iCloud Trees.json load that is not behind Mac stamp/lease.
     @ObservationIgnored private var iCloudCatalogReadyToWrite = false
+    /// Next `persistAll` writes Trees.json without merge (Delete Tree must not resurrect).
+    @ObservationIgnored private var nextTreesPersistReplacesCatalog = false
     @ObservationIgnored private var lastCatalogDownloadAttemptAt: Date?
     @ObservationIgnored private var lastCatalogZipHealAttemptAt: Date?
     /// Set when CatalogSyncStamp says Mac has more trees than this session.
     private(set) var catalogSyncBehindMessage: String?
+    /// Incoming catalog that would wipe or shrink memory — grower must choose before adopt.
+    private(set) var pendingCatalogAdoption: PendingCatalogAdoption?
+
+    struct PendingCatalogAdoption: Equatable {
+        var incomingTrees: [Tree]
+        var reason: LibraryCatalogChoiceReason
+    }
+
+    /// Grower confirmed adopting the pending catalog (may be empty).
+    func confirmPendingCatalogAdoption() {
+        guard let pending = pendingCatalogAdoption else { return }
+        trees = pending.incomingTrees
+        pendingCatalogAdoption = nil
+        waitingForICloudLibrary = false
+        persistAll()
+    }
+
+    /// Grower declined — keep memory.
+    func declinePendingCatalogAdoption() {
+        pendingCatalogAdoption = nil
+    }
+
+    /// True when the grower must choose before accepting a cloud catalog.
+    var needsCatalogAdoptionChoice: Bool {
+        pendingCatalogAdoption != nil
+    }
     @ObservationIgnored private var treesCatalogLocator: ICloudTreesCatalogLocator?
+    @ObservationIgnored private var mediaLocator: ICloudLibraryMediaLocator?
 
     /// App launch — load preferred package (local or iCloud). Missing local Trees.json starts empty.
     convenience init() {
@@ -114,9 +146,11 @@ final class DemoLibrary: @unchecked Sendable {
         // scenePhase.onChange does not fire for the initial .active — request a Trees download on launch.
         if store.isICloudDrive {
             startTreesCatalogLocatorIfNeeded()
+            startMediaLocatorIfNeeded()
             scheduleImmediateCloudCatalogPull()
         }
         startLibraryRefresh()
+        startMissingImageRetries()
     }
 
     private func scheduleImmediateCloudCatalogPull() {
@@ -127,7 +161,24 @@ final class DemoLibrary: @unchecked Sendable {
 
     deinit {
         refreshTimer?.invalidate()
+        missingImageRetryTimer?.invalidate()
         treesCatalogLocator?.stop()
+        mediaLocator?.stop()
+    }
+
+    /// Asks photos that failed to try again. Leaves photos that already show.
+    func retryMissingImages() {
+        promoteDownloadedImages()
+        NotificationCenter.default.post(name: Self.missingImageRetry, object: nil)
+    }
+
+    private func startMissingImageRetries() {
+        guard store != nil, missingImageRetryTimer == nil else { return }
+        let timer = Timer(timeInterval: 10 * 60, repeats: true) { [weak self] _ in
+            self?.retryMissingImages()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        missingImageRetryTimer = timer
     }
 
     /// In-memory only (previews / isolated fixtures). Does not touch disk.
@@ -300,8 +351,7 @@ final class DemoLibrary: @unchecked Sendable {
 
     var orderedLocations: [Location] {
         locations.sorted {
-            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }
 
@@ -452,6 +502,7 @@ final class DemoLibrary: @unchecked Sendable {
             locationDescription: description.trimmingCharacters(in: .whitespacesAndNewlines),
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
             sortOrder: nextOrder,
+            isSystemSeed: false,
             geographicPosition: geographicPosition
         )
         locations.append(location)
@@ -513,14 +564,25 @@ final class DemoLibrary: @unchecked Sendable {
         waitingForICloudLibrary && (trees.isEmpty || Self.isDemoSampleCatalog(trees))
     }
 
-    /// Candidate relative paths for display (Thumbnail → Preview → Original). No disk I/O —
+    /// Candidate relative paths for display. Lists: Thumbnail only.
+    /// Hero (`includeOriginal`): preferred derivative → Original. No disk I/O —
     /// safe on the main thread. Callers must resolve residency off the main actor.
-    func imageDisplayCandidates(for imageID: UUID?, preferredMaxPixel: CGFloat = 512) -> (root: URL, paths: [String])? {
-        guard let imageID,
-              let originalPath = imageAssets[imageID]?.relativePath,
-              let store
-        else { return nil }
+    func imageDisplayCandidates(
+        for imageID: UUID?,
+        preferredMaxPixel: CGFloat = 512,
+        includeOriginal: Bool = true
+    ) -> (root: URL, paths: [String])? {
+        guard let imageID, let store else { return nil }
         let preferred = MobileImageDerivativeKind.preferred(forMaxPixel: preferredMaxPixel)
+        if !includeOriginal {
+            // List / grid / thumbnail — never fall through to Preview (~800 KB) or Original.
+            return (store.rootURL, [MobileImageDerivativeKind.thumbnail.relativePath(id: imageID)])
+        }
+        let originalPath = imageAssets[imageID]?.relativePath
+            ?? (trees.contains { $0.imageIDs.contains(imageID) }
+                ? ImageAsset.originalsRelativePath(id: imageID, fileExtension: "jpg")
+                : nil)
+        guard let originalPath else { return nil }
         let fallback: MobileImageDerivativeKind = preferred == .thumbnail ? .preview : .thumbnail
         return (
             store.rootURL,
@@ -535,6 +597,8 @@ final class DemoLibrary: @unchecked Sendable {
     /// Remember a path that failed to load so the refresh timer can promote it later.
     func notePendingImagePath(_ relativePath: String) {
         pendingImagePaths.insert(relativePath)
+        guard let store else { return }
+        CloudDownload.request(store.url(for: relativePath))
     }
 
     /// Local file for one photo. Prefers Thumbnail / Preview. Avoid calling from SwiftUI `body`
@@ -736,7 +800,8 @@ final class DemoLibrary: @unchecked Sendable {
         soilMixID: UUID? = nil,
         applySoilMix: Bool = false
     ) -> WorkRecord {
-        let recordSoilMixID = (workTypeID == CanonicalWorkTypeID.repotting && applySoilMix) ? soilMixID : nil
+        let repotting = isRepottingWork(workTypeID)
+        let recordSoilMixID = (repotting && applySoilMix) ? soilMixID : nil
         let record = WorkRecord(
             workTypeID: workTypeID,
             treeIDs: [treeID],
@@ -747,13 +812,25 @@ final class DemoLibrary: @unchecked Sendable {
         )
         workRecords.insert(record, at: 0)
         if let index = trees.firstIndex(where: { $0.id == treeID }) {
-            if workTypeID == CanonicalWorkTypeID.repotting, applySoilMix {
+            if repotting, applySoilMix {
                 trees[index].soilMixID = soilMixID
+            }
+            if repotting {
+                trees[index].lastRepottedDate = performedAt
             }
             trees[index].modifiedDate = .now
         }
         persistAll()
+        if repotting {
+            syncAutoRepottingSchedule(for: treeID)
+            persistAll()
+        }
         return record
+    }
+
+    private func isRepottingWork(_ workTypeID: UUID) -> Bool {
+        if workTypeID == CanonicalWorkTypeID.repotting { return true }
+        return CanonicalWorkTypeID.name(for: workTypeID).localizedCaseInsensitiveContains("repot")
     }
 
     /// Field Tasks horizons — Mac Tasks segmented control.
@@ -780,6 +857,8 @@ final class DemoLibrary: @unchecked Sendable {
 
         /// Same primary cases as the Mac Tasks segmented control.
         static let primaryPickerCases: [MobileTasksHorizon] = [.overdue, .today, .thisWeek, .thisMonth]
+
+        var isPrimaryPickerCase: Bool { Self.primaryPickerCases.contains(self) }
     }
 
     /// One actionable row: a pending CareTask or a computed Schedule occurrence (Mac TaskOccurrence).
@@ -810,6 +889,17 @@ final class DemoLibrary: @unchecked Sendable {
 
     func task(id: UUID) -> CareTask? {
         careTasks.first { $0.id == id }
+    }
+
+    /// Pending Repotting tasks for one tree, including dates that are not due yet.
+    func pendingRepotTasks(forTree treeID: UUID) -> [CareTask] {
+        careTasks
+            .filter { task in
+                guard task.status == .pending, task.treeIDs.contains(treeID) else { return false }
+                if task.workTypeID == CanonicalWorkTypeID.repotting { return true }
+                return CanonicalWorkTypeID.name(for: task.workTypeID).localizedCaseInsensitiveContains("repot")
+            }
+            .sorted { $0.dueDate < $1.dueDate }
     }
 
     func schedule(id: UUID) -> CareSchedule? {
@@ -844,6 +934,36 @@ final class DemoLibrary: @unchecked Sendable {
         persistAll()
         refreshTodayTasksNotification()
         return careTasks.first { $0.id == task.id }
+    }
+
+    /// Creates a CareSchedule for one Tree (Mac New Task → Repeats → Save Schedule).
+    @discardableResult
+    func addSchedule(
+        title: String,
+        workTypeID: UUID,
+        treeID: UUID,
+        recurrence: CareRecurrenceRule,
+        seasonalWindow: CareScheduleSeasonalWindow? = nil,
+        notes: String = ""
+    ) -> CareSchedule? {
+        guard tree(id: treeID) != nil else { return nil }
+        guard CanonicalWorkTypeID.catalog.contains(where: { $0.id == workTypeID }) else { return nil }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedTitle = trimmedTitle.isEmpty
+            ? CanonicalWorkTypeID.name(for: workTypeID)
+            : trimmedTitle
+        let schedule = CareSchedule(
+            title: resolvedTitle,
+            workTypeID: workTypeID,
+            target: .trees(Set([treeID])),
+            recurrence: recurrence,
+            seasonalWindow: seasonalWindow,
+            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        careSchedules.append(schedule)
+        persistAll()
+        refreshTodayTasksNotification()
+        return schedule
     }
 
     /// Pending tree-scoped Tasks + due Schedule occurrences (Mac TaskService).
@@ -1062,6 +1182,14 @@ final class DemoLibrary: @unchecked Sendable {
             soilMixID: soilMixID,
             applySoilMix: applySoilMix
         )
+        if let plannedID = schedule(id: scheduleID)?.plannedPotByTreeID[treeID] {
+            applyReservedPot(plannedID, toTreeID: treeID)
+            if let index = careSchedules.firstIndex(where: { $0.id == scheduleID }) {
+                careSchedules[index].plannedPotByTreeID.removeValue(forKey: treeID)
+                careSchedules[index].modifiedDate = .now
+                persistAll()
+            }
+        }
         clearSchedulePostpone(scheduleID: scheduleID, treeID: treeID)
         refreshTodayTasksNotification()
         return record
@@ -1071,6 +1199,11 @@ final class DemoLibrary: @unchecked Sendable {
     func completeTask(id: UUID, resultingWorkRecordID: UUID?) {
         guard let index = careTasks.firstIndex(where: { $0.id == id }) else { return }
         guard careTasks[index].status == .pending else { return }
+        let treeID = careTasks[index].treeIDs.count == 1 ? careTasks[index].treeIDs.first : nil
+        if let treeID {
+            applyReservedPot(careTasks[index].plannedPotID, toTreeID: treeID)
+        }
+        careTasks[index].plannedPotID = nil
         careTasks[index].status = .completed
         careTasks[index].completedAt = .now
         careTasks[index].resultingWorkRecordID = resultingWorkRecordID
@@ -1115,7 +1248,6 @@ final class DemoLibrary: @unchecked Sendable {
     func syncSpeciesCare(now: Date = .now, calendar: Calendar = .current) {
         let hemisphere = defaultGarden?.hemisphere
         let season = defaultGarden?.season
-        guard let hemisphere, let season, season != .tropical else { return }
 
         var changed = false
         for tree in trees where tree.isInCare {
@@ -1124,14 +1256,32 @@ final class DemoLibrary: @unchecked Sendable {
                 cultivarID: tree.cultivarID,
                 botanicalName: tree.botanicalName
             ),
-            CanonicalWorkTypeID.catalog.contains(where: { $0.id == job.workTypeID }),
-            let window = SpeciesCareCalendar.activeWindow(
-                job: job,
-                on: now,
-                hemisphere: hemisphere,
-                season: season,
-                calendar: calendar
-            )
+            CanonicalWorkTypeID.catalog.contains(where: { $0.id == job.workTypeID })
+            else { continue }
+
+            let key = job.systemKind.rawValue
+            if !CareAutomationStore.isOn(key) {
+                let before = careTasks.count
+                careTasks.removeAll {
+                    $0.status == .pending && $0.systemKind == job.systemKind && $0.treeIDs.contains(tree.id)
+                }
+                if careTasks.count != before { changed = true }
+                continue
+            }
+
+            if let due = CareAutomationStore.manualDueDate(key: key, now: now, calendar: calendar) {
+                changed = applyManualSpeciesDue(job: job, treeID: tree.id, due: due, calendar: calendar) || changed
+                continue
+            }
+
+            guard let hemisphere, let season, season != .tropical,
+                  let window = SpeciesCareCalendar.activeWindow(
+                    job: job,
+                    on: now,
+                    hemisphere: hemisphere,
+                    season: season,
+                    calendar: calendar
+                  )
             else { continue }
 
             let related = careTasks.filter {
@@ -1172,6 +1322,69 @@ final class DemoLibrary: @unchecked Sendable {
         }
     }
 
+    private func applyManualSpeciesDue(
+        job: SpeciesCareJob,
+        treeID: UUID,
+        due: Date,
+        calendar: Calendar
+    ) -> Bool {
+        let related = careTasks.filter {
+            $0.systemKind == job.systemKind && $0.treeIDs.contains(treeID)
+        }
+        if let pending = related.first(where: { $0.status == .pending }),
+           let index = careTasks.firstIndex(where: { $0.id == pending.id }) {
+            guard !calendar.isDate(pending.dueDate, inSameDayAs: due) else { return false }
+            careTasks[index].dueDate = due
+            careTasks[index].modifiedDate = .now
+            return true
+        }
+        guard !related.contains(where: { calendar.isDate($0.dueDate, inSameDayAs: due) }) else { return false }
+        careTasks.append(
+            CareTask(
+                title: job.title,
+                workTypeID: job.workTypeID,
+                treeIDs: [treeID],
+                systemKind: job.systemKind,
+                dueDate: due,
+                notes: job.notes
+            )
+        )
+        return true
+    }
+
+    /// Settings → Care. Species, bags, greenhouse, and repotting sync here.
+    /// Winter, Spring, and seasonal prep drop their pending task when turned off.
+    func applyCareAutomationSettings() {
+        if !CareAutomationStore.isOn(CareTaskSystemKind.winterCare.rawValue) {
+            removePendingSystemTasks(.winterCare)
+        }
+        if !CareAutomationStore.isOn(CareTaskSystemKind.springCare.rawValue) {
+            removePendingSystemTasks(.springCare)
+        }
+        for kind in CareTaskLibraryInventoryKind.seasonalPrepCases where !CareAutomationStore.isOn(kind.rawValue) {
+            let before = careTasks.count
+            careTasks.removeAll { $0.status == .pending && $0.libraryInventoryKind == kind }
+            if careTasks.count != before {
+                persistAll()
+                refreshTodayTasksNotification()
+            }
+        }
+        syncSpeciesCare()
+        syncFertilizerBagsTask()
+        syncGreenhouseSpringCheckTask()
+        for tree in myTrees {
+            syncAutoRepottingSchedule(for: tree.id)
+        }
+    }
+
+    private func removePendingSystemTasks(_ kind: CareTaskSystemKind) {
+        let before = careTasks.count
+        careTasks.removeAll { $0.status == .pending && $0.systemKind == kind }
+        guard careTasks.count != before else { return }
+        persistAll()
+        refreshTodayTasksNotification()
+    }
+
     /// Active CareSchedules that cover this Tree.
     func activeSchedules(forTree treeID: UUID) -> [CareSchedule] {
         guard let tree = tree(id: treeID) else { return [] }
@@ -1188,6 +1401,48 @@ final class DemoLibrary: @unchecked Sendable {
                 }
             }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    var orderedCareSchedules: [CareSchedule] {
+        careSchedules.sorted {
+            $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
+    }
+
+    func setCareScheduleActive(id: UUID, isActive: Bool) {
+        guard let index = careSchedules.firstIndex(where: { $0.id == id }) else { return }
+        careSchedules[index].isActive = isActive
+        careSchedules[index].modifiedDate = .now
+        persistAll()
+    }
+
+    func updateCareSchedule(
+        id: UUID,
+        title: String,
+        notes: String,
+        recurrence: CareRecurrenceRule,
+        seasonalWindow: CareScheduleSeasonalWindow?
+    ) {
+        guard let index = careSchedules.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        careSchedules[index].title = trimmed.isEmpty
+            ? CanonicalWorkTypeID.name(for: careSchedules[index].workTypeID)
+            : trimmed
+        careSchedules[index].notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        careSchedules[index].recurrence = recurrence
+        careSchedules[index].seasonalWindow = seasonalWindow
+        careSchedules[index].modifiedDate = .now
+        persistAll()
+    }
+
+    func deleteCareSchedule(id: UUID) {
+        if let schedule = careSchedules.first(where: { $0.id == id }) {
+            for potID in schedule.plannedPotByTreeID.values {
+                _ = releaseReservation(potID: potID)
+            }
+        }
+        careSchedules.removeAll { $0.id == id }
+        persistAll()
     }
 
     // MARK: - Yamadori
@@ -2431,7 +2686,10 @@ final class DemoLibrary: @unchecked Sendable {
         quantity: Int,
         locationID: UUID?,
         notes: String,
-        stage: NurseryPropagationStage
+        stage: NurseryPropagationStage,
+        airLayerSeparated: Bool? = nil,
+        airLayerSeparationDate: Date? = nil,
+        airLayerSeparationNotes: String? = nil
     ) {
         guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == id }) else { return }
         let botanical = botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2445,8 +2703,31 @@ final class DemoLibrary: @unchecked Sendable {
         nurseryPropagationProjects[index].quantity = qty
         nurseryPropagationProjects[index].locationID = locationID
         nurseryPropagationProjects[index].notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let airLayerSeparated {
+            nurseryPropagationProjects[index].airLayerSeparated = airLayerSeparated
+            if airLayerSeparated, nurseryPropagationProjects[index].airLayerSeparationDate == nil {
+                nurseryPropagationProjects[index].airLayerSeparationDate = airLayerSeparationDate ?? .now
+            }
+            if !airLayerSeparated {
+                nurseryPropagationProjects[index].airLayerSeparationDate = nil
+            } else if let airLayerSeparationDate {
+                nurseryPropagationProjects[index].airLayerSeparationDate = airLayerSeparationDate
+            }
+        } else if let airLayerSeparationDate {
+            nurseryPropagationProjects[index].airLayerSeparationDate = airLayerSeparationDate
+        }
+        if let airLayerSeparationNotes {
+            nurseryPropagationProjects[index].airLayerSeparationNotes =
+                airLayerSeparationNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         if stage != previousStage {
             nurseryPropagationProjects[index].stage = stage
+            if stage == .separated {
+                nurseryPropagationProjects[index].airLayerSeparated = true
+                if nurseryPropagationProjects[index].airLayerSeparationDate == nil {
+                    nurseryPropagationProjects[index].airLayerSeparationDate = .now
+                }
+            }
             nurseryPropagationProjects[index].events.append(
                 NurseryPropagationEvent(
                     kind: .stageChanged,
@@ -2467,6 +2748,64 @@ final class DemoLibrary: @unchecked Sendable {
         persistAll()
     }
 
+    /// Creates trees from a nursery project (Mac Transfer to Tree).
+    @discardableResult
+    func createTreesFromNurseryPropagation(
+        projectID: UUID,
+        count: Int,
+        locationID: UUID
+    ) -> [Tree] {
+        guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == projectID }) else {
+            return []
+        }
+        var project = nurseryPropagationProjects[index]
+        guard project.stage.canCreateTree else { return [] }
+        let resolvedCount = max(1, count)
+        let remaining = max(project.quantity - project.createdTreeIDs.count, 0)
+        let createCount = min(resolvedCount, max(remaining, 1))
+        let methodID = referenceCatalog.acquisitionMethods.first {
+            $0.name == project.kind.acquisitionMethodName && $0.isActive
+        }?.id
+        var created: [Tree] = []
+        for sequenceOffset in 1...createCount {
+            let sequence = project.createdTreeIDs.count + sequenceOffset
+            let parent = project.parentTreeID.flatMap { tree(id: $0) }
+            let bonsaiName = "\(project.projectCode)-\(String(format: "%03d", sequence))"
+            guard let newTree = createTree(
+                botanicalName: project.botanicalName,
+                nickname: "\(project.botanicalName) \(project.kind.singularTitle.lowercased()) \(sequence)",
+                bonsaiName: bonsaiName,
+                locationID: locationID,
+                genusID: project.genusID ?? parent?.genusID,
+                speciesID: project.speciesID ?? parent?.speciesID,
+                cultivarID: project.cultivarID ?? parent?.cultivarID,
+                propagation: project.kind.treePropagation,
+                acquisitionDate: .now,
+                acquisitionMethodID: methodID,
+                acquisitionSourceName: project.projectCode,
+                acquisitionNotes: "From \(project.kind.projectNoun.lowercased()) \(project.projectCode)."
+            ) else { continue }
+            created.append(newTree)
+            project.createdTreeIDs.append(newTree.id)
+            project.events.append(
+                NurseryPropagationEvent(kind: .treeCreated, quantity: 1, notes: newTree.bonsaiName)
+            )
+        }
+        if project.createdTreeIDs.count >= project.quantity {
+            project.stage = .completed
+            project.events.append(
+                NurseryPropagationEvent(
+                    kind: .stageChanged,
+                    notes: "Completed — transferred to Trees."
+                )
+            )
+        }
+        project.updatedAt = .now
+        nurseryPropagationProjects[index] = project
+        persistAll()
+        return created
+    }
+
     @discardableResult
     func advanceNurseryPropagationStage(id: UUID) -> NurseryPropagationStage? {
         guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == id }) else { return nil }
@@ -2482,6 +2821,12 @@ final class DemoLibrary: @unchecked Sendable {
             stage = path[pathIndex + 1]
         }
         nurseryPropagationProjects[index].stage = stage
+        if stage == .separated {
+            nurseryPropagationProjects[index].airLayerSeparated = true
+            if nurseryPropagationProjects[index].airLayerSeparationDate == nil {
+                nurseryPropagationProjects[index].airLayerSeparationDate = .now
+            }
+        }
         nurseryPropagationProjects[index].events.append(
             NurseryPropagationEvent(
                 kind: .stageChanged,
@@ -2595,6 +2940,16 @@ final class DemoLibrary: @unchecked Sendable {
 
     var orderedFertilizerTypes: [FertilizerType] {
         referenceCatalog.fertilizerTypes.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    /// Active soil components for the mix picker, same order as Mac.
+    var orderedSoilComponents: [SoilComponent] {
+        referenceCatalog.soilComponents
+            .filter(\.isActive)
+            .sorted {
+                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
     }
 
     private func persistReferenceCatalog() {
@@ -2770,8 +3125,13 @@ final class DemoLibrary: @unchecked Sendable {
         pots[index].condition = condition.trimmingCharacters(in: .whitespacesAndNewlines)
         pots[index].notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         // Lifecycle transitions that unassign are handled by assign/unassign helpers.
-        if status != .inUse || pots[index].linkedTreeID != nil {
-            pots[index].status = status
+        if pots[index].status == .reserved, status != .reserved {
+            pots[index].reservedForTreeID = nil
+            clearPlannedReferences(to: id)
+        }
+        let nextStatus = (status == .reserved && pots[index].status != .reserved) ? pots[index].status : status
+        if nextStatus != .inUse || pots[index].linkedTreeID != nil {
+            pots[index].status = nextStatus
         }
         pots[index].modifiedDate = .now
         persistAll()
@@ -2783,7 +3143,8 @@ final class DemoLibrary: @unchecked Sendable {
         guard let potIndex = pots.firstIndex(where: { $0.id == potID }) else { return false }
         guard let treeIndex = trees.firstIndex(where: { $0.id == treeID }) else { return false }
         var pot = pots[potIndex]
-        guard pot.status == .available || (pot.status == .inUse && pot.linkedTreeID == treeID) else {
+        let reservedHere = pot.status == .reserved && pot.reservedForTreeID == treeID
+        guard pot.status == .available || reservedHere || (pot.status == .inUse && pot.linkedTreeID == treeID) else {
             return false
         }
 
@@ -2811,6 +3172,7 @@ final class DemoLibrary: @unchecked Sendable {
         guard let index = pots.firstIndex(where: { $0.id == potID }) else { return false }
         pots[index].status = .inUse
         pots[index].linkedTreeID = treeID
+        pots[index].reservedForTreeID = nil
         pots[index].history.append(
             PotHistoryEntry(
                 kind: .linkedToTree,
@@ -2839,7 +3201,8 @@ final class DemoLibrary: @unchecked Sendable {
             return true
         }
         pots[potIndex].linkedTreeID = nil
-        if pots[potIndex].status == .inUse {
+        pots[potIndex].reservedForTreeID = nil
+        if pots[potIndex].status == .inUse || pots[potIndex].status == .reserved {
             pots[potIndex].status = .available
         }
         pots[potIndex].history.append(
@@ -2852,7 +3215,151 @@ final class DemoLibrary: @unchecked Sendable {
         return true
     }
 
+    /// Holds an Available pot for a planned Repotting. It stays off the tree until that work is completed.
+    @discardableResult
+    func reservePot(_ potID: UUID, forTreeID treeID: UUID) -> Bool {
+        guard tree(id: treeID) != nil else { return false }
+        guard let index = pots.firstIndex(where: { $0.id == potID }) else { return false }
+        if pots[index].status == .reserved, pots[index].reservedForTreeID == treeID {
+            return true
+        }
+        if pots[index].status == .reserved {
+            pots[index].status = .available
+            pots[index].reservedForTreeID = nil
+            pots[index].history.append(PotHistoryEntry(kind: .reservationReleased))
+        }
+        guard pots[index].status == .available else { return false }
+        let treeName = tree(id: treeID).map { MobileTreePresentation.title(for: $0) } ?? ""
+        pots[index].status = .reserved
+        pots[index].reservedForTreeID = treeID
+        pots[index].history.append(
+            PotHistoryEntry(kind: .reservedForTree, note: treeName, relatedTreeID: treeID)
+        )
+        pots[index].modifiedDate = .now
+        persistAll()
+        return true
+    }
+
+    @discardableResult
+    func releaseReservation(potID: UUID) -> Bool {
+        guard let index = pots.firstIndex(where: { $0.id == potID }) else { return false }
+        guard pots[index].status == .reserved else { return true }
+        let treeID = pots[index].reservedForTreeID
+        pots[index].status = .available
+        pots[index].reservedForTreeID = nil
+        pots[index].history.append(PotHistoryEntry(kind: .reservationReleased, relatedTreeID: treeID))
+        pots[index].modifiedDate = .now
+        persistAll()
+        return true
+    }
+
+    func plannedPot(forTaskID taskID: UUID) -> Pot? {
+        guard let task = task(id: taskID), task.treeIDs.count == 1, let treeID = task.treeIDs.first else { return nil }
+        return reservedPot(task.plannedPotID, forTreeID: treeID)
+    }
+
+    func plannedPot(forScheduleID scheduleID: UUID, treeID: UUID) -> Pot? {
+        guard let potID = schedule(id: scheduleID)?.plannedPotByTreeID[treeID] else { return nil }
+        return reservedPot(potID, forTreeID: treeID)
+    }
+
+    func plannedPot(for item: MobileTaskItem) -> Pot? {
+        switch item.source {
+        case .task(let taskID):
+            return plannedPot(forTaskID: taskID)
+        case .schedule(let scheduleID):
+            return plannedPot(forScheduleID: scheduleID, treeID: item.treeID)
+        }
+    }
+
+    @discardableResult
+    func setPlannedPot(_ potID: UUID?, taskID: UUID) -> Bool {
+        guard let index = careTasks.firstIndex(where: { $0.id == taskID }) else { return false }
+        guard careTasks[index].status == .pending, careTasks[index].treeIDs.count == 1,
+              let treeID = careTasks[index].treeIDs.first
+        else { return false }
+        let previous = careTasks[index].plannedPotID
+        if previous == potID { return true }
+        if let potID {
+            guard reservePot(potID, forTreeID: treeID) else { return false }
+            detachPlannedPot(potID, exceptTaskID: taskID, exceptScheduleID: nil, exceptTreeID: nil)
+        }
+        guard let refreshed = careTasks.firstIndex(where: { $0.id == taskID }) else { return false }
+        careTasks[refreshed].plannedPotID = potID
+        careTasks[refreshed].modifiedDate = .now
+        if let previous, previous != potID {
+            _ = releaseReservation(potID: previous)
+        }
+        persistAll()
+        return true
+    }
+
+    @discardableResult
+    func setPlannedPot(_ potID: UUID?, scheduleID: UUID, treeID: UUID) -> Bool {
+        guard careSchedules.contains(where: { $0.id == scheduleID }) else { return false }
+        let previous = schedule(id: scheduleID)?.plannedPotByTreeID[treeID]
+        if previous == potID { return true }
+        if let potID {
+            guard reservePot(potID, forTreeID: treeID) else { return false }
+            detachPlannedPot(potID, exceptTaskID: nil, exceptScheduleID: scheduleID, exceptTreeID: treeID)
+        }
+        guard let index = careSchedules.firstIndex(where: { $0.id == scheduleID }) else { return false }
+        if let potID {
+            careSchedules[index].plannedPotByTreeID[treeID] = potID
+        } else {
+            careSchedules[index].plannedPotByTreeID.removeValue(forKey: treeID)
+        }
+        careSchedules[index].modifiedDate = .now
+        if let previous, previous != potID {
+            _ = releaseReservation(potID: previous)
+        }
+        persistAll()
+        return true
+    }
+
+    private func reservedPot(_ potID: UUID?, forTreeID treeID: UUID) -> Pot? {
+        guard let potID, let pot = pot(id: potID) else { return nil }
+        guard pot.status == .reserved, pot.reservedForTreeID == treeID else { return nil }
+        return pot
+    }
+
+    private func applyReservedPot(_ potID: UUID?, toTreeID treeID: UUID) {
+        guard let potID, let pot = pot(id: potID) else { return }
+        guard pot.status == .reserved, pot.reservedForTreeID == treeID else { return }
+        _ = assignPot(potID, toTreeID: treeID)
+    }
+
+    private func detachPlannedPot(
+        _ potID: UUID,
+        exceptTaskID: UUID?,
+        exceptScheduleID: UUID?,
+        exceptTreeID: UUID?
+    ) {
+        for index in careTasks.indices where careTasks[index].plannedPotID == potID && careTasks[index].id != exceptTaskID {
+            careTasks[index].plannedPotID = nil
+            careTasks[index].modifiedDate = .now
+        }
+        for index in careSchedules.indices {
+            var map = careSchedules[index].plannedPotByTreeID
+            var changed = false
+            for (treeID, plannedID) in map where plannedID == potID {
+                if careSchedules[index].id == exceptScheduleID, treeID == exceptTreeID { continue }
+                map.removeValue(forKey: treeID)
+                changed = true
+            }
+            if changed {
+                careSchedules[index].plannedPotByTreeID = map
+                careSchedules[index].modifiedDate = .now
+            }
+        }
+    }
+
+    private func clearPlannedReferences(to potID: UUID) {
+        detachPlannedPot(potID, exceptTaskID: nil, exceptScheduleID: nil, exceptTreeID: nil)
+    }
+
     func deletePot(id: UUID) {
+        clearPlannedReferences(to: id)
         guard let index = pots.firstIndex(where: { $0.id == id }) else { return }
         if let treeID = pots[index].linkedTreeID,
            let treeIndex = trees.firstIndex(where: { $0.id == treeID }),
@@ -2964,7 +3471,7 @@ final class DemoLibrary: @unchecked Sendable {
             await MainActor.run {
                 guard let self else { return }
                 self.pendingImagePaths.subtract(ready)
-                MobileImageThumbnail.clearCache()
+                // Do not clear the thumb cache — scrolling cells keep what they have.
                 self.imageRevision += 1
             }
         }
@@ -3015,14 +3522,13 @@ final class DemoLibrary: @unchecked Sendable {
                 built += 1
                 if built == 1 || built.isMultiple(of: 20) {
                     await MainActor.run {
-                        MobileImageThumbnail.clearCache()
+                        // Empty cells retry; already-visible thumbs stay in cache.
                         self?.imageRevision += 1
                     }
                 }
             }
             guard built > 0 else { return }
             await MainActor.run {
-                MobileImageThumbnail.clearCache()
                 self?.imageRevision += 1
             }
         }
@@ -3452,6 +3958,7 @@ final class DemoLibrary: @unchecked Sendable {
         for imageID in imageIDs {
             discardImageAsset(id: imageID)
         }
+        nextTreesPersistReplacesCatalog = true
         persistAll()
         refreshTodayTasksNotification()
     }
@@ -3617,6 +4124,10 @@ final class DemoLibrary: @unchecked Sendable {
 
     /// Create / update / remove the auto Schedule for one tree (Mac `syncSchedule(for:)`).
     func syncAutoRepottingSchedule(for treeID: UUID) {
+        guard CareAutomationStore.isOn("repotting") else {
+            removeAutoRepottingSchedule(for: treeID)
+            return
+        }
         guard let tree = tree(id: treeID), tree.isInCare else {
             removeAutoRepottingSchedule(for: treeID)
             return
@@ -3690,12 +4201,27 @@ final class DemoLibrary: @unchecked Sendable {
     }
 
     private func removeAutoRepottingSchedule(for treeID: UUID) {
+        let removing = careSchedules.filter { schedule in
+            guard schedule.systemKind == .autoRepotting else { return false }
+            if case .trees(let ids) = schedule.target {
+                return ids.contains(treeID)
+            }
+            return false
+        }
+        for schedule in removing {
+            for potID in schedule.plannedPotByTreeID.values {
+                _ = releaseReservation(potID: potID)
+            }
+        }
         careSchedules.removeAll { schedule in
             guard schedule.systemKind == .autoRepotting else { return false }
             if case .trees(let ids) = schedule.target {
                 return ids.contains(treeID)
             }
             return false
+        }
+        if !removing.isEmpty {
+            persistAll()
         }
     }
 
@@ -3815,27 +4341,25 @@ final class DemoLibrary: @unchecked Sendable {
     }
 
     /// Creates a dated store-method ZIP of the on-disk library package for sharing.
+    /// Same file name pattern as Mac: `Bonsai World Library yyyy-MM-dd.zip`.
     func prepareLibraryExportPackage() throws -> URL {
         guard let store else {
             throw CocoaError(.fileNoSuchFile)
         }
         persistAll()
-        let stamp = Date.now.formatted(.dateTime.year().month().day().hour().minute())
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-            .replacingOccurrences(of: ", ", with: "_")
-            .replacingOccurrences(of: " ", with: "_")
+        ensureBotanicalCatalogFileForExport()
         let zipURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Bonsai-World-iOS-\(stamp).zip", isDirectory: false)
+            .appendingPathComponent(
+                MobileLibraryBackupValidation.suggestedZipFileName(),
+                isDirectory: false
+            )
         try MobileStoredZip.zipDirectory(store.rootURL, to: zipURL)
+        MobileLibraryBackupReminder.noteBackupCompleted()
         return zipURL
     }
 
-    /// Replaces the on-disk library from a ZIP archive or package folder, then reloads.
-    func importLibraryPackage(from url: URL) throws {
-        guard let store else {
-            throw CocoaError(.fileNoSuchFile)
-        }
+    /// Inspects a ZIP / folder for restore UI (tree count + incomplete-catalog rejection).
+    func previewLibraryImport(from url: URL) throws -> (treeCount: Int, packageRoot: URL, staging: URL) {
         let fm = FileManager.default
         let accessing = url.startAccessingSecurityScopedResource()
         defer {
@@ -3844,30 +4368,100 @@ final class DemoLibrary: @unchecked Sendable {
 
         let staging = fm.temporaryDirectory
             .appendingPathComponent("bonsai-ios-import-\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: staging) }
 
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
             throw MobileStoredZipError.invalidArchive
         }
 
-        if isDirectory.boolValue {
-            try fm.copyItem(at: url, to: staging)
-        } else if url.pathExtension.lowercased() == "zip" {
-            try MobileStoredZip.unzip(url, to: staging)
+        do {
+            if isDirectory.boolValue {
+                try fm.copyItem(at: url, to: staging)
+            } else if url.pathExtension.lowercased() == "zip" {
+                try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+                try MobileStoredZip.unzip(url, to: staging)
+            } else {
+                throw MobileStoredZipError.invalidArchive
+            }
+            let packageRoot = try resolvePackageRoot(in: staging)
+            try MobileLibraryBackupValidation.rejectIncompleteCatalogOnlyBackup(at: packageRoot)
+            let treesURL = packageRoot.appendingPathComponent(MobileLibraryPackageLayout.treesFileName)
+            guard fm.fileExists(atPath: treesURL.path) else {
+                throw MobileStoredZipError.missingTreesFile
+            }
+            let count = MobileLibraryBackupValidation.countTrees(in: packageRoot)
+            return (count, packageRoot, staging)
+        } catch {
+            try? fm.removeItem(at: staging)
+            throw error
+        }
+    }
+
+    /// Applies an already-inspected package (from ``previewLibraryImport``). Caller removes `staging`.
+    func applyLibraryImport(
+        packageRoot: URL,
+        sections: Set<MobileLibraryRestoreSection>
+    ) throws {
+        guard let store else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        guard !sections.isEmpty else {
+            throw MobileLibraryBackupValidationError.noSectionsSelected
+        }
+        try MobileLibraryBackupValidation.rejectIncompleteCatalogOnlyBackup(at: packageRoot)
+
+        if sections == Set(MobileLibraryRestoreSection.allCases) {
+            try store.wipePackage()
+            try copyPackageContents(from: packageRoot, to: store.rootURL)
         } else {
-            throw MobileStoredZipError.invalidArchive
+            try applySelectiveRestore(from: packageRoot, to: store.rootURL, sections: sections)
         }
-
-        let packageRoot = try resolvePackageRoot(in: staging)
-        let treesURL = packageRoot.appendingPathComponent(MobileLibraryPackageLayout.treesFileName)
-        guard fm.fileExists(atPath: treesURL.path) else {
-            throw MobileStoredZipError.missingTreesFile
-        }
-
-        try store.wipePackage()
-        try copyPackageContents(from: packageRoot, to: store.rootURL)
+        emptyTreesLibraryAcknowledged = true
         reloadFromDisk()
+    }
+
+    /// Full replace from a ZIP / folder (no section UI).
+    func importLibraryPackage(from url: URL) throws {
+        let preview = try previewLibraryImport(from: url)
+        defer { try? FileManager.default.removeItem(at: preview.staging) }
+        try applyLibraryImport(
+            packageRoot: preview.packageRoot,
+            sections: Set(MobileLibraryRestoreSection.allCases)
+        )
+    }
+
+    private func applySelectiveRestore(
+        from sourceRoot: URL,
+        to destinationRoot: URL,
+        sections: Set<MobileLibraryRestoreSection>
+    ) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
+        for section in sections {
+            for relative in section.relativeFiles {
+                let source = sourceRoot.appendingPathComponent(relative, isDirectory: false)
+                guard fm.fileExists(atPath: source.path) else { continue }
+                let dest = destinationRoot.appendingPathComponent(relative, isDirectory: false)
+                try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if fm.fileExists(atPath: dest.path) {
+                    try fm.removeItem(at: dest)
+                }
+                try fm.copyItem(at: source, to: dest)
+            }
+            for relative in section.relativeFolders {
+                let source = sourceRoot.appendingPathComponent(relative, isDirectory: true)
+                var isDirectory: ObjCBool = false
+                guard fm.fileExists(atPath: source.path, isDirectory: &isDirectory),
+                      isDirectory.boolValue
+                else { continue }
+                let dest = destinationRoot.appendingPathComponent(relative, isDirectory: true)
+                if fm.fileExists(atPath: dest.path) {
+                    try fm.removeItem(at: dest)
+                }
+                try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: source, to: dest)
+            }
+        }
     }
 
     private func resolvePackageRoot(in staging: URL) throws -> URL {
@@ -3937,7 +4531,8 @@ final class DemoLibrary: @unchecked Sendable {
         MobileTodayTasksNotifier.sync(todayCount: pendingTasks(due: .today).count)
     }
 
-    /// Wipes the **On This iPhone** library to an empty catalog. Never touches the shared iCloud library.
+    /// Wipes the **On This iPhone** library to an empty catalog (Mac Empty Personal parity).
+    /// Never touches the shared iCloud library. Keeps Reference Data / Botanical / Pot Brands when present.
     func resetLibraryToEmpty() {
         MobileLibraryStore.locationPreference = .local
         let local: MobileLibraryStore
@@ -3947,12 +4542,62 @@ final class DemoLibrary: @unchecked Sendable {
             local = MobileLibraryStore.applicationSupport()
         }
         do {
+            let keptReference = try? local.loadReferenceCatalog()
+            let keptBotanical = try? local.loadBotanicalCatalog()
+            let keptBrands = try? local.loadPotBrandsAndMakers()
+
             try local.wipePackage()
-            try local.saveTrees([])
+
+            let emptyTrees = try LibraryTreesCatalog.encode([])
+            try local.saveRawPackageFile(
+                relativePath: MobileLibraryPackageLayout.treesFileName,
+                data: emptyTrees,
+                allowEmptyOverwrite: true
+            )
+            if let zipData = try? LibraryTreesCatalogZip.makeArchive(treesJSON: emptyTrees) {
+                try local.saveRawPackageFile(
+                    relativePath: MobileLibraryPackageLayout.treesCatalogZipFileName,
+                    data: zipData,
+                    allowEmptyOverwrite: true
+                )
+            }
+            let stamp = LibraryCatalogSyncStamp.make(from: [], deviceName: UIDevice.current.name)
+            let stampData = try LibraryTreesCatalog.makeEncoder().encode(stamp)
+            try local.saveRawPackageFile(
+                relativePath: MobileLibraryPackageLayout.catalogSyncStampFileName,
+                data: stampData,
+                allowEmptyOverwrite: true
+            )
+
             try local.saveWork([])
             try local.saveCollections([])
             try local.saveTasks([])
             try local.saveSchedules([])
+            try local.saveYamadori(trips: [], finds: [])
+            try local.saveSeedBatches([])
+            try local.saveNurseryPropagationProjects([])
+            try local.savePots([])
+            try local.saveGardens([])
+            try local.saveLocations([])
+            try local.saveInventoryStock([])
+            try local.saveUserProfile(MobileUserProfileFile(name: "", email: ""))
+            try local.saveImageCatalog([])
+
+            if let keptReference {
+                try local.saveReferenceCatalog(keptReference)
+            }
+            if let keptBotanical {
+                try local.saveBotanicalCatalog(keptBotanical)
+            }
+            if let keptBrands {
+                try local.savePotBrandsAndMakers(
+                    brands: keptBrands.brands,
+                    makers: keptBrands.makers,
+                    seedVersion: keptBrands.seedVersion
+                )
+            }
+
+            emptyTreesLibraryAcknowledged = true
             lastLoadError = nil
             lastSaveError = nil
             NotificationCenter.default.post(name: .bonsaiMobileLibraryLocationDidChange, object: nil)
@@ -3960,6 +4605,38 @@ final class DemoLibrary: @unchecked Sendable {
             lastLoadError = "Bonsai World could not reset the library: \(error.localizedDescription)"
             print(lastLoadError ?? "")
         }
+    }
+
+    /// Grower accepted an empty tree catalog (Empty / Continue with empty).
+    private(set) var emptyTreesLibraryAcknowledged = false
+
+    func acknowledgeEmptyTreesLibrary() {
+        emptyTreesLibraryAcknowledged = true
+    }
+
+    /// Loads BotanicalCatalog.json for Settings → Botanical Library.
+    func loadBotanicalCatalogFromStore() -> LibraryBotanicalCatalog? {
+        guard let store else { return nil }
+        return try? store.loadBotanicalCatalog()
+    }
+
+    /// Persists Botanical Library edits into the package (ZIP / iCloud).
+    func saveBotanicalCatalogToStore(_ catalog: LibraryBotanicalCatalog) {
+        guard let store else { return }
+        try? store.saveBotanicalCatalog(catalog)
+    }
+
+    /// Ensures BotanicalCatalog.json exists before ZIP export (seed when missing).
+    private func ensureBotanicalCatalogFileForExport() {
+        guard let store else { return }
+        if (try? store.loadBotanicalCatalog()) != nil { return }
+        let seeded = LibraryBotanicalCatalog(
+            schemaVersion: 1,
+            genus: GenusPreviewData.all,
+            species: SpeciesPreviewData.all,
+            cultivars: CultivarPreviewData.all
+        )
+        try? store.saveBotanicalCatalog(seeded)
     }
 
     /// Test helper — persist in-memory tree edits through the store.
@@ -4003,7 +4680,28 @@ final class DemoLibrary: @unchecked Sendable {
                 waitingForICloudLibrary = false
             }
             if let loadedTrees = try store.loadTrees() {
-                trees = Self.treesByRemovingUnspecifiedCultivarBonsaiNames(loadedTrees)
+                let cleaned = Self.treesByRemovingUnspecifiedCultivarBonsaiNames(loadedTrees)
+                let baseline = max(
+                    trees.count,
+                    store.loadCatalogSyncStamp()?.treeCount ?? 0,
+                    store.loadWriterLeaseIfPresent()?.treeCount ?? 0
+                )
+                if LibraryCatalogEvidence.shouldRequireChoiceBeforeAdopting(
+                    incomingCount: cleaned.count,
+                    baselineCount: baseline
+                ) {
+                    pendingCatalogAdoption = PendingCatalogAdoption(
+                        incomingTrees: cleaned,
+                        reason: cleaned.isEmpty ? .incomingEmpty : .incomingShrink
+                    )
+                    catalogSyncBehindMessage =
+                        "Cloud catalog has \(cleaned.count) trees; this phone has \(baseline). Choose before replacing."
+                    print(catalogSyncBehindMessage ?? "")
+                    waitingForICloudLibrary = false
+                    return
+                }
+                trees = cleaned
+                pendingCatalogAdoption = nil
                 if rejectDemoCatalogPresentedAsICloud(store: store) {
                     return
                 }
@@ -4065,7 +4763,7 @@ final class DemoLibrary: @unchecked Sendable {
                 }
                 do {
                     if let loadedLocations = try store.loadLocations() {
-                        locations = loadedLocations
+                        locations = Self.annotateMasterSeedLocations(loadedLocations)
                     } else if store.isICloudDrive {
                         locations = []
                     } else {
@@ -4317,6 +5015,10 @@ final class DemoLibrary: @unchecked Sendable {
             let message = "Bonsai World could not load the local library: \(error.localizedDescription)"
             lastLoadError = message
             print(message)
+            // On iCloud, keep whatever is already in memory — a decode/read failure is not an empty library.
+            if store.isICloudDrive, !trees.isEmpty {
+                return
+            }
             trees = []
             workRecords = []
             collections = []
@@ -4454,6 +5156,12 @@ final class DemoLibrary: @unchecked Sendable {
             updateCatalogSyncBehindState(store: store)
         }
         promoteDownloadedImages()
+        if store.isICloudDrive {
+            startMediaLocatorIfNeeded()
+            if imageAssets.isEmpty {
+                reloadImageCatalogFromStoreIfAvailable()
+            }
+        }
         if let until = suppressRefreshUntil, Date() < until {
             loadedContentStamp = libraryContentStamp()
             return
@@ -4658,15 +5366,64 @@ final class DemoLibrary: @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in
             self?.treesCatalogLocator?.start()
         }
+        startMediaLocatorIfNeeded()
         Task.detached(priority: .utility) {
             _ = await BonsaiWorldICloudLibrary.resolveLibraryRootURL(timeout: 60)
+        }
+    }
+
+    private func startMediaLocatorIfNeeded() {
+        guard store?.isICloudDrive == true else { return }
+        if mediaLocator == nil {
+            let locator = ICloudLibraryMediaLocator()
+            locator.onCatalogReady = { [weak self] url in
+                DispatchQueue.main.async {
+                    self?.handleDiscoveredImageCatalog(url)
+                }
+            }
+            locator.onImageListed = { [weak self] _ in
+                DispatchQueue.main.async {
+                    self?.handleDiscoveredImageFile()
+                }
+            }
+            mediaLocator = locator
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.mediaLocator?.start()
+        }
+    }
+
+    private func handleDiscoveredImageCatalog(_ catalogURL: URL) {
+        if let root = BonsaiWorldICloudLibrary.libraryRoot(containingPackageFile: catalogURL) {
+            BonsaiWorldICloudLibrary.rememberLibraryRootURL(root)
+            CloudDownload.requestLibraryMaterialize(libraryRoot: root, includeOriginals: false)
+        }
+        reloadImageCatalogFromStoreIfAvailable()
+    }
+
+    private func handleDiscoveredImageFile() {
+        imageRevision += 1
+    }
+
+    private func reloadImageCatalogFromStoreIfAvailable() {
+        guard let store, store.isICloudDrive else { return }
+        store.invalidateUbiquityCache(for: MobileLibraryPackageLayout.imagesCatalogFileName)
+        do {
+            guard let catalog = try store.loadImageCatalog(), !catalog.isEmpty else { return }
+            imageAssets = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0) })
+            imageRevision += 1
+            print("Bonsai World: loaded Images/Catalog.json — \(catalog.count) photos")
+        } catch MobileLibraryStoreError.notLocal {
+            CloudDownload.forceRequest(store.url(for: MobileLibraryPackageLayout.imagesCatalogFileName))
+        } catch {
+            print("Bonsai World: Images/Catalog.json decode failed — \(error.localizedDescription)")
         }
     }
 
     private func handleDiscoveredTreesFile(_ treesURL: URL) {
         guard let root = BonsaiWorldICloudLibrary.libraryRoot(containingTreesFile: treesURL) else { return }
         BonsaiWorldICloudLibrary.rememberLibraryRootURL(root)
-        CloudDownload.requestLibraryMaterialize(libraryRoot: root)
+        CloudDownload.requestLibraryMaterialize(libraryRoot: root, includeOriginals: false)
         guard let store else { return }
         if store.rootURL.standardizedFileURL.path != root.standardizedFileURL.path {
             print("Bonsai World: metadata query root differs from session — reopening iCloud store")
@@ -4683,15 +5440,13 @@ final class DemoLibrary: @unchecked Sendable {
     private func requestICloudDownload() {
         guard let store, store.isICloudDrive else { return }
         // Must not call startDownloadingUbiquitousItem on the main timer — Simulator XPC hangs the UI.
-        CloudDownload.requestLibraryMaterialize(libraryRoot: store.rootURL)
+        // Lists: Catalog + Thumbnails. Do not pull Originals here.
+        CloudDownload.requestLibraryMaterialize(libraryRoot: store.rootURL, includeOriginals: false)
         CloudDownload.requestFolders(
             under: store.rootURL,
             relativeFolders: [
                 "Database",
-                "Images",
-                MobileLibraryPackageLayout.imagesOriginals,
-                MobileLibraryPackageLayout.imagesThumbnails,
-                MobileLibraryPackageLayout.imagesPreviews
+                MobileLibraryPackageLayout.imagesThumbnails
             ]
         )
     }
@@ -4778,6 +5533,197 @@ final class DemoLibrary: @unchecked Sendable {
         }
     }
 
+    /// Soil stock lines from the shared Mac file. Title is the component name.
+    func soilStockChoices() -> [(id: UUID, title: String)] {
+        guard let store else { return [] }
+        let summaries = (try? store.loadSoilStockSummaries()) ?? []
+        return summaries
+            .map { summary in
+                let component = referenceCatalog.soilComponents.first { $0.id == summary.componentID }?.name
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let brand = summary.brand.trimmingCharacters(in: .whitespacesAndNewlines)
+                let title: String
+                if !component.isEmpty {
+                    title = component
+                } else if !brand.isEmpty {
+                    title = brand
+                } else {
+                    title = "Unknown material"
+                }
+                return (summary.id, title)
+            }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    enum PotPhotoSlot {
+        case identity
+        case stamp
+    }
+
+    @discardableResult
+    func addPhoto(
+        toPot potID: UUID,
+        slot: PotPhotoSlot,
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String
+    ) -> ImageAsset? {
+        guard let index = pots.firstIndex(where: { $0.id == potID }) else { return nil }
+        let becomesPrimary = slot == .identity && pots[index].primaryImageID == nil
+        guard let asset = stagePhoto(jpegData: jpegData, width: width, height: height, fileName: fileName, becomesPrimary: becomesPrimary) else {
+            return nil
+        }
+        switch slot {
+        case .identity:
+            if !pots[index].imageIDs.contains(asset.id) {
+                pots[index].imageIDs.append(asset.id)
+            }
+            if becomesPrimary {
+                pots[index].primaryImageID = asset.id
+            }
+        case .stamp:
+            if !pots[index].stampImageIDs.contains(asset.id) {
+                pots[index].stampImageIDs.append(asset.id)
+            }
+        }
+        pots[index].modifiedDate = .now
+        persistPhoto(asset, jpegData: jpegData)
+        return asset
+    }
+
+    func setPrimaryImage(potID: UUID, imageID: UUID) {
+        guard let index = pots.firstIndex(where: { $0.id == potID }) else { return }
+        guard pots[index].imageIDs.contains(imageID) else { return }
+        pots[index].primaryImageID = imageID
+        pots[index].modifiedDate = .now
+        for id in pots[index].imageIDs {
+            imageAssets[id]?.isPrimary = id == imageID
+            imageAssets[id]?.modifiedDate = .now
+        }
+        persistAll()
+    }
+
+    func removePhoto(fromPot potID: UUID, imageID: UUID) {
+        guard let index = pots.firstIndex(where: { $0.id == potID }) else { return }
+        guard pots[index].imageIDs.contains(imageID) else { return }
+        pots[index].imageIDs.removeAll { $0 == imageID }
+        if pots[index].primaryImageID == imageID {
+            pots[index].primaryImageID = pots[index].imageIDs.first
+        }
+        pots[index].modifiedDate = .now
+        discardImageAsset(id: imageID)
+        persistAll()
+    }
+
+    @discardableResult
+    func addPhoto(
+        toInventoryItem itemID: UUID,
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String
+    ) -> ImageAsset? {
+        guard let index = inventoryStock.firstIndex(where: { $0.id == itemID }) else { return nil }
+        let becomesPrimary = inventoryStock[index].primaryImageID == nil
+        guard let asset = stagePhoto(jpegData: jpegData, width: width, height: height, fileName: fileName, becomesPrimary: becomesPrimary) else {
+            return nil
+        }
+        if !inventoryStock[index].imageIDs.contains(asset.id) {
+            inventoryStock[index].imageIDs.append(asset.id)
+        }
+        if becomesPrimary {
+            inventoryStock[index].primaryImageID = asset.id
+        }
+        inventoryStock[index].updatedAt = .now
+        persistPhoto(asset, jpegData: jpegData)
+        return asset
+    }
+
+    @discardableResult
+    func addPhoto(
+        toSoilStock itemID: UUID,
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String
+    ) -> ImageAsset? {
+        guard store != nil else { return nil }
+        guard soilStockChoices().contains(where: { $0.id == itemID }) else { return nil }
+        guard let asset = stagePhoto(jpegData: jpegData, width: width, height: height, fileName: fileName, becomesPrimary: false) else {
+            return nil
+        }
+        do {
+            try store?.appendSoilStockImage(itemID: itemID, imageID: asset.id)
+        } catch {
+            imageAssets[asset.id] = nil
+            imageJPEGData[asset.id] = nil
+            reportSaveFailure(error)
+            return nil
+        }
+        persistPhoto(asset, jpegData: jpegData)
+        return asset
+    }
+
+    /// Reference image on one Shaping area. Not the tree gallery.
+    @discardableResult
+    func addShapingReferencePhoto(
+        treeID: UUID,
+        area: ShapingAreaID,
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String
+    ) -> ImageAsset? {
+        guard let index = trees.firstIndex(where: { $0.id == treeID }) else { return nil }
+        guard let asset = stagePhoto(jpegData: jpegData, width: width, height: height, fileName: fileName, becomesPrimary: false) else {
+            return nil
+        }
+        var shaping = trees[index].shaping ?? .empty
+        if !shaping.didMigrateVision {
+            if let vision = trees[index].vision {
+                shaping.migrateFromVision(vision)
+            }
+            shaping.didMigrateVision = true
+        }
+        var record = shaping.record(for: area)
+        if !record.referenceImageIDs.contains(asset.id) {
+            record.referenceImageIDs.append(asset.id)
+        }
+        shaping.setRecord(record, for: area)
+        trees[index].shaping = shaping
+        trees[index].modifiedDate = .now
+        persistPhoto(asset, jpegData: jpegData)
+        return asset
+    }
+
+    private func stagePhoto(
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String,
+        becomesPrimary: Bool
+    ) -> ImageAsset? {
+        guard !jpegData.isEmpty else { return nil }
+        let id = UUID()
+        let now = Date.now
+        let asset = ImageAsset(
+            id: id,
+            fileName: fileName,
+            relativePath: ImageAsset.originalsRelativePath(id: id, fileExtension: "jpg"),
+            createdDate: now,
+            modifiedDate: now,
+            fileSize: Int64(jpegData.count),
+            width: width,
+            height: height,
+            isPrimary: becomesPrimary,
+            photoDate: now
+        )
+        imageAssets[id] = asset
+        imageJPEGData[id] = jpegData
+        return asset
+    }
+
     private func persistPhoto(_ asset: ImageAsset, jpegData: Data) {
         guard let store else { return }
         do {
@@ -4819,7 +5765,9 @@ final class DemoLibrary: @unchecked Sendable {
             return
         }
         do {
-            try store.saveTrees(trees)
+            let replaceTrees = nextTreesPersistReplacesCatalog
+            nextTreesPersistReplacesCatalog = false
+            try store.saveTrees(trees, replaceEntireCatalog: replaceTrees)
             try persistIfResident(store, MobileLibraryPackageLayout.workFileName) {
                 try store.saveWork(workRecords)
             }
@@ -4827,7 +5775,7 @@ final class DemoLibrary: @unchecked Sendable {
                 try store.saveCollections(collections)
             }
             try persistIfResident(store, MobileLibraryPackageLayout.locationsFileName) {
-                try store.saveLocations(locations)
+                try persistLocationsIfSafe(store)
             }
             try persistIfResident(store, MobileLibraryPackageLayout.gardensFileName) {
                 try store.saveGardens(gardens)
@@ -4839,7 +5787,7 @@ final class DemoLibrary: @unchecked Sendable {
                 try store.saveSchedules(careSchedules)
             }
             try persistIfResident(store, MobileLibraryPackageLayout.yamadoriFileName) {
-                try store.saveYamadori(trips: yamadoriTrips, finds: yamadoriFinds)
+                try persistYamadoriIfSafe(store)
             }
             try persistIfResident(store, MobileLibraryPackageLayout.seedBatchesFileName) {
                 try store.saveSeedBatches(seedBatches)
@@ -4860,15 +5808,9 @@ final class DemoLibrary: @unchecked Sendable {
                 try store.saveNurseryPropagationProjects(nurseryPropagationProjects)
             }
             try persistIfResident(store, MobileLibraryPackageLayout.potBrandsFileName) {
-                try store.savePotBrandsAndMakers(
-                    brands: potBrands,
-                    makers: potMakers,
-                    seedVersion: potBrandsSeedVersion ?? PotBrandPreviewData.seedVersion
-                )
+                try persistPotBrandsIfSafe(store)
             }
-            try persistIfResident(store, MobileLibraryPackageLayout.imagesCatalogFileName) {
-                try store.saveImageCatalog(Array(imageAssets.values))
-            }
+            try persistImageCatalogIfSafe(store)
             try persistIfResident(store, MobileLibraryPackageLayout.userProfileFileName) {
                 try store.saveUserProfile(MobileUserProfileFile(name: growerName, email: growerEmail))
             }
@@ -4877,6 +5819,69 @@ final class DemoLibrary: @unchecked Sendable {
         } catch {
             reportSaveFailure(error)
         }
+    }
+
+    /// Never replace a resident Yamadori catalog with an empty / much smaller in-memory list.
+    private func persistYamadoriIfSafe(_ store: MobileLibraryStore) throws {
+        if let existing = try store.loadYamadori() {
+            let existingFinds = existing.finds.count
+            let incomingFinds = yamadoriFinds.count
+            if existingFinds > 0, incomingFinds == 0 {
+                print("Bonsai World: kept Yamadori.json (\(existingFinds) finds) — phone had none")
+                return
+            }
+            if existingFinds >= 5, incomingFinds * 2 < existingFinds, existingFinds - incomingFinds >= 5 {
+                print("Bonsai World: kept Yamadori.json (\(existingFinds) → \(incomingFinds) finds) — refused shrink")
+                return
+            }
+        }
+        try store.saveYamadori(trips: yamadoriTrips, finds: yamadoriFinds)
+    }
+
+    /// Never replace a resident pot-brand catalog with an empty in-memory list
+    /// (iCloud open can leave brands=[] until download finishes).
+    private func persistPotBrandsIfSafe(_ store: MobileLibraryStore) throws {
+        if potBrands.isEmpty, potMakers.isEmpty,
+           let existing = try store.loadPotBrandsAndMakers(),
+           !existing.brands.isEmpty || !existing.makers.isEmpty {
+            print("Bonsai World: kept PotBrandsAndMakers.json (\(existing.brands.count) brands) — phone had none")
+            return
+        }
+        try store.savePotBrandsAndMakers(
+            brands: potBrands,
+            makers: potMakers,
+            seedVersion: potBrandsSeedVersion ?? PotBrandPreviewData.seedVersion
+        )
+    }
+
+    /// Never replace a resident locations catalog with an empty in-memory list.
+    private func persistLocationsIfSafe(_ store: MobileLibraryStore) throws {
+        if locations.isEmpty,
+           let existing = try store.loadLocations(),
+           !existing.isEmpty {
+            print("Bonsai World: kept Locations.json (\(existing.count) locations) — phone had none")
+            return
+        }
+        try store.saveLocations(locations)
+    }
+
+    /// Mac owns Images/Catalog.json. Phone may add rows after a real import — never
+    /// replace a larger resident catalog with an empty or partial in-memory copy.
+    private func persistImageCatalogIfSafe(_ store: MobileLibraryStore) throws {
+        let incoming = Array(imageAssets.values)
+        guard !incoming.isEmpty else { return }
+        if store.isICloudDrive {
+            switch store.packageFileState(relativePath: MobileLibraryPackageLayout.imagesCatalogFileName) {
+            case .ready:
+                if let existing = try store.loadImageCatalog(), existing.count > incoming.count {
+                    print("Bonsai World: kept Mac Images/Catalog.json (\(existing.count) photos) — phone had \(incoming.count)")
+                    return
+                }
+            case .missing, .notReady:
+                return
+            }
+        }
+        try store.saveImageCatalog(incoming)
     }
 
     private func persistIfResident(
@@ -5052,16 +6057,29 @@ final class DemoLibrary: @unchecked Sendable {
             return copy
         }
     }
+
+    /// Marks master location IDs as system seed without touching grower-created rows.
+    private static func annotateMasterSeedLocations(_ locations: [Location]) -> [Location] {
+        locations.map { location in
+            guard CanonicalLocationID.masterSeedIDs.contains(location.id), !location.isSystemSeed else {
+                return location
+            }
+            var copy = location
+            copy.isSystemSeed = true
+            return copy
+        }
+    }
 }
 
 enum MobileTreePresentation {
+    /// List title: nickname → bonsai name → botanical (Part 9.2 — tree name primary).
     static func title(for tree: Tree) -> String {
         let nick = trimmed(tree.nickname)
         if !nick.isEmpty { return nick }
-        let botanical = trimmed(tree.botanicalName)
-        if !botanical.isEmpty { return botanical }
         let code = trimmed(tree.bonsaiName)
-        return code.isEmpty ? "Untitled Tree" : code
+        if !code.isEmpty { return code }
+        let botanical = trimmed(tree.botanicalName)
+        return botanical.isEmpty ? "Untitled Tree" : botanical
     }
 
     static func botanicalLine(for tree: Tree) -> String {
@@ -5077,7 +6095,11 @@ enum MobileTreePresentation {
         if title(for: tree) != botanical, !botanical.isEmpty {
             return botanical
         }
-        return bonsaiNameLine(for: tree)
+        let bonsai = bonsaiNameLine(for: tree)
+        if title(for: tree) != bonsai, !bonsai.isEmpty {
+            return bonsai
+        }
+        return ""
     }
 
     private static func trimmed(_ value: String) -> String {

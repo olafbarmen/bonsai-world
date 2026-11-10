@@ -381,6 +381,8 @@ struct PotDetailView: View {
                 Button("Unlink from Tree") {
                     try? potService.unassignCurrentPot(fromTreeID: treeID)
                 }
+            } else if pot.status == .reserved, let treeID = pot.reservedForTreeID, let tree = treeService.getTree(id: treeID) {
+                DetailLabeledRow(label: "Reserved for", value: TreePresentation.registryName(for: tree))
             } else {
                 DetailLabeledRow(label: "Linked Tree", value: "")
             }
@@ -392,7 +394,7 @@ struct PotDetailView: View {
                     Button("Mark Sold") { statusChangeKind = .sold }
                     Button("Mark Broken") { statusChangeKind = .broken }
                     Button("Mark Retired") { statusChangeKind = .retired }
-                case .inUse:
+                case .reserved, .inUse:
                     Button("Mark Sold") { statusChangeKind = .sold }
                     Button("Mark Broken") { statusChangeKind = .broken }
                     Button("Mark Retired") { statusChangeKind = .retired }

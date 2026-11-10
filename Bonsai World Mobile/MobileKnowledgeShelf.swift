@@ -33,10 +33,16 @@ struct MobileKnowledgeShelfView: View {
     let shelf: MobileKnowledgeShelf
 
     var body: some View {
-        ContentUnavailableView(
-            shelf.emptyLine,
-            systemImage: "book.closed"
-        )
+        ContentUnavailableView {
+            Label(shelf.emptyLine, systemImage: "book.closed")
+        } description: {
+            Text("Open Bonsai Handbook for lessons that are ready now.")
+        } actions: {
+            NavigationLink(value: MobileRoute.handbook) {
+                Text("Bonsai Handbook")
+            }
+        }
         .navigationTitle(shelf.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

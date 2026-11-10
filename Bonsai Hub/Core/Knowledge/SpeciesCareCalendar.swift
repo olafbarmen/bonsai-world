@@ -12,6 +12,8 @@ import Foundation
 enum SpeciesCareJob: Hashable, Sendable {
     /// Finger-pinch on single-flush pines. Two-flush pines are not this job.
     case pineCandlePinch
+    /// Candle cut on two-flush pines. Single-flush pines are not this job.
+    case pineDecandle
     /// First two leaves on Acer palmatum as the shoot opens.
     case mapleShootPinch
     /// Scissors back into the pad. Not a tip pinch, and not a hard prune.
@@ -20,6 +22,7 @@ enum SpeciesCareJob: Hashable, Sendable {
     var systemKind: CareTaskSystemKind {
         switch self {
         case .pineCandlePinch: .pineCandlePinch
+        case .pineDecandle: .pineDecandle
         case .mapleShootPinch: .mapleShootPinch
         case .juniperRunnerCut: .juniperRunnerCut
         }
@@ -29,6 +32,8 @@ enum SpeciesCareJob: Hashable, Sendable {
         switch self {
         case .pineCandlePinch, .mapleShootPinch:
             CanonicalWorkTypeID.pinching
+        case .pineDecandle:
+            CanonicalWorkTypeID.candleCutting
         case .juniperRunnerCut:
             CanonicalWorkTypeID.branchPruning
         }
@@ -37,6 +42,7 @@ enum SpeciesCareJob: Hashable, Sendable {
     var title: String {
         switch self {
         case .pineCandlePinch: "Pinch candles"
+        case .pineDecandle: "Decandle"
         case .mapleShootPinch: "Pinch maple shoots"
         case .juniperRunnerCut: "Cut juniper runners"
         }
@@ -46,6 +52,8 @@ enum SpeciesCareJob: Hashable, Sendable {
         switch self {
         case .pineCandlePinch:
             "Single-flush pine. Pinch with the fingers when the candles have extended, strong zones first. Scissors brown the needle tips. Leave a weak tree, and leave a tree repotted this spring. Postpone if the candles are still tight. If they have already opened into needles, this year's pinch has passed."
+        case .pineDecandle:
+            "Two-flush pine. Decandle as candles finish, weak zones left, medium zones before strong zones. Do not decandle a weak tree, and leave a tree repotted this spring. Postpone if the candles are still extending. Leave the second flush alone until it hardens."
         case .mapleShootPinch:
             "Refined Japanese maple: pinch the shoot back to the first two leaves as it opens. Leave the shoot on a tree that should still thicken. Postpone if the buds have not opened."
         case .juniperRunnerCut:
@@ -57,6 +65,7 @@ enum SpeciesCareJob: Hashable, Sendable {
     var openingTemperateMonth: Int {
         switch self {
         case .pineCandlePinch: 5
+        case .pineDecandle: 6
         case .mapleShootPinch: 4
         case .juniperRunnerCut: 4
         }
@@ -66,6 +75,7 @@ enum SpeciesCareJob: Hashable, Sendable {
     var closingTemperateMonth: Int {
         switch self {
         case .pineCandlePinch: 6
+        case .pineDecandle: 7
         case .mapleShootPinch: 6
         case .juniperRunnerCut: 8
         }
@@ -83,6 +93,8 @@ enum SpeciesCareJob: Hashable, Sendable {
                  BotanicalKnowledgeIDs.pinusMugo,
                  BotanicalKnowledgeIDs.pinusParviflora:
                 return .pineCandlePinch
+            case BotanicalKnowledgeIDs.pinusThunbergii:
+                return .pineDecandle
             default:
                 return nil
             }
@@ -90,6 +102,7 @@ enum SpeciesCareJob: Hashable, Sendable {
         let name = botanicalName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if name.hasPrefix("juniperus") { return .juniperRunnerCut }
         if name.hasPrefix("acer palmatum") { return .mapleShootPinch }
+        if name.hasPrefix("pinus thunbergii") { return .pineDecandle }
         if name.hasPrefix("pinus sylvestris")
             || name.hasPrefix("pinus mugo")
             || name.hasPrefix("pinus parviflora") {
@@ -252,6 +265,7 @@ enum TaskPostpone {
     enum Unit: String, CaseIterable, Identifiable, Sendable {
         case days
         case weeks
+        case months
 
         var id: Self { self }
 
@@ -259,6 +273,7 @@ enum TaskPostpone {
             switch self {
             case .days: "Days"
             case .weeks: "Weeks"
+            case .months: "Months"
             }
         }
 
@@ -266,8 +281,14 @@ enum TaskPostpone {
             switch self {
             case .days: .day
             case .weeks: .weekOfYear
+            case .months: .month
             }
         }
+    }
+
+    /// Earliest allowed new due date (today).
+    static func earliestDue(now: Date = .now, calendar: Calendar = .current) -> Date {
+        calendar.startOfDay(for: now)
     }
 
     /// Pushes the later of the current due date and today. Count is kept inside 1...7.

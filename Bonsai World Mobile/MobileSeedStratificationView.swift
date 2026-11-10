@@ -10,7 +10,8 @@ struct MobileSeedStratificationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: FaloSpacing.xLarge) {
                 Text(SeedStratificationKnowledge.openingQuestion)
-                    .font(FaloTypography.pageTitle)
+                    .font(FaloTypography.caption)
+                    .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
 
                 prose(title: "Introduction", paragraphs: SeedStratificationKnowledge.introduction)
@@ -21,10 +22,10 @@ struct MobileSeedStratificationView: View {
                     ForEach(SeedStratificationKnowledge.treatmentCards) { card in
                         cardBlock(title: card.method.title) {
                             Text(card.summary)
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                             Text(card.detail)
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textSecondary)
                         }
                     }
@@ -34,7 +35,7 @@ struct MobileSeedStratificationView: View {
                     ForEach(SeedStratificationKnowledge.workflowSteps) { step in
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(step.id)  \(step.title)")
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                             Text(step.note)
                                 .font(FaloTypography.caption)
@@ -47,13 +48,13 @@ struct MobileSeedStratificationView: View {
                     heading("Cold Stratification")
                     cardBlock(title: "At a glance") {
                         Text(StratificationMethod.coldMoist.title)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         Text(SeedStratificationKnowledge.educationalColdGlanceTemperature)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         Text(SeedStratificationKnowledge.educationalColdGlanceDuration)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         Text("These lines are educational orientation only. Species profiles will supply authoritative ranges with sources.")
                             .font(FaloTypography.caption)
@@ -61,11 +62,11 @@ struct MobileSeedStratificationView: View {
                     }
                     cardBlock(title: "Medium") {
                         Text(SeedStratificationKnowledge.coldMediumIntro)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         ForEach(SeedStratificationKnowledge.coldMediumExamples, id: \.self) { example in
                             Text("· \(example)")
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                         }
                     }
@@ -74,7 +75,7 @@ struct MobileSeedStratificationView: View {
                     cardBlock(title: "Monitoring") {
                         ForEach(SeedStratificationKnowledge.coldMonitoring, id: \.self) { item in
                             Text("· \(item)")
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                         }
                     }
@@ -88,7 +89,7 @@ struct MobileSeedStratificationView: View {
                     ForEach(SeedStratificationKnowledge.commonMistakes) { mistake in
                         cardBlock(title: mistake.title) {
                             Text(mistake.detail)
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                         }
                     }
@@ -102,11 +103,13 @@ struct MobileSeedStratificationView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Seed Stratification")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func heading(_ title: String) -> some View {
         Text(title)
-            .font(FaloTypography.sectionHeading)
+            .font(FaloTypography.caption)
+            .fontWeight(.semibold)
             .foregroundStyle(BonsaiWorldColors.textPrimary)
             .accessibilityAddTraits(.isHeader)
     }
@@ -115,7 +118,7 @@ struct MobileSeedStratificationView: View {
         cardBlock(title: title) {
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
                 Text(paragraph)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
             }
         }
@@ -124,7 +127,8 @@ struct MobileSeedStratificationView: View {
     private func cardBlock<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             Text(title)
-                .font(FaloTypography.sectionHeading)
+                .font(FaloTypography.caption)
+                .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             content()

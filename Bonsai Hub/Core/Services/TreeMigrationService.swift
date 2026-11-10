@@ -25,8 +25,8 @@ enum TreeMigrationService {
         case failed
     }
 
-    /// Writes an empty `Database/Trees.json` when the catalog is absent.
-    /// Existing libraries are left as they are.
+    /// Never seeds an empty Trees.json on open. Empty catalogs are created only by
+    /// explicit Create / Empty Personal / Continue with empty library (allowEmptyOverwrite).
     static func migrateIfNeeded(
         storage: StorageService,
         libraryReady: Bool,
@@ -36,38 +36,15 @@ enum TreeMigrationService {
         guard libraryReady else {
             return .skippedLibraryNotReady
         }
-
-        guard !persistentCatalogExists(in: storage) else {
-            return .notRequired
-        }
-
-        do {
-            try libraryRepository.replaceCatalog(with: [])
-        } catch {
-            return .failed
-        }
-
-        guard verifyPersistedCatalog(
-            in: storage,
-            libraryRepository: libraryRepository,
-            expectedCount: 0,
-            expectedIDs: []
-        ) else {
-            try? libraryRepository.discardPersistedCatalog()
-            return .failed
-        }
-
-        bonsaiNameSequences.reconcile(with: [])
-        return .migrated(treeCount: 0)
+        _ = storage
+        _ = libraryRepository
+        _ = bonsaiNameSequences
+        return .notRequired
     }
 
-    /// Whether `Database/Trees.json` exists in the active library.
+    /// Whether `Database/Trees.json` is on disk. An iCloud placeholder counts as present.
     static func persistentCatalogExists(in storage: StorageService) -> Bool {
-        do {
-            return try storage.loadPackageFile(relativePath: LibraryPackageLayout.treesFileName) != nil
-        } catch {
-            return false
-        }
+        storage.packageFileExists(relativePath: LibraryPackageLayout.treesFileName)
     }
 
     // MARK: - Private

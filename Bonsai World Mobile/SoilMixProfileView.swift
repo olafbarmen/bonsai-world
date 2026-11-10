@@ -15,7 +15,7 @@ struct SoilMixProfileView: View {
 
     @State private var name: String = ""
     @State private var notes: String = ""
-    @State private var partLines: [SoilMixPartDraftLine] = SoilMixPartDraftLine.emptyLines()
+    @State private var partLines: [SoilMixPartDraftLine] = []
     @State private var didLoad = false
     @State private var confirmDelete = false
 
@@ -40,17 +40,17 @@ struct SoilMixProfileView: View {
         Form {
             Section {
                 TextField("Name", text: $name)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Name")
             }
 
-            SoilMixPartsEditor(lines: $partLines)
+            SoilMixPartsEditor(lines: $partLines, components: library.orderedSoilComponents)
 
             Section("Notes") {
                 TextEditor(text: $notes)
                     .frame(minHeight: 88)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Notes")
             }
@@ -59,7 +59,7 @@ struct SoilMixProfileView: View {
                 let users = library.trees(usingSoilMix: mixID)
                 if users.isEmpty {
                     Text("Empty")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                 } else {
                     Text(users.count == 1 ? "1 Tree" : "\(users.count) Trees")
@@ -68,7 +68,7 @@ struct SoilMixProfileView: View {
                     ForEach(users) { tree in
                         NavigationLink(value: MobileRoute.tree(tree.id)) {
                             Text(MobileTreePresentation.title(for: tree))
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                         }
                     }
@@ -79,7 +79,7 @@ struct SoilMixProfileView: View {
                 let batches = library.seedBatches(usingSoilMix: mixID)
                 if batches.isEmpty {
                     Text("Empty")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                 } else {
                     Text(batches.count == 1 ? "1 Seed Batch" : "\(batches.count) Seed Batches")
@@ -88,7 +88,7 @@ struct SoilMixProfileView: View {
                     ForEach(batches) { batch in
                         NavigationLink(value: MobileRoute.seedBatch(batch.id)) {
                             Text(batch.botanicalName.isEmpty ? batch.batchCode : batch.botanicalName)
-                                .font(FaloTypography.body)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                         }
                     }
@@ -99,7 +99,7 @@ struct SoilMixProfileView: View {
                 Button("Delete Mix", role: .destructive) {
                     confirmDelete = true
                 }
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityLabel("Delete Mix")
@@ -140,7 +140,7 @@ struct SoilMixProfileView: View {
         guard !didLoad, let mix else { return }
         name = mix.name
         notes = mix.mixDescription
-        partLines = SoilMixPartDraftLine.from(mix.parts)
+        partLines = SoilMixPartDraftLine.from(mix.parts, components: library.orderedSoilComponents)
         didLoad = true
     }
 
@@ -149,7 +149,7 @@ struct SoilMixProfileView: View {
             id: mixID,
             name: name,
             notes: notes,
-            parts: SoilMixPartDraftLine.toParts(partLines)
+            parts: SoilMixPartDraftLine.toParts(partLines, components: library.orderedSoilComponents)
         )
     }
 }

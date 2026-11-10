@@ -60,11 +60,21 @@ struct TreeWateringPolicySection: View {
 
     @ViewBuilder
     private var summaryRows: some View {
-        DetailLabeledRow(label: "Effective mode", value: effective.mode.title)
+        DetailLabeledRow(
+            label: "Effective mode",
+            value: effective.mode.title,
+            infoHelp: effectiveModeInfoHelp
+        )
         if let times = effective.autoTimesPerDay {
             DetailLabeledRow(label: "Auto times / day", value: "\(times)×")
         }
-        DetailLabeledRow(label: "Source", value: effective.sourceLabel)
+        if effective.showsSource {
+            DetailLabeledRow(label: "Source", value: effective.sourceLabel)
+        }
+    }
+
+    private var effectiveModeInfoHelp: String {
+        "\(effective.mode.help) This is the mode in force for the tree. Adjust with Watering policy Collection or Override Collection policy above."
     }
 
     private var overrideToggle: Binding<Bool> {

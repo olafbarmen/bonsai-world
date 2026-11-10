@@ -17,9 +17,9 @@ enum PlacementGapKind: String, Hashable, Sendable, CaseIterable {
         case .missingLocation:
             "No Location assigned — set where this tree stands now (Growing → Placement / Location)."
         case .shouldMoveToWinter:
-            "Seasonal tree still on Summer placement while Winter Care is active — move to winter protection, then set Season to Winter placement."
+            "Seasonal tree still on Summer while Winter Care is active — move to winter protection, then set Season to Winter."
         case .shouldMoveToSummer:
-            "Seasonal tree still on Winter placement while Spring Care is active — move to summer place, then set Season to Summer placement."
+            "Seasonal tree still on Winter while Spring Care is active — move to summer place, then set Season to Summer."
         }
     }
 }

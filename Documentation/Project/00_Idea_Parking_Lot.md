@@ -4,6 +4,8 @@
 
 This file captures ideas discovered during development so they are not forgotten and are not implemented immediately.
 
+**Also see:** [DeferredSettingsFeatures.md](DeferredSettingsFeatures.md) — Settings/UI intentionally hidden until behaviour exists (Experience, Social, Language, calendar prefs, notification toggles).
+
 It is not one of the five product documents. Product truth lives in START_HERE, the Constitution, Product Blueprint, Roadmap, and Changelog.
 
 ---

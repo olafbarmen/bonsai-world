@@ -141,6 +141,7 @@ struct AlertsDashboardCard: View {
                             DashboardMetricRow(
                                 title: risk,
                                 systemImage: "exclamationmark.triangle",
+                                systemImageColor: BonsaiWorldColors.statusWarning,
                                 compact: true
                             )
                         }

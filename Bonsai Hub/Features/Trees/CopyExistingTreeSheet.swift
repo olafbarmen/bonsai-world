@@ -18,24 +18,42 @@ struct CopyExistingTreeSheet: View {
     @State private var treePendingCopy: Tree?
     @State private var copyFailed = false
     @State private var copyErrorMessage = ""
+    @State private var searchText = ""
+
+    private var trimmedSearch: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     private var candidates: [Tree] {
         _ = treeService.trees
-        return treeService.treesInCare.sorted {
+        let sorted = treeService.treesInCare.sorted {
             TreePresentation.title(for: $0).localizedCaseInsensitiveCompare(
                 TreePresentation.title(for: $1)
             ) == .orderedAscending
+        }
+        guard !trimmedSearch.isEmpty else { return sorted }
+        let needle = trimmedSearch
+        return sorted.filter { tree in
+            tree.bonsaiName.localizedStandardContains(needle)
+                || tree.botanicalName.localizedStandardContains(needle)
+                || tree.nickname.localizedStandardContains(needle)
         }
     }
 
     var body: some View {
         NavigationStack {
             Group {
-                if candidates.isEmpty {
+                if treeService.treesInCare.isEmpty {
                     ContentUnavailableView(
                         "No Trees to Copy",
                         systemImage: "leaf",
                         description: Text("Add a tree first, then you can copy it.")
+                    )
+                } else if candidates.isEmpty {
+                    ContentUnavailableView(
+                        "No Results",
+                        systemImage: "magnifyingglass",
+                        description: Text("Nothing matches “\(trimmedSearch)”.")
                     )
                 } else {
                     List(candidates) { tree in
@@ -62,6 +80,7 @@ struct CopyExistingTreeSheet: View {
                     .faloScrollSurface()
                 }
             }
+            .searchable(text: $searchText, prompt: "Search")
             .navigationTitle("Duplicate Tree Info")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

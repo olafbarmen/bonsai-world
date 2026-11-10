@@ -50,7 +50,11 @@ enum MobileLibraryPackageLayout {
     static let yamadoriFileName = "Database/Yamadori.json"
     static let seedBatchesFileName = "Database/SeedBatches.json"
     static let soilMixesFileName = "Database/SoilMixes.json"
+    /// Same path as Mac `LibraryPackageLayout.soilStockFileName`.
+    static let soilStockFileName = "Database/SoilStock.json"
     static let referenceCatalogFileName = "Database/ReferenceCatalog.json"
+    /// Same path as Mac `LibraryPackageLayout.botanicalCatalogFileName`.
+    static let botanicalCatalogFileName = "Database/BotanicalCatalog.json"
     static let inventoryStockFileName = "Database/InventoryStock.json"
     /// Same path as Mac `LibraryPackageLayout.potsFileName`.
     static let potsFileName = "Database/Pots.json"
@@ -59,10 +63,26 @@ enum MobileLibraryPackageLayout {
     /// Same path as Mac `LibraryPackageLayout.potBrandsFileName`.
     static let potBrandsFileName = "Database/PotBrandsAndMakers.json"
     static let imagesCatalogFileName = "Images/Catalog.json"
+    /// Same path as Mac `LibraryPackageLayout.imagesPresentationsFileName`.
+    static let imagesPresentationsFileName = "Images/Presentations.json"
     /// Same path as Mac `LibraryPackageLayout.userProfileFileName`.
     static let userProfileFileName = "Database/UserProfile.json"
     /// Same path as Mac `LibraryPackageLayout.treeMeasurementHistoryFileName`.
     static let treeMeasurementHistoryFileName = "Database/TreeMeasurementHistory.json"
+    static let journalFileName = "Database/Journal.json"
+    static let mediaLibraryFileName = "Database/MediaLibrary.json"
+    static let knowledgeResourcesFileName = "Database/KnowledgeResources.json"
+    static let simpleCatalogFileName = "Database/SimpleCatalog.json"
+    static let bonsaiNameSequencesFileName = "Database/BonsaiNameSequences.json"
+    static let treePhotoIndexFileName = "Database/TreePhotoIndex.json"
+    static let treePhotoSSOTStateFileName = "Database/TreePhotoSSOT.json"
+    static let imagesHero = "Images/Hero"
+}
+
+struct MobileSoilStockSummary: Identifiable, Hashable, Sendable {
+    var id: UUID
+    var componentID: UUID
+    var brand: String
 }
 
 enum MobileLibraryStoreError: Error, LocalizedError, Equatable {
@@ -75,6 +95,7 @@ enum MobileLibraryStoreError: Error, LocalizedError, Equatable {
     case foreignWriterActive(String)
     /// Local Trees.json is smaller than Mac’s lease count — refuse to overwrite the shared catalog.
     case catalogBehindRemote(String)
+    case catalogOverwriteRefused(String)
 
     var errorDescription: String? {
         switch self {
@@ -89,6 +110,8 @@ enum MobileLibraryStoreError: Error, LocalizedError, Equatable {
         case .foreignWriterActive(let message):
             return message
         case .catalogBehindRemote(let message):
+            return message
+        case .catalogOverwriteRefused(let message):
             return message
         }
     }
@@ -368,14 +391,39 @@ struct MobileLibraryStore {
         return try LibraryTreesCatalog.decode(data)
     }
 
-    func saveTrees(_ trees: [Tree]) throws {
+    /// - Parameter replaceEntireCatalog: When true (Delete Tree), write `trees` as-is.
+    ///   Default merges with disk so a stale in-memory list cannot drop peers.
+    func saveTrees(_ trees: [Tree], replaceEntireCatalog: Bool = false) throws {
         try beginLibraryCatalogWrite()
         try refuseTreesWriteIfBehindRemoteCatalog(proposedCount: trees.count)
-        let disk = (try? loadTrees()) ?? []
-        let merged = LibraryTreeCatalogMerge.merge(disk: disk, proposed: trees)
-        let treesData = try LibraryTreesCatalog.encode(merged)
+        if trees.isEmpty, treesFileState() == .missing {
+            let stampCount = loadCatalogSyncStamp()?.treeCount ?? 0
+            let leaseCount = (try? loadPackageFile(relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath))
+                .flatMap { try? JSONDecoder().decode(LibraryWriterLease.self, from: $0) }?
+                .treeCount ?? 0
+            if stampCount > 0 || leaseCount > 0 {
+                throw MobileLibraryStoreError.catalogOverwriteRefused(
+                    "Kept Trees.json — evidence of \(max(stampCount, leaseCount)) trees. Refused to write empty."
+                )
+            }
+        }
+        let toWrite: [Tree]
+        if replaceEntireCatalog {
+            toWrite = trees
+        } else {
+            switch treesFileState() {
+            case .notReady:
+                throw MobileLibraryStoreError.notLocal
+            case .missing:
+                toWrite = trees
+            case .ready:
+                let disk = (try? loadTrees()) ?? []
+                toWrite = LibraryTreeCatalogMerge.merge(disk: disk, proposed: trees)
+            }
+        }
+        let treesData = try LibraryTreesCatalog.encode(toWrite)
         try writeAtomically(treesData, relativePath: LibraryTreesCatalog.relativePath)
-        let stamp = LibraryCatalogSyncStamp.make(from: merged, deviceName: UIDevice.current.name)
+        let stamp = LibraryCatalogSyncStamp.make(from: toWrite, deviceName: UIDevice.current.name)
         let encoder = LibraryTreesCatalog.makeEncoder()
         try? saveJSON(
             stamp,
@@ -539,6 +587,13 @@ struct MobileLibraryStore {
     }
 
     func saveYamadori(trips: [Yamadori], finds: [YamadoriFind]) throws {
+        if trips.isEmpty, finds.isEmpty,
+           let existing = try loadYamadori(),
+           !existing.trips.isEmpty || !existing.finds.isEmpty {
+            throw MobileLibraryStoreError.catalogOverwriteRefused(
+                "Kept Yamadori.json — refused to save an empty catalog over it."
+            )
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -616,6 +671,32 @@ struct MobileLibraryStore {
         )
     }
 
+    func loadBotanicalCatalog() throws -> LibraryBotanicalCatalog? {
+        guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.botanicalCatalogFileName) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(LibraryBotanicalCatalog.self, from: data)
+    }
+
+    func saveBotanicalCatalog(_ catalog: LibraryBotanicalCatalog) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try saveJSON(
+            catalog,
+            encoder: encoder,
+            name: "botanical catalog",
+            relativePath: MobileLibraryPackageLayout.botanicalCatalogFileName
+        )
+    }
+
+    /// Writes raw package bytes (Empty Personal / selective restore).
+    func saveRawPackageFile(relativePath: String, data: Data, allowEmptyOverwrite: Bool = false) throws {
+        try writeAtomically(data, relativePath: relativePath, allowEmptyOverwrite: allowEmptyOverwrite)
+    }
+
     /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
     func loadInventoryStock() throws -> [InventoryStockItem]? {
         guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.inventoryStockFileName) else {
@@ -658,6 +739,50 @@ struct MobileLibraryStore {
             name: "pots",
             relativePath: MobileLibraryPackageLayout.potsFileName
         )
+    }
+
+    /// Soil stock rows for Take Photo. Component name is resolved by the caller.
+    func loadSoilStockSummaries() throws -> [MobileSoilStockSummary] {
+        guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.soilStockFileName),
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = root["items"] as? [[String: Any]]
+        else { return [] }
+        return items.compactMap { item in
+            guard let id = UUID(uuidString: item["id"] as? String ?? ""),
+                  let componentID = UUID(uuidString: item["componentID"] as? String ?? "")
+            else { return nil }
+            return MobileSoilStockSummary(
+                id: id,
+                componentID: componentID,
+                brand: item["brand"] as? String ?? ""
+            )
+        }
+    }
+
+    /// Appends a gallery image on one soil stock line without rewriting the rest of the file's fields.
+    func appendSoilStockImage(itemID: UUID, imageID: UUID) throws {
+        let path = MobileLibraryPackageLayout.soilStockFileName
+        guard let data = try loadPackageFile(relativePath: path),
+              var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var items = root["items"] as? [[String: Any]]
+        else { return }
+        guard let index = items.firstIndex(where: {
+            ($0["id"] as? String)?.caseInsensitiveCompare(itemID.uuidString) == .orderedSame
+        }) else { return }
+        var item = items[index]
+        var ids = item["imageIDs"] as? [String] ?? []
+        if !ids.contains(where: { $0.caseInsensitiveCompare(imageID.uuidString) == .orderedSame }) {
+            ids.append(imageID.uuidString)
+        }
+        item["imageIDs"] = ids
+        if item["primaryImageID"] as? String == nil {
+            item["primaryImageID"] = imageID.uuidString
+        }
+        item["updatedAt"] = ISO8601DateFormatter().string(from: .now)
+        items[index] = item
+        root["items"] = items
+        let written = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        try writeAtomically(written, relativePath: path)
     }
 
     /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
@@ -971,7 +1096,30 @@ struct MobileLibraryStore {
         CloudDownload.request(url)
     }
 
-    private func writeAtomically(_ data: Data, relativePath: String) throws {
+    private func writeAtomically(
+        _ data: Data,
+        relativePath: String,
+        allowEmptyOverwrite: Bool = false
+    ) throws {
+        if LibraryCatalogOverwriteGuard.isProtected(relativePath) {
+            try beginLibraryCatalogWrite()
+            if !allowEmptyOverwrite {
+                let existing = try? loadPackageFile(relativePath: relativePath)
+                do {
+                    try LibraryCatalogOverwriteGuard.validate(
+                        relativePath: relativePath,
+                        existing: existing,
+                        incoming: data
+                    )
+                } catch let error as LibraryCatalogOverwriteGuard.Refusal {
+                    throw MobileLibraryStoreError.catalogOverwriteRefused(error.localizedDescription)
+                } catch MobileLibraryStoreError.notLocal {
+                    // Cannot prove disk state — refuse protected writes until local.
+                    throw MobileLibraryStoreError.notLocal
+                }
+            }
+        }
+
         try ensureFolderStructure()
         let url = try resolvedURL(relativePath: relativePath)
         do {
@@ -983,19 +1131,31 @@ struct MobileLibraryStore {
         } catch {
             throw MobileLibraryStoreError.writeFailed(error.localizedDescription)
         }
-        if isICloudDrive, relativePath != BonsaiWorldICloudLibrary.writerLeaseRelativePath {
-            touchWriterLease()
-        }
+        // Writer lease is updated only after Trees.json writes with counts — never here.
     }
 
     func touchWriterLease(treeCount: Int? = nil, myTreesCount: Int? = nil) {
+        let leasePath = BonsaiWorldICloudLibrary.writerLeaseRelativePath
         var retainedTreeCount = treeCount
         var retainedMyTreesCount = myTreesCount
-        if retainedTreeCount == nil || retainedMyTreesCount == nil,
-           let data = try? loadPackageFile(relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath),
-           let existing = try? JSONDecoder().decode(LibraryWriterLease.self, from: data) {
-            retainedTreeCount = retainedTreeCount ?? existing.treeCount
-            retainedMyTreesCount = retainedMyTreesCount ?? existing.myTreesCount
+        if packageFileState(relativePath: leasePath) != .missing {
+            let existingData: Data?
+            do {
+                existingData = try loadPackageFile(relativePath: leasePath)
+            } catch {
+                return
+            }
+            guard let existingData,
+                  let existing = try? JSONDecoder().decode(LibraryWriterLease.self, from: existingData)
+            else { return }
+            let keepTrees = max(retainedTreeCount ?? 0, existing.treeCount ?? 0)
+            retainedTreeCount = keepTrees > 0 ? keepTrees : existing.treeCount
+            let keepMine = max(retainedMyTreesCount ?? 0, existing.myTreesCount ?? 0)
+            retainedMyTreesCount = keepMine > 0 ? keepMine : existing.myTreesCount
+            if (existing.treeCount ?? 0) > 0,
+               (retainedTreeCount ?? 0) < (existing.treeCount ?? 0) {
+                return
+            }
         }
         let lease = LibraryWriterLease(
             deviceName: UIDevice.current.name,
@@ -1003,7 +1163,7 @@ struct MobileLibraryStore {
             myTreesCount: retainedMyTreesCount
         )
         guard let data = try? JSONEncoder().encode(lease) else { return }
-        try? writeAtomically(data, relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath)
+        try? writeAtomically(data, relativePath: leasePath)
     }
 
     func allowLibraryWriteDespiteForeignLease(duration: TimeInterval = 60) {
@@ -1091,8 +1251,20 @@ enum CloudDownload {
 
     /// Container → Documents → library → Database → catalog files. Order matters.
     static func requestLibraryMaterialize(libraryRoot: URL) {
+        requestLibraryMaterialize(libraryRoot: libraryRoot, includeOriginals: true)
+    }
+
+    /// `includeOriginals: false` for Trees lists — Catalog + Thumbnails only.
+    static func requestLibraryMaterialize(libraryRoot: URL, includeOriginals: Bool) {
         for url in BonsaiWorldICloudLibrary.materializeURLs(forLibraryRoot: libraryRoot) {
+            if !includeOriginals, url.path.contains("/Images/Originals") { continue }
             forceRequest(url)
+        }
+        if !includeOriginals {
+            let thumbs = libraryRoot.appendingPathComponent("Images/Thumbnails", isDirectory: true)
+            let catalog = libraryRoot.appendingPathComponent("Images/Catalog.json", isDirectory: false)
+            forceRequest(catalog)
+            forceRequest(thumbs)
         }
     }
 
@@ -1165,7 +1337,7 @@ extension MobileLibraryStore {
         invalidateUbiquityCache(for: BonsaiWorldICloudLibrary.writerLeaseRelativePath)
         invalidateUbiquityCache(for: MobileLibraryPackageLayout.catalogSyncStampFileName)
         invalidateUbiquityCache(for: MobileLibraryPackageLayout.treesCatalogZipFileName)
-        CloudDownload.requestLibraryMaterialize(libraryRoot: rootURL)
+        CloudDownload.requestLibraryMaterialize(libraryRoot: rootURL, includeOriginals: false)
     }
 
     /// Expected Mac catalog size from stamp or lease (nil when sidecars are absent).

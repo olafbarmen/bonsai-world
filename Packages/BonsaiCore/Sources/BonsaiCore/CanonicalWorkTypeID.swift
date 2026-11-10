@@ -22,6 +22,7 @@ enum CanonicalWorkTypeID {
     static let branchPruning = id(n: 5)
     static let wiring = id(n: 6)
     static let pinching = id(n: 11)
+    static let candleCutting = id(n: 12)
     static let wireRemoval = id(n: 7)
 
     /// Display names in `WorkTypePreviewData` seed order. Identity is `id(n:)`, not the name.

@@ -202,7 +202,7 @@ struct CareSpringView: View {
                     .foregroundStyle(.secondary)
 
                 if !isGreenhouseActive {
-                    Text("Starts on \(greenhouseReminderLabel) (Settings → Notifications). Set Location Setting under Growing → Locations.")
+                    Text("Starts on \(greenhouseReminderLabel) (Settings → Care). Set Location Setting under Growing → Locations.")
                         .font(FaloCardTypography.fieldValue)
                         .foregroundStyle(.secondary)
                 } else if pendingGreenhouses.isEmpty {

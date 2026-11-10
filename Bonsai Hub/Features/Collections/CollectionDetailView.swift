@@ -382,6 +382,7 @@ struct CollectionDetailView: View {
         let id = collection.id
         do {
             try treeService.deleteCollection(id: id)
+            appState.libraryUndo.noteCollectionDeleted(collection)
             if appState.selectedCollectionID == id {
                 appState.selectedCollectionID = nil
             }
@@ -475,8 +476,13 @@ struct CollectionDetailView: View {
         }
 
         autoSaveStatus = .saving
+        let beforeCollection = collection
         do {
             try treeService.applyCollectionDetailDraft(id: collection.id, draft: currentDraft)
+            if let afterCollection = treeService.collection(id: collection.id) {
+                appState.libraryUndo.noteCollectionEdit(before: beforeCollection, after: afterCollection)
+                appState.libraryUndo.closeCollectionEdit(collection.id)
+            }
             if let updated = treeService.collection(id: collection.id) {
                 let refreshed = CollectionDetailDraft.capture(from: updated)
                 draft = refreshed
@@ -512,6 +518,7 @@ struct CollectionDetailView: View {
     /// Removes membership only — the Tree remains in the library.
     private func removeMember(treeID: UUID, from collectionID: UUID) {
         treeService.removeTreeFromCollection(treeID: treeID, collectionID: collectionID)
+        appState.libraryUndo.noteTreeRemovedFromCollection(collectionID: collectionID, treeID: treeID)
     }
 
     private func memberTreeItems(_ trees: [Tree]) -> [RelatedTreeItem] {

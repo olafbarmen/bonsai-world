@@ -18,6 +18,8 @@ playground.xcworkspace
 # Build / tooling noise
 *.log
 .derivedData-build.log
+.derivedData*/
+.tmp-*/
 build/
 
 # Swift Package Manager

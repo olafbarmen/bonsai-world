@@ -36,33 +36,30 @@ struct CareWorkspaceView: View {
     private var carePagePicker: some View {
         @Bindable var appState = appState
         return HStack(spacing: FaloSpacing.medium) {
-            Picker("Care page", selection: $appState.carePage) {
-                ForEach(CarePage.primaryPickerCases) { value in
-                    Text(value.title).tag(value)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 520)
-            .labelsHidden()
-
             Menu {
-                Button("Repotting") { appState.carePage = .repotting }
-                Button("Health") { appState.carePage = .health }
-                Button("Seasonal Care") { appState.carePage = .seasonal }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(appState.carePage.isPrimaryPickerCase ? "More" : appState.carePage.title)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                ForEach(CarePage.allCases) { value in
+                    Button {
+                        appState.carePage = value
+                    } label: {
+                        if appState.carePage == value {
+                            Label(value.title, systemImage: "checkmark")
+                        } else {
+                            Text(value.title)
+                        }
+                    }
                 }
-                .font(FaloTypography.caption)
-                .foregroundStyle(
-                    appState.carePage.isPrimaryPickerCase
-                        ? .secondary
-                        : Color.accentColor
-                )
+            } label: {
+                HStack(spacing: FaloSpacing.xSmall) {
+                    Text(appState.carePage.title)
+                        .font(FaloTypography.body.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
             .menuStyle(.borderlessButton)
+            .accessibilityLabel("Care page")
+            .accessibilityValue(appState.carePage.title)
 
             Spacer(minLength: 0)
         }

@@ -4,7 +4,7 @@
 //
 //  Physical place a Tree lives. Canonical shared domain (macOS + iOS).
 //  JSON keys match Mac `LocationReference` / `Database/Locations.json`.
-//  Shape only — no UI, Garden picker, map, or environment.
+//  Shape only — no UI, Garden picker, or map.
 //
 
 import Foundation
@@ -20,8 +20,14 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
     var notes: String
     var sortOrder: Int
     var isActive: Bool
+    /// True for curated Bonsai World master locations. Grower-created rows stay false.
+    var isSystemSeed: Bool
     /// Map pin owned by this Location. Trees never store coordinates.
     var geographicPosition: GeographicPosition?
+    /// Environmental attributes for Growing Intelligence (Care Weather / Heat watch).
+    var environment: LocationEnvironmentProfile
+    /// Calendar year when the greenhouse spring heat / vent check was marked done (nil = not done).
+    var greenhouseSpringCheckYear: Int?
 
     init(
         id: UUID = UUID(),
@@ -32,7 +38,10 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
         notes: String = "",
         sortOrder: Int,
         isActive: Bool = true,
-        geographicPosition: GeographicPosition? = nil
+        isSystemSeed: Bool = false,
+        geographicPosition: GeographicPosition? = nil,
+        environment: LocationEnvironmentProfile = .unset,
+        greenhouseSpringCheckYear: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -42,7 +51,10 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
         self.notes = notes
         self.sortOrder = sortOrder
         self.isActive = isActive
+        self.isSystemSeed = isSystemSeed
         self.geographicPosition = geographicPosition
+        self.environment = environment
+        self.greenhouseSpringCheckYear = greenhouseSpringCheckYear
     }
 
     var latitude: Double? { geographicPosition?.latitude }
@@ -50,7 +62,7 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, gardenID, locationTypeID, locationDescription, notes
-        case sortOrder, isActive, geographicPosition
+        case sortOrder, isActive, isSystemSeed, geographicPosition, environment, greenhouseSpringCheckYear
     }
 
     init(from decoder: Decoder) throws {
@@ -63,7 +75,10 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
         notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
         sortOrder = try container.decode(Int.self, forKey: .sortOrder)
         isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
+        isSystemSeed = try container.decodeIfPresent(Bool.self, forKey: .isSystemSeed) ?? false
         geographicPosition = try container.decodeIfPresent(GeographicPosition.self, forKey: .geographicPosition)
+        environment = try container.decodeIfPresent(LocationEnvironmentProfile.self, forKey: .environment) ?? .unset
+        greenhouseSpringCheckYear = try container.decodeIfPresent(Int.self, forKey: .greenhouseSpringCheckYear)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -76,6 +91,9 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
         try container.encode(notes, forKey: .notes)
         try container.encode(sortOrder, forKey: .sortOrder)
         try container.encode(isActive, forKey: .isActive)
+        try container.encode(isSystemSeed, forKey: .isSystemSeed)
         try container.encodeIfPresent(geographicPosition, forKey: .geographicPosition)
+        try container.encode(environment, forKey: .environment)
+        try container.encodeIfPresent(greenhouseSpringCheckYear, forKey: .greenhouseSpringCheckYear)
     }
 }

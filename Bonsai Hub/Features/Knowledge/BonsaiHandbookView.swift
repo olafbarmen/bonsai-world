@@ -70,7 +70,7 @@ struct BonsaiHandbookView: View {
                 }
             }
         }
-        .listStyle(.sidebar)
+        .faloWarmContentList()
     }
 
     private var searchResultsList: some View {
@@ -93,7 +93,7 @@ struct BonsaiHandbookView: View {
             }
             .buttonStyle(.plain)
         }
-        .listStyle(.sidebar)
+        .faloWarmContentList()
     }
 
     @ViewBuilder

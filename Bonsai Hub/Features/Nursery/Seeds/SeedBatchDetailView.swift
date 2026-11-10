@@ -37,9 +37,17 @@ struct SeedBatchDetailView: View {
     @State private var showSurvive = false
     @State private var showSeparate = false
     @State private var showCreateTrees = false
+    @State private var confirmDelete = false
+    @State private var isEditing = false
+    @State private var editDraft: SeedBatchEditDraft?
 
     private var batch: SeedBatch? {
         seedBatchService.batch(id: batchID)
+    }
+
+    private var allowsEditing: Bool {
+        guard let batch else { return false }
+        return batch.stage.isActive
     }
 
     private var profile: SpeciesStratificationProfile? {
@@ -72,6 +80,18 @@ struct SeedBatchDetailView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+        .confirmationDialog(
+            "Delete this seed batch?",
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Seed Batch", role: .destructive) {
+                deleteSelectedBatch()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes this batch permanently. Created Trees stay. Prefer Mark Failed when the batch simply did not succeed.")
+        }
     }
 
     @ViewBuilder
@@ -79,22 +99,53 @@ struct SeedBatchDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
                 header(batch)
-                lifecycleIndicator(batch)
-                nextAction(batch)
-                summary(batch)
-                metrics(batch)
-                scientificVsUser(batch)
-                actions(batch)
-                timeline(batch)
+                if let profile {
+                    CareTwoColumnLayout {
+                        batchWorkColumn(batch)
+                    } secondary: {
+                        SpeciesStratificationProfileDetailView(
+                            profile: profile,
+                            showsStartAction: false
+                        )
+                    }
+                } else {
+                    batchWorkColumn(batch)
+                    DetailCard(title: "Species guidance") {
+                        Text("No stratification profile matched this batch. Open Settings → Bonsai Knowledge → Seed Stratification to browse the catalog.")
+                            .font(FaloTypography.body)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .padding(FaloSpacing.xLarge)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: 1100, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .faloScrollSurface()
-        .onAppear { consumePendingQuickAction() }
+        .faloWorkspaceCanvas()
+        .onAppear {
+            if appState.isEditingSeedBatch, !isEditing, let current = self.batch {
+                editDraft = SeedBatchEditDraft(batch: current)
+                isEditing = true
+            }
+            consumePendingQuickAction()
+        }
         .onChange(of: appState.pendingSeedBatchQuickAction) { _, _ in
             consumePendingQuickAction()
+        }
+        .onChange(of: appState.isEditingSeedBatch) { _, editing in
+            if editing, !isEditing, let current = self.batch {
+                editDraft = SeedBatchEditDraft(batch: current)
+                isEditing = true
+            } else if !editing, isEditing {
+                isEditing = false
+                editDraft = nil
+            }
+        }
+        .onChange(of: batchID) { _, _ in
+            isEditing = false
+            editDraft = nil
+            appState.isEditingSeedBatch = false
         }
         .sheet(isPresented: $showStartStrat) { startStratSheet(batch) }
         .sheet(isPresented: $showChangeTime) { changeTimeSheet(batch) }
@@ -103,6 +154,19 @@ struct SeedBatchDetailView: View {
         .sheet(isPresented: $showSurvive) { surviveSheet(batch) }
         .sheet(isPresented: $showSeparate) { separateSheet(batch) }
         .sheet(isPresented: $showCreateTrees) { createTreesSheet(batch) }
+    }
+
+    @ViewBuilder
+    private func batchWorkColumn(_ batch: SeedBatch) -> some View {
+        identityCard(batch)
+        notesCard(batch)
+        lifecycleIndicator(batch)
+        nextAction(batch)
+        summary(batch)
+        metrics(batch)
+        scientificVsUser(batch)
+        actions(batch)
+        timeline(batch)
     }
 
     private func consumePendingQuickAction() {
@@ -114,6 +178,10 @@ struct SeedBatchDetailView: View {
     private func handle(_ command: SeedBatchQuickActionCommand) {
         guard let batch else { return }
         switch command {
+        case .editBatch:
+            beginEditing()
+        case .finishEdit:
+            finishEditing()
         case .startStratification:
             showStartStrat = true
         case .skipToReadyToSow:
@@ -150,19 +218,134 @@ struct SeedBatchDetailView: View {
             showCreateTrees = true
         case .markFailed:
             run { _ = try seedBatchService.markFailed(batchID: batch.id, notes: "Marked failed by grower") }
+        case .deleteBatch:
+            confirmDelete = true
+        }
+    }
+
+    private func deleteSelectedBatch() {
+        guard let batch else { return }
+        do {
+            try seedBatchService.deleteBatch(id: batch.id)
+            appState.isEditingSeedBatch = false
+            appState.selectedSeedBatchID = nil
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
     private func header(_ batch: SeedBatch) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-            Text(batch.botanicalName)
+            Text(SeedBatchPresentation.title(for: batch))
                 .font(FaloTypography.headline)
+            if SeedBatchPresentation.nicknameIfPresent(for: batch) != nil {
+                Text(batch.botanicalName)
+                    .font(FaloTypography.body)
+                    .foregroundStyle(.secondary)
+            }
             Text(batch.commonName.isEmpty ? batch.batchCode : "\(batch.commonName) · \(batch.batchCode)")
                 .font(FaloTypography.body)
                 .foregroundStyle(.secondary)
             Text("\(batch.initialSeedCount) seeds")
                 .font(FaloCardTypography.fieldValue)
         }
+    }
+
+    private func beginEditing() {
+        guard allowsEditing, let batch else { return }
+        editDraft = SeedBatchEditDraft(batch: batch)
+        isEditing = true
+        appState.isEditingSeedBatch = true
+    }
+
+    private func finishEditing() {
+        guard isEditing, let draft = editDraft else {
+            isEditing = false
+            editDraft = nil
+            appState.isEditingSeedBatch = false
+            return
+        }
+        run {
+            _ = try seedBatchService.updateDetails(batchID: batchID, draft: draft)
+            isEditing = false
+            editDraft = nil
+            appState.isEditingSeedBatch = false
+        }
+    }
+
+    private func identityCard(_ batch: SeedBatch) -> some View {
+        DetailCard(title: "Identity") {
+            DetailLabeledRow(label: "Batch code", value: batch.batchCode, monospaced: true)
+            DetailLabeledRow(label: "Botanical Name", value: batch.botanicalName)
+                .help("Species identity from the stratification catalog")
+            if !batch.commonName.isEmpty {
+                DetailLabeledRow(label: "Common Name", value: batch.commonName)
+            }
+            if isEditing {
+                DetailEditableTextRow(
+                    label: "Nickname",
+                    text: draftString(\.nickname),
+                    help: "Optional personal name for this batch"
+                )
+                DetailEditableTextRow(label: "Source", text: draftString(\.source))
+                DetailEditableTextRow(
+                    label: "Seed year",
+                    text: Binding(
+                        get: { String(editDraft?.seedYear ?? batch.seedYear) },
+                        set: { editDraft?.seedYear = Int($0.filter(\.isNumber)) ?? batch.seedYear }
+                    )
+                )
+                DetailEditableTextRow(
+                    label: "Number of seeds",
+                    text: Binding(
+                        get: { String(editDraft?.initialSeedCount ?? batch.initialSeedCount) },
+                        set: { editDraft?.initialSeedCount = max(Int($0.filter(\.isNumber)) ?? batch.initialSeedCount, 1) }
+                    )
+                )
+                DetailEditableTextRow(label: "Container", text: draftString(\.containerDescription))
+                Picker("Location", selection: draftLocationID) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(referenceData.locations) { location in
+                        Text(location.name).tag(Optional(location.id))
+                    }
+                }
+            } else {
+                DetailLabeledRow(label: "Nickname", value: batch.nickname)
+                DetailLabeledRow(label: "Source", value: batch.source.isEmpty ? "—" : batch.source)
+                DetailLabeledRow(label: "Seed year", value: "\(batch.seedYear)")
+                if !batch.containerDescription.isEmpty {
+                    DetailLabeledRow(label: "Container", value: batch.containerDescription)
+                }
+            }
+        }
+    }
+
+    private func notesCard(_ batch: SeedBatch) -> some View {
+        TreeNotesSection(
+            text: Binding(
+                get: {
+                    if isEditing { return editDraft?.notes ?? batch.notes }
+                    return batch.notes
+                },
+                set: { editDraft?.notes = $0 }
+            ),
+            isEditing: isEditing,
+            layout: .standard
+        )
+    }
+
+    private func draftString(_ keyPath: WritableKeyPath<SeedBatchEditDraft, String>) -> Binding<String> {
+        Binding(
+            get: { editDraft?[keyPath: keyPath] ?? "" },
+            set: { editDraft?[keyPath: keyPath] = $0 }
+        )
+    }
+
+    private var draftLocationID: Binding<UUID?> {
+        Binding(
+            get: { editDraft?.locationID },
+            set: { editDraft?.locationID = $0 }
+        )
     }
 
     private func lifecycleIndicator(_ batch: SeedBatch) -> some View {
@@ -305,9 +488,30 @@ struct SeedBatchDetailView: View {
                     .buttonStyle(.bordered)
             }
         } else if let profile {
-            DetailCard(title: "Scientific recommendation") {
+            DetailCard(title: "Recommended process") {
                 DetailLabeledRow(label: "Treatment", value: profile.treatmentType.title)
+                if profile.soakingRequired || profile.soakStep != nil {
+                    DetailLabeledRow(
+                        label: "Soaking",
+                        value: profile.soakStep?.isOptional == true ? "Yes (optional)" : "Yes"
+                    )
+                }
+                if let warm = profile.warmStep {
+                    DetailLabeledRow(
+                        label: "Warm stratification",
+                        value: warm.durationLabel ?? warm.temperatureLabel ?? "See sequence"
+                    )
+                }
+                if let cold = profile.coldStep {
+                    DetailLabeledRow(
+                        label: "Cold stratification",
+                        value: cold.durationLabel ?? cold.temperatureLabel ?? "See sequence"
+                    )
+                }
                 Text(profile.confidenceLevel.title)
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(.secondary)
+                Text("Full sequence and notes are on the right.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(.secondary)
             }
@@ -317,6 +521,14 @@ struct SeedBatchDetailView: View {
     private func actions(_ batch: SeedBatch) -> some View {
         DetailCard(title: "Actions") {
             VStack(alignment: .leading, spacing: FaloSpacing.small) {
+                if allowsEditing {
+                    if isEditing {
+                        Button("Finish") { finishEditing() }
+                            .keyboardShortcut(.defaultAction)
+                    } else {
+                        Button("Edit Seed Batch") { beginEditing() }
+                    }
+                }
                 if batch.stage == .planned {
                     Button("Start Stratification") { handle(.startStratification) }
                     Button("Skip to Ready to Sow") { handle(.skipToReadyToSow) }
@@ -407,9 +619,32 @@ struct SeedBatchDetailView: View {
                             Text(location.name).tag(Optional(location.id))
                         }
                     }
-                    if let profile {
-                        Text("Recommended: \(profile.treatmentType.title)")
+                }
+                if let profile {
+                    Section("Catalog process") {
+                        Text(profile.treatmentType.title)
                             .foregroundStyle(.secondary)
+                        ForEach(profile.treatmentPhasesForStart) { step in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(step.type.title)
+                                    if step.isOptional {
+                                        Text("optional")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                if let days = step.durationLabel {
+                                    Text("Advised: \(days)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let temp = step.temperatureLabel {
+                                    Text(temp)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                 }
             }

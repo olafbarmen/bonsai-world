@@ -155,16 +155,43 @@ struct GardenEditorSheet: View {
 
     private var climateSection: some View {
         Section {
-            Picker("Hemisphere", selection: $draft.hemisphere) {
-                Text("Not Set").tag(GardenHemisphere?.none)
-                ForEach(GardenHemisphere.allCases) { hemisphere in
-                    Text(hemisphere.title).tag(Optional(hemisphere))
+            Text("Hemisphere")
+                .foregroundStyle(.secondary)
+            climateChoiceRow(
+                title: "Not Set",
+                isSelected: draft.hemisphere == nil
+            ) {
+                draft.hemisphere = nil
+                hemisphereFollowsPosition = false
+            }
+            ForEach(GardenHemisphere.allCases) { hemisphere in
+                climateChoiceRow(
+                    title: hemisphere.title,
+                    isSelected: draft.hemisphere == hemisphere,
+                    help: hemisphere == .southern
+                        ? "Southern shifts the year by six months."
+                        : nil
+                ) {
+                    draft.hemisphere = hemisphere
                 }
             }
-            Picker("Season", selection: $draft.season) {
-                Text("Not Set").tag(GardenSeason?.none)
-                ForEach(GardenSeason.allCases) { season in
-                    Text(season.title).tag(Optional(season))
+
+            Text("Season")
+                .foregroundStyle(.secondary)
+            climateChoiceRow(
+                title: "Not Set",
+                isSelected: draft.season == nil,
+                help: "Temperate is the Care Calendar baseline."
+            ) {
+                draft.season = nil
+            }
+            ForEach(GardenSeason.allCases) { season in
+                climateChoiceRow(
+                    title: season.title,
+                    isSelected: draft.season == season,
+                    help: season.summary
+                ) {
+                    draft.season = season
                 }
             }
         } header: {
@@ -176,6 +203,28 @@ struct GardenEditorSheet: View {
             ))
             .font(FaloTypography.caption)
         }
+    }
+
+    private func climateChoiceRow(
+        title: String,
+        isSelected: Bool,
+        help: String? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help ?? "")
     }
 
     private func openPositionEditor(preferAddressFraming: Bool) {

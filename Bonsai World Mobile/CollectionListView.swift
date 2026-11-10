@@ -74,7 +74,7 @@ struct CollectionListView: View {
             }
         }
         .navigationTitle("Collections")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New Collection") {
@@ -137,7 +137,7 @@ struct CollectionListView: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
-            .font(FaloTypography.body)
+            .font(FaloTypography.caption)
             .fontWeight(.semibold)
             .foregroundStyle(BonsaiWorldColors.textPrimary)
             .textCase(.none)
@@ -164,7 +164,8 @@ struct CollectionListView: View {
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                 Text(collection.name)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
+                    .fontWeight(.semibold)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                 if !description.isEmpty {
                     Text(description)

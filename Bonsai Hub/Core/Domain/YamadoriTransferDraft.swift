@@ -12,6 +12,15 @@ struct YamadoriCollectDraft: Hashable, Sendable {
     var collectionNotes: String = ""
 }
 
+/// Outcome of ``YamadoriService/markCollectedBatch``.
+struct YamadoriCollectBatchResult: Sendable {
+    var trees: [Tree]
+    var failures: [(code: String, message: String)]
+    var skippedAlreadyCollected: Int
+
+    var collectedCount: Int { trees.count }
+}
+
 /// Inputs for Move to My Trees (graduation). Location optional when updating an existing Tree.
 struct YamadoriTransferDraft: Hashable, Sendable {
     var locationID: UUID?

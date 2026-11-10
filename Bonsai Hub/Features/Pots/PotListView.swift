@@ -13,6 +13,7 @@ import SwiftUI
 enum PotListFilter: String, CaseIterable, Identifiable {
     case active
     case available
+    case reserved
     case inUse
     case sold
     case broken
@@ -25,6 +26,7 @@ enum PotListFilter: String, CaseIterable, Identifiable {
         switch self {
         case .active: "Active"
         case .available: "Available"
+        case .reserved: "Reserved"
         case .inUse: "In Use"
         case .sold: "Sold"
         case .broken: "Broken"
@@ -35,8 +37,9 @@ enum PotListFilter: String, CaseIterable, Identifiable {
 
     func matches(_ status: PotStatus) -> Bool {
         switch self {
-        case .active: status == .available || status == .inUse
+        case .active: status == .available || status == .reserved || status == .inUse
         case .available: status == .available
+        case .reserved: status == .reserved
         case .inUse: status == .inUse
         case .sold: status == .sold
         case .broken: status == .broken
@@ -53,8 +56,16 @@ struct PotListView: View {
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(TreeService.self) private var treeService
     @Environment(ImageService.self) private var imageService
+    @Environment(SeasonalPrepService.self) private var seasonalPrep
 
     @State private var filter: PotListFilter = .active
+
+    private var prepHintTasks: [CareTask] {
+        seasonalPrep.pendingPrepTasks().filter {
+            guard let kind = $0.libraryInventoryKind else { return false }
+            return SeasonalPrepNavigation.showsOnPots(kind)
+        }
+    }
 
     private var pots: [Pot] {
         potService.pots
@@ -71,6 +82,11 @@ struct PotListView: View {
 
         VStack(spacing: 0) {
             header
+            if !prepHintTasks.isEmpty {
+                SeasonalPrepHintBanner(tasks: prepHintTasks)
+                    .padding(.horizontal, FaloSpacing.medium)
+                    .padding(.bottom, FaloSpacing.small)
+            }
             Divider()
             List(pots, selection: $appState.selectedPotID) { pot in
                 PotListRow(
@@ -79,7 +95,7 @@ struct PotListView: View {
                     potType: pot.potTypeID.flatMap { referenceData.potType(id: $0) },
                     brand: pot.brandID.flatMap { referenceData.potBrand(id: $0) },
                     maker: pot.makerID.flatMap { referenceData.potMaker(id: $0) },
-                    linkedTreeName: pot.linkedTreeID.flatMap { treeService.getTree(id: $0) }.map(TreePresentation.registryLabel(for:)),
+                    linkedTreeName: potTreeName(for: pot),
                     sizeText: sizeSummary(for: pot),
                     imageService: imageService
                 )
@@ -112,6 +128,19 @@ struct PotListView: View {
     }
 
     private var header: some View {
+        GeometryReader { geo in
+            ScrollView(.horizontal) {
+                filterPicker
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: geo.size.width, alignment: .leading)
+            }
+            .scrollIndicators(.automatic, axes: .horizontal)
+        }
+        .frame(height: 24)
+        .padding(FaloSpacing.medium)
+    }
+
+    private var filterPicker: some View {
         Picker("Filter", selection: $filter) {
             ForEach(PotListFilter.allCases) { filter in
                 Text(filter.title).tag(filter)
@@ -119,7 +148,11 @@ struct PotListView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .padding(FaloSpacing.medium)
+    }
+
+    private func potTreeName(for pot: Pot) -> String? {
+        let treeID = pot.linkedTreeID ?? (pot.status == .reserved ? pot.reservedForTreeID : nil)
+        return treeID.flatMap { treeService.getTree(id: $0) }.map(TreePresentation.registryLabel(for:))
     }
 
     private func displayName(for pot: Pot) -> String {

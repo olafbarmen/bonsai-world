@@ -121,6 +121,10 @@ final class FertilizerBagsService {
     // MARK: - Tasks sync
 
     func syncFertilizerBagsTask(calendar: Calendar = .current, now: Date = .now) throws {
+        guard CareAutomationStore.isOn(CareTaskSystemKind.fertilizerBags.rawValue) else {
+            try taskService.deletePendingSystemTasks(kind: .fertilizerBags)
+            return
+        }
         let due = treesDueForReplace(calendar: calendar, now: now)
         let dueIDs = due.map(\.id)
 

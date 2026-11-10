@@ -44,6 +44,10 @@ struct TreePhotoManagerSection: View {
     var onSetPrimary: (UUID) -> Void = { _ in }
     var onUpdatePhotoMetadata: (UUID, String, Date) -> Void = { _, _, _ in }
     var onDeletePhoto: (UUID) -> Void = { _ in }
+    /// Current inventory pot, shown on the Pot line inside the photo box.
+    var assignedPotName: String? = nil
+    var assignedPotImageID: UUID? = nil
+    var onOpenAssignedPot: (() -> Void)? = nil
 
     private var resolvedMainAspectRatio: CGFloat {
         mainAspectRatio ?? Self.defaultMainAspectRatio
@@ -53,6 +57,8 @@ struct TreePhotoManagerSection: View {
     @Environment(\.openWindow) private var openWindow
 
     @State private var mainImage: Image?
+    /// True while the main preview load is in flight — avoids an endless spinner on failure.
+    @State private var isLoadingMain = false
     @State private var thumbnails: [UUID: Image] = [:]
     @State private var infoPhotoID: UUID?
     @State private var infoName: String = ""
@@ -90,8 +96,14 @@ struct TreePhotoManagerSection: View {
         .task(id: imageIDs) {
             await loadThumbnails()
         }
-        .task(id: selectedImageID) {
+        .task(id: "\(treeID.uuidString)-\(selectedImageID?.uuidString ?? "nil")") {
             await loadMainImage()
+        }
+        .onChange(of: treeID) { _, _ in
+            // Drop the previous tree's pixels immediately — async reload must not win a race.
+            mainImage = nil
+            isLoadingMain = false
+            thumbnails = [:]
         }
         .onChange(of: imageService.presentationRevision) { _, _ in
             thumbnails = [:]
@@ -150,6 +162,16 @@ struct TreePhotoManagerSection: View {
             }
             .frame(maxHeight: Self.filmstripMaxHeight)
             .faloScrollSurface()
+
+            if let assignedPotName {
+                TreeAssignedPotLine(
+                    name: assignedPotName,
+                    imageID: assignedPotImageID,
+                    onOpen: { onOpenAssignedPot?() }
+                )
+                .padding(.horizontal, FaloSpacing.small)
+                .padding(.bottom, FaloSpacing.small)
+            }
 
             if isEditing {
                 addImageButton
@@ -324,15 +346,21 @@ struct TreePhotoManagerSection: View {
             .overlay {
                 if selectedImageID == nil {
                     emptyPlaceholder
-                } else if mainImage == nil {
-                    ProgressView()
-                        .controlSize(.regular)
                 } else if let mainImage {
                     // Presentation crop is already framed — fit the whole result.
                     // Fill would re-crop a few pixels when aspect drifts slightly.
                     mainImage
                         .resizable()
                         .scaledToFit()
+                } else if isLoadingMain {
+                    ProgressView()
+                        .controlSize(.regular)
+                } else {
+                    // Catalog lists a photo, but bytes are missing or still downloading.
+                    Image(systemName: "photo")
+                        .font(.system(size: 36, weight: .regular))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.secondary)
                 }
             }
     }
@@ -439,15 +467,37 @@ struct TreePhotoManagerSection: View {
     private func loadMainImage() async {
         guard let selectedImageID else {
             mainImage = nil
+            isLoadingMain = false
             return
         }
+        // Never show another tree's selection, or an id that is not on this gallery.
+        guard imageIDs.contains(selectedImageID) else {
+            mainImage = nil
+            isLoadingMain = false
+            return
+        }
+        let loadingTreeID = treeID
+        let loadingImageID = selectedImageID
+        isLoadingMain = true
+        mainImage = nil
+        defer {
+            if loadingTreeID == treeID, loadingImageID == selectedImageID {
+                isLoadingMain = false
+            }
+        }
         do {
-            let nsImage = try await imageService.loadDisplayNSImage(for: selectedImageID, context: .treeThumbnail)
+            let nsImage = try await imageService.loadDisplayNSImage(
+                for: loadingImageID,
+                context: .treeThumbnail,
+                maxPixelSize: ImageDerivativeKind.preview.maxPixelSize
+            )
+            guard loadingTreeID == treeID, loadingImageID == selectedImageID else { return }
             let image = Image(nsImage: nsImage)
             mainImage = image
             // The strip uses the same pixels. A failed small load must not leave a hole under a photo that is already on screen.
-            thumbnails[selectedImageID] = image
+            thumbnails[loadingImageID] = image
         } catch {
+            guard loadingTreeID == treeID, loadingImageID == selectedImageID else { return }
             mainImage = nil
         }
     }
@@ -468,12 +518,59 @@ struct TreePhotoManagerSection: View {
     }
 
     private func thumbnailImage(for imageID: UUID) async -> Image? {
-        if let first = try? await imageService.loadDisplayNSImage(for: imageID, context: .treeThumbnail) {
+        if let first = try? await imageService.loadDisplayNSImage(
+            for: imageID,
+            context: .treeThumbnail,
+            maxPixelSize: ImageDerivativeKind.thumbnail.maxPixelSize
+        ) {
             return Image(nsImage: first)
         }
-        if let second = try? await imageService.loadDisplayNSImage(for: imageID, context: .treeThumbnail) {
-            return Image(nsImage: second)
-        }
         return nil
+    }
+}
+
+/// Pot line inside the tree photo box. Photo when the pot has one, otherwise a symbol with the pot name under it.
+struct TreeAssignedPotLine: View {
+    let name: String
+    var imageID: UUID?
+    var onOpen: () -> Void = {}
+
+    @Environment(ImageService.self) private var imageService
+
+    var body: some View {
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                Text("Pot")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+
+                if imageID != nil {
+                    TreeListThumbnail(
+                        imageID: imageID,
+                        imageService: imageService,
+                        width: 48,
+                        height: 64,
+                        placeholderSystemImage: "shippingbox.fill"
+                    )
+                } else {
+                    VStack(spacing: FaloSpacing.xSmall) {
+                        Image(systemName: "shippingbox.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        Text(name)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textPrimary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(width: 72)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Pot, \(name)")
+        .accessibilityHint("Opens this pot")
     }
 }

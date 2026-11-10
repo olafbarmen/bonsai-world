@@ -144,12 +144,22 @@ final class ImageImportService {
             data: data,
             fileExtension: ext
         )
+        Self.writeDerivatives(storage: storage, id: id, originalData: data)
 
         if asPrimary {
             imageCatalog.clearPrimaryFlags()
         }
         imageCatalog.upsert(asset)
         return asset
+    }
+
+    /// Writes Thumbnail + Preview next to the Original (best-effort).
+    static func writeDerivatives(storage: StorageService, id: UUID, originalData: Data) {
+        let assetID = StorageAssetID(id)
+        for kind in [ImageDerivativeKind.thumbnail, .preview] {
+            guard let jpeg = ImageDerivativeEncoder.jpegData(from: originalData, kind: kind) else { continue }
+            try? storage.saveImageDerivative(id: assetID, kind: kind, data: jpeg)
+        }
     }
 
     func importImage(from source: ImageDropSource, asPrimary: Bool) async throws -> ImageAsset {

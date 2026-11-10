@@ -19,6 +19,9 @@ final class ImagePreviewData {
     /// Called after catalog mutations so ``ImageService`` can notify Gallery.
     var onCatalogChanged: (() -> Void)?
 
+    /// `true` after a successful decode of Images/Catalog.json (may be empty).
+    private(set) var didLoadFromDisk = false
+
     private weak var storage: StorageService?
 
     init(assets: [ImageAsset] = ImagePreviewSeed.all, storage: StorageService? = nil) {
@@ -127,6 +130,7 @@ final class ImagePreviewData {
             decoder.dateDecodingStrategy = .iso8601
             let decoded = try decoder.decode([ImageAsset].self, from: data)
             assets = Dictionary(uniqueKeysWithValues: decoded.map { ($0.id, $0) })
+            didLoadFromDisk = true
         } catch {
             // Keep in-memory catalog if disk catalog is missing or corrupt.
         }

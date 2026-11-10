@@ -39,3 +39,21 @@ DERIVED_DATA_PATH="/path/to/DerivedData" ./Scripts/build_and_launch.sh
 ```
 
 `DEVELOPER_DIR` defaults to `/Applications/Xcode.app/Contents/Developer`.
+
+## iOS Simulator (shared iCloud library)
+
+A new Simulator / iOS runtime starts with an empty Mobile Documents folder, so Bonsai World
+looks “empty” or spins on “Opening iCloud library”. Sync the Mac iCloud package first:
+
+| Script | Purpose |
+|--------|---------|
+| `Scripts/sync_sim_icloud_library.sh` | Copy Mac iCloud library → booted Simulator Mobile Documents |
+| `Scripts/build_and_launch_ios_sim.sh` | Sync + build + install + launch Bonsai World on sim |
+
+```bash
+# After creating/updating a Simulator runtime
+./Scripts/sync_sim_icloud_library.sh
+
+# Or build + launch in one step
+./Scripts/build_and_launch_ios_sim.sh
+```

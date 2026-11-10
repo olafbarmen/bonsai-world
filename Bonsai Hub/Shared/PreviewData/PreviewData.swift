@@ -252,9 +252,7 @@ final class PreviewData {
 
         do {
             let data = try Data(contentsOf: url)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(LibraryTreesFile.self, from: data).trees
+            return try LibraryTreesCatalog.decode(data)
         } catch {
             preconditionFailure("Failed to decode OlafDevelopmentTrees.json: \(error)")
         }

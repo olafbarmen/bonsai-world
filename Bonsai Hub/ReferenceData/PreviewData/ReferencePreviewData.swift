@@ -12,7 +12,7 @@ import Observation
 /// In-memory Reference Data catalog composed from typed PreviewData files.
 @Observable
 @MainActor
-final class ReferencePreviewData {
+final class ReferencePreviewData: BotanicalMutableStore {
     var genus: [Genus]
     var species: [Species]
     var cultivars: [Cultivar]

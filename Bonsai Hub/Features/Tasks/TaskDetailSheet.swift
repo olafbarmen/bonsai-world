@@ -30,6 +30,8 @@ struct TaskDetailSheet: View {
     @Environment(AppState.self) private var appState
 
     @State private var editSubject: EditTaskSheet.Subject?
+    @State private var isPotPickerPresented = false
+    @State private var potError: String?
     @State private var editChecklistTreeID: UUID?
     @State private var confirmDelete = false
     @State private var checklistError: String?
@@ -140,6 +142,18 @@ struct TaskDetailSheet: View {
                                 appState.presentSoilStocktake()
                             }
                             .buttonStyle(.borderless)
+                        }
+                    } else if let kind = occurrence.libraryInventoryKind, kind.isSeasonalPrep {
+                        VStack(alignment: .leading, spacing: FaloSpacing.small) {
+                            Text("Library prep")
+                                .foregroundStyle(.secondary)
+                            ForEach(SeasonalPrepNavigation.routes(for: kind), id: \.self) { route in
+                                Button(SeasonalPrepNavigation.buttonTitle(for: route)) {
+                                    dismiss()
+                                    appState.selectSection(route)
+                                }
+                                .buttonStyle(.borderless)
+                            }
                         }
                     } else if occurrence.seedBatchID != nil {
                         HStack {
@@ -273,6 +287,24 @@ struct TaskDetailSheet: View {
                     }
                 }
 
+                if canAssignRepotPot {
+                    Section("Pot") {
+                        if let plannedPot {
+                            LabeledContent("Reserved") {
+                                Text(plannedPotTitle(plannedPot))
+                            }
+                            Button("Change Pot") { isPotPickerPresented = true }
+                            Button("Remove Pot", role: .destructive) {
+                                setPlannedPot(nil)
+                            }
+                        } else {
+                            Text("No pot reserved for this repotting.")
+                                .foregroundStyle(.secondary)
+                            Button("Assign Pot") { isPotPickerPresented = true }
+                        }
+                    }
+                }
+
                 if !isWinterCareChecklist {
                     Section("Instructions") {
                         if notes.isEmpty {
@@ -341,8 +373,56 @@ struct TaskDetailSheet: View {
                     dismiss()
                 }
             }
+            .sheet(isPresented: $isPotPickerPresented) {
+                if let treeID = occurrence.treeID {
+                    TreeAssignPotSheet(treeID: treeID, excludingPotID: plannedPot?.id) { potID in
+                        setPlannedPot(potID)
+                    }
+                }
+            }
+            .alert(
+                "Couldn't Assign Pot",
+                isPresented: Binding(
+                    get: { potError != nil },
+                    set: { if !$0 { potError = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) { potError = nil }
+            } message: {
+                Text(potError ?? "")
+            }
         }
         .frame(minWidth: 460, minHeight: 480)
+    }
+
+    private var canAssignRepotPot: Bool {
+        guard workType?.name.localizedCaseInsensitiveContains("repot") == true else { return false }
+        guard occurrence.treeID != nil else { return false }
+        if let oneOffTask { return oneOffTask.treeIDs.count == 1 && oneOffTask.status == .pending }
+        return schedule != nil
+    }
+
+    private var plannedPot: Pot? {
+        taskService.plannedPot(for: occurrence)
+    }
+
+    private func plannedPotTitle(_ pot: Pot) -> String {
+        let trimmed = pot.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Untitled Pot" : trimmed
+    }
+
+    private func setPlannedPot(_ potID: UUID?) {
+        do {
+            switch occurrence.source {
+            case .task(let task):
+                try taskService.setPlannedPot(potID, forTask: task.id)
+            case .schedule(let scheduleID):
+                guard let treeID = occurrence.treeID else { return }
+                try taskService.setPlannedPot(potID, forSchedule: scheduleID, treeID: treeID)
+            }
+        } catch {
+            potError = error.localizedDescription
+        }
     }
 
     private var primaryCompleteTitle: String {

@@ -13,6 +13,7 @@ struct DashboardView: View {
     @Environment(\.faloShellProvidesLeadingInset) private var shellProvidesLeadingInset
 
     private var profile: FaloAdaptiveWorkspaceProfile { .dashboard }
+    private let scrollTopID = "dashboard-scroll-top"
 
     var body: some View {
         GeometryReader { geometry in
@@ -29,25 +30,31 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 0) {
                 stickyHeader(leadingInset: leadingInset, trailingInset: trailingInset, pageInset: pageInset)
 
-                ScrollView(.vertical, showsIndicators: true) {
-                    Group {
-                        if needsHorizontalScroll {
-                            ScrollView(.horizontal, showsIndicators: true) {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: true) {
+                        Group {
+                            if needsHorizontalScroll {
+                                ScrollView(.horizontal, showsIndicators: true) {
+                                    cardStack(contentWidth: contentWidth)
+                                        .padding(.leading, leadingInset)
+                                        .padding(.trailing, trailingInset)
+                                        .padding(.bottom, pageInset)
+                                }
+                            } else {
                                 cardStack(contentWidth: contentWidth)
                                     .padding(.leading, leadingInset)
                                     .padding(.trailing, trailingInset)
                                     .padding(.bottom, pageInset)
                             }
-                        } else {
-                            cardStack(contentWidth: contentWidth)
-                                .padding(.leading, leadingInset)
-                                .padding(.trailing, trailingInset)
-                                .padding(.bottom, pageInset)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(scrollTopID)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .faloScrollSurface()
+                    .onAppear {
+                        proxy.scrollTo(scrollTopID, anchor: .top)
+                    }
                 }
-                .faloScrollSurface()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -93,26 +100,35 @@ private struct DashboardAdaptiveContent: View {
             DashboardStatStrip()
                 .frame(width: contentWidth, alignment: .topLeading)
 
+            // Alerts grows so Tasks sits on the Care Calendar baseline. Only cardGap separates cards.
             row {
-                CareCalendarDashboardCard(fillsRowHeight: true).frame(width: columnWidth)
-                TasksDashboardCard(prominence: .primary, fillsRowHeight: true).frame(width: columnWidth)
+                VStack(alignment: .leading, spacing: gap) {
+                    AlertsDashboardCard(prominence: .primary, fillsRowHeight: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    TasksDashboardCard(prominence: .primary)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(minWidth: columnWidth, maxWidth: columnWidth, maxHeight: .infinity, alignment: .topLeading)
+
+                CareCalendarDashboardCard(fillsRowHeight: true)
+                    .frame(minWidth: columnWidth, maxWidth: columnWidth, maxHeight: .infinity, alignment: .topLeading)
             }
             row {
-                TreesAttentionDashboardCard(fillsRowHeight: true).frame(width: columnWidth)
-                AlertsDashboardCard(prominence: .primary, fillsRowHeight: true).frame(width: columnWidth)
+                TreesAttentionDashboardCard(fillsRowHeight: true)
+                    .frame(minWidth: columnWidth, maxWidth: columnWidth, maxHeight: .infinity, alignment: .topLeading)
+                InventoryAlertsDashboardCard(fillsRowHeight: true)
+                    .frame(minWidth: columnWidth, maxWidth: columnWidth, maxHeight: .infinity, alignment: .topLeading)
             }
             row {
-                WeatherDashboardCard(fillsRowHeight: true).frame(width: columnWidth)
-                LibraryDashboardCard(fillsRowHeight: true).frame(width: columnWidth)
+                WeatherDashboardCard(fillsRowHeight: true)
+                    .frame(minWidth: columnWidth, maxWidth: columnWidth, maxHeight: .infinity, alignment: .topLeading)
+                LibraryDashboardCard(fillsRowHeight: true)
+                    .frame(minWidth: columnWidth, maxWidth: columnWidth, maxHeight: .infinity, alignment: .topLeading)
             }
-            row {
-                UpcomingDashboardCard(prominence: .secondary, fillsRowHeight: true).frame(width: columnWidth)
-                InventoryAlertsDashboardCard(fillsRowHeight: true).frame(width: columnWidth)
-            }
-            row {
-                ShapingInProgressDashboardCard(fillsRowHeight: true).frame(width: columnWidth)
-                CollectionOverviewDashboardCard(fillsRowHeight: true).frame(width: columnWidth)
-            }
+            ShapingInProgressDashboardCard(fillsRowHeight: false)
+                .frame(width: contentWidth, alignment: .topLeading)
+            CollectionOverviewDashboardCard()
+                .frame(width: contentWidth, alignment: .topLeading)
             DashboardKnowledgeCard()
                 .frame(width: contentWidth, alignment: .topLeading)
         }

@@ -506,11 +506,12 @@ private struct TasksWorkspaceContent: View {
                     selectedOccurrenceIDs = selectableIDs
                 }
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.bordered)
 
             Button("Complete selected\(selectedCount > 0 ? " (\(selectedCount))" : "")") {
                 onCompleteSelected()
             }
+            .buttonStyle(.bordered)
             .disabled(selectedCount == 0)
         }
         .font(FaloTypography.caption)
@@ -554,6 +555,9 @@ private struct TasksWorkspaceContent: View {
     private func subjectName(for occurrence: TaskOccurrence) -> String {
         if occurrence.libraryInventoryKind == .soilStocktake {
             return "Soil"
+        }
+        if let kind = occurrence.libraryInventoryKind, kind.isSeasonalPrep {
+            return "Library prep"
         }
         if let seedBatchID = occurrence.seedBatchID {
             if let batch = seedBatchService.batch(id: seedBatchID) {

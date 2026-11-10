@@ -18,7 +18,7 @@ struct MobileMoreView: View {
                 } label: {
                     HStack {
                         Label("Settings", systemImage: "gearshape")
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
@@ -42,7 +42,7 @@ struct MobileMoreView: View {
         .scrollContentBackground(.hidden)
         .background(BonsaiWorldColors.canvas)
         .navigationTitle("More")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

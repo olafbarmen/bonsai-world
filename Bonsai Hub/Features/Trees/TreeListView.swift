@@ -97,6 +97,7 @@ struct TreeListView: View {
     @Environment(ImageService.self) private var imageService
     @Environment(PotService.self) private var potService
     @Environment(WorkService.self) private var workService
+    @Environment(YamadoriService.self) private var yamadoriService
 
     /// Must be `@State` value (not a class) so header sort redraws the rows.
     @State private var sortOrder: [KeyPathComparator<TreeListRow>] = []
@@ -105,12 +106,24 @@ struct TreeListView: View {
     @State private var formerSelection: Set<Tree.ID> = []
     /// True while syncing Table selection from AppState (ignore Table → AppState echoes).
     @State private var isApplyingExternalSelection = false
+    /// After first appear sync — ignore the Table’s initial empty selection bind.
+    @State private var hasCompletedInitialSelectionSync = false
     /// One list at a time — Former Trees no longer shares a split with My Trees.
     @State private var listPopulation: TreeListPopulation = .myTrees
+    /// Filters the visible table (bonsai name, botanical name, nickname).
+    @State private var searchText = ""
 
     private enum TreeListPopulation: Hashable {
         case myTrees
         case formerTrees
+    }
+
+    private var trimmedSearch: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasActiveSearch: Bool {
+        !trimmedSearch.isEmpty
     }
 
     var body: some View {
@@ -157,6 +170,31 @@ struct TreeListView: View {
         .padding(.horizontal, FaloSpacing.small)
     }
 
+    /// Same rhythm as Species Library — lupp + plain field above the table.
+    private var listSearchField: some View {
+        HStack(spacing: FaloSpacing.small) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(BonsaiWorldColors.textTertiary)
+                .accessibilityHidden(true)
+            TextField("Search", text: $searchText)
+                .textFieldStyle(.plain)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                .accessibilityLabel("Search")
+            if hasActiveSearch {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(BonsaiWorldColors.textTertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, FaloSpacing.xLarge)
+        .padding(.bottom, FaloSpacing.medium)
+    }
+
     /// Same chrome as Tree Detail Overview/Shaping (label + fixed-width segments).
     private var populationPicker: some View {
         WorkspaceSegmentPickerChrome(
@@ -177,8 +215,21 @@ struct TreeListView: View {
     }
 
     /// Each Table scrolls itself (no outer ScrollView + scrollDisabled — that hid the first row).
+    /// Garden uses Settings column prefs. Yamadori scopes insert Trip after Botanical Name.
+    private var visibleColumnsForTable: [TreeListColumnID] {
+        var ids = columnConfiguration.visibleColumnIDs.filter { $0 != .trip }
+        if scope == .yamadoriNursery || scope == .yamadoriTransferred {
+            if let botanical = ids.firstIndex(of: .botanicalName) {
+                ids.insert(.trip, at: botanical + 1)
+            } else {
+                ids.insert(.trip, at: 0)
+            }
+        }
+        return ids
+    }
+
     private var listsScroll: some View {
-        let minWidth = Self.tableMinimumWidth(for: columnConfiguration.visibleColumnIDs)
+        let minWidth = Self.tableMinimumWidth(for: visibleColumnsForTable)
         let showingFormer = canShowFormerPopulation && listPopulation == .formerTrees
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -200,13 +251,17 @@ struct TreeListView: View {
                     .accessibilityAddTraits(.isHeader)
             }
 
+            listSearchField
+
             if showingFormer {
                 listBlock(
                     title: scope.formerSectionTitle ?? "Former Trees",
                     subtitle: scope.formerSectionSubtitle,
                     rows: sortedFormerRows,
                     selection: $formerSelection,
-                    emptyMessage: "No former trees yet."
+                    emptyMessage: hasActiveSearch
+                        ? "Nothing matches “\(trimmedSearch)”."
+                        : "No former trees yet."
                 )
             } else {
                 listBlock(
@@ -214,14 +269,30 @@ struct TreeListView: View {
                     subtitle: nil,
                     rows: sortedInCareRows,
                     selection: $inCareSelection,
-                    emptyMessage: scope.emptyInCareMessage
+                    emptyMessage: hasActiveSearch
+                        ? "Nothing matches “\(trimmedSearch)”."
+                        : (appState.selectedSection == .shaping
+                            ? "Open an existing tree and use Create Task in its Shaping box."
+                            : scope.emptyInCareMessage)
                 )
             }
         }
+        // Pin header to the top of the VSplit list pane; only the table grows.
         .frame(minWidth: minWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .faloScrollSurface()
         .onAppear {
             syncTableSelectionFromAppState()
+            hasCompletedInitialSelectionSync = true
+            treeService.pruneOrphanGalleryImages(
+                isCatalogued: imageService.isCatalogued,
+                catalogIsReady: imageService.isCatalogReadyForOrphanPrune
+            )
+        }
+        .onChange(of: imageService.catalogRevision) { _, _ in
+            treeService.pruneOrphanGalleryImages(
+                isCatalogued: imageService.isCatalogued,
+                catalogIsReady: imageService.isCatalogReadyForOrphanPrune
+            )
         }
         .onChange(of: appState.selectedTreeID) { _, _ in
             syncTableSelectionFromAppState()
@@ -291,7 +362,7 @@ struct TreeListView: View {
         _ rows: [TreeListRow],
         selection: Binding<Set<Tree.ID>>
     ) -> some View {
-        let visibleColumns = columnConfiguration.visibleColumnIDs
+        let visibleColumns = visibleColumnsForTable
         return Table(rows, selection: selection, sortOrder: $sortOrder) {
             // Indexed optionals (not ForEach) so column order follows configuration
             // without TableColumnBuilder / ForEach overload ambiguity.
@@ -303,6 +374,7 @@ struct TreeListView: View {
             tableColumn(at: 5, visibleColumns: visibleColumns)
             tableColumn(at: 6, visibleColumns: visibleColumns)
             tableColumn(at: 7, visibleColumns: visibleColumns)
+            tableColumn(at: 8, visibleColumns: visibleColumns)
         }
         // CF1 — system selection + system zebra only (no custom row chrome).
         .tableStyle(.inset(alternatesRowBackgrounds: true))
@@ -419,6 +491,8 @@ struct TreeListView: View {
             return
         }
         // Cleared by user (not by selecting the other table).
+        // Ignore the Table’s initial empty bind before the first AppState sync.
+        guard hasCompletedInitialSelectionSync else { return }
         guard other.wrappedValue.isEmpty else { return }
         Task { @MainActor in
             guard appState.selectedTreeID != nil else { return }
@@ -480,6 +554,11 @@ struct TreeListView: View {
         switch columnID {
         case .botanicalName:
             TableColumn(columnID.title, value: \TreeListRow.botanicalName, comparator: .localizedStandard) { row in
+                columnCell(columnID, row: row)
+            }
+            .width(min: columnID.minimumWidth, max: .infinity)
+        case .trip:
+            TableColumn(columnID.title, value: \TreeListRow.tripName, comparator: .localizedStandard) { row in
                 columnCell(columnID, row: row)
             }
             .width(min: columnID.minimumWidth, max: .infinity)
@@ -548,6 +627,12 @@ struct TreeListView: View {
                 .accessibilityLabel(row.lastRepotLabel == FaloDisplayValue.empty
                     ? "Last Repot, none recorded"
                     : "Last Repot, \(row.lastRepotLabel)")
+        } else if columnID == .trip {
+            Text(row.tripName)
+                .font(FaloTypography.body)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(row.tree.isInCare ? 1 : 0.72)
         } else {
             TreeListColumnCell(
                 columnID: columnID,
@@ -559,28 +644,58 @@ struct TreeListView: View {
         }
     }
 
+    private func listTripTitle(for tree: Tree) -> String {
+        guard let findID = tree.sourceYamadoriID,
+              let find = yamadoriService.getFind(id: findID),
+              let trip = yamadoriService.getYamadori(id: find.yamadoriID)
+        else { return FaloDisplayValue.empty }
+        let trimmed = trip.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if !trip.locationDescription.isEmpty { return trip.locationDescription }
+        return FaloDisplayValue.empty
+    }
+
     private var inCareRows: [TreeListRow] {
         _ = workService.revision
-        return scopedInCareTrees.map {
-            TreeListRow(
-                tree: $0,
-                referenceData: referenceData,
-                potService: potService,
-                workService: workService
-            )
-        }
+        return scopedInCareTrees
+            .filter(treeMatchesSearch)
+            .map {
+                TreeListRow(
+                    tree: $0,
+                    referenceData: referenceData,
+                    potService: potService,
+                    workService: workService,
+                    tripName: listTripTitle(for: $0)
+                )
+            }
     }
 
     private var formerRows: [TreeListRow] {
         _ = workService.revision
-        return scopedFormerTrees.map {
-            TreeListRow(
-                tree: $0,
-                referenceData: referenceData,
-                potService: potService,
-                workService: workService
-            )
+        return scopedFormerTrees
+            .filter(treeMatchesSearch)
+            .map {
+                TreeListRow(
+                    tree: $0,
+                    referenceData: referenceData,
+                    potService: potService,
+                    workService: workService,
+                    tripName: listTripTitle(for: $0)
+                )
+            }
+    }
+
+    private func treeMatchesSearch(_ tree: Tree) -> Bool {
+        guard hasActiveSearch else { return true }
+        let needle = trimmedSearch
+        if tree.bonsaiName.localizedStandardContains(needle)
+            || tree.botanicalName.localizedStandardContains(needle)
+            || tree.nickname.localizedStandardContains(needle)
+        {
+            return true
         }
+        let trip = listTripTitle(for: tree)
+        return trip != FaloDisplayValue.empty && trip.localizedStandardContains(needle)
     }
 
     private var scopedInCareTrees: [Tree] {
@@ -596,25 +711,33 @@ struct TreeListView: View {
             }
         }
         guard scope == .garden else { return base }
+        let filtered: [Tree]
         switch appState.treesOverviewFilter {
         case .none:
-            return base
+            filtered = base
         case .developmentStage:
             let stageIDs = DashboardCollectionSummary.developmentStageIDs(in: referenceData.treeStages)
-            return base.filter { DashboardCollectionSummary.isDevelopmentTree($0, developmentStageIDs: stageIDs) }
+            filtered = base.filter { DashboardCollectionSummary.isDevelopmentTree($0, developmentStageIDs: stageIDs) }
         case .withoutPhoto:
-            return base.filter(DashboardCollectionSummary.lacksPhoto)
+            filtered = base.filter(DashboardCollectionSummary.lacksPhoto)
         case .withoutStatus:
-            return base.filter(DashboardCollectionSummary.lacksTreeStage)
+            filtered = base.filter(DashboardCollectionSummary.lacksTreeStage)
         case .withoutSpecies:
-            return base.filter(DashboardCollectionSummary.lacksSpecies)
+            filtered = base.filter(DashboardCollectionSummary.lacksSpecies)
         }
+        return shapingList(filtered)
+    }
+
+    /// Shaping's tree list is only trees with at least one filled Shaping field.
+    private func shapingList(_ trees: [Tree]) -> [Tree] {
+        guard scope == .garden, appState.selectedSection == .shaping else { return trees }
+        return DashboardShapingTrees.matching(trees)
     }
 
     private var scopedFormerTrees: [Tree] {
         switch scope {
         case .garden:
-            treeService.treesFormer
+            shapingList(treeService.treesFormer)
         case .yamadoriNursery:
             treeService.treesFormer.filter { $0.sourceYamadoriID != nil && $0.yamadoriNursery }
         case .yamadoriTransferred:
@@ -663,7 +786,9 @@ struct TreeListView: View {
     private var overviewEmptyDescription: String {
         switch appState.treesOverviewFilter {
         case .none:
-            scope.emptyStateDescription
+            appState.selectedSection == .shaping
+                ? "Open an existing tree and use Create Task in its Shaping box."
+                : scope.emptyStateDescription
         case .developmentStage:
             "No trees in care match the Development Tree Stage. Clear the filter to see all trees."
         case .withoutPhoto, .withoutStatus, .withoutSpecies:
@@ -678,6 +803,7 @@ struct TreeListView: View {
 private struct TreeListRow: Identifiable, Sendable {
     let tree: Tree
     let botanicalName: String
+    let tripName: String
     let styleName: String
     let treeStageName: String
     let locationName: String
@@ -694,10 +820,12 @@ private struct TreeListRow: Identifiable, Sendable {
         tree: Tree,
         referenceData: ReferenceDataService,
         potService: PotService,
-        workService: WorkService
+        workService: WorkService,
+        tripName: String = FaloDisplayValue.empty
     ) {
         self.tree = tree
         botanicalName = FaloDisplayValue.text(tree.botanicalName)
+        self.tripName = tripName
         if let id = tree.styleID, let name = referenceData.style(id: id)?.name {
             styleName = name
         } else {
@@ -767,7 +895,7 @@ private struct TreeListColumnCell: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        case .age, .pot, .lastRepot:
+        case .age, .pot, .lastRepot, .trip:
             // Rendered by ``TreeListView/columnCell`` using ``TreeListRow`` values.
             EmptyView()
         }
@@ -817,7 +945,7 @@ private struct TreeIdentityCell: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: FaloSpacing.small) {
-            TreeListThumbnail(imageID: tree.listImageID, imageService: imageService)
+            TreeListThumbnail(imageID: imageService.listImageID(for: tree), imageService: imageService)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(botanicalLine)
@@ -847,7 +975,7 @@ private struct TreeIdentityCell: View {
     }
 
     private var accessibilityLabel: String {
-        let photo = tree.listImageID == nil ? "No photo" : "Has photo"
+        let photo = imageService.listImageID(for: tree) == nil ? "No photo" : "Has photo"
         return "\(botanicalLine), \(bonsaiNameLine), \(photo)"
     }
 }

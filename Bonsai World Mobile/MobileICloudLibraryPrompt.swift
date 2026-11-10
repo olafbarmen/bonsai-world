@@ -17,7 +17,7 @@ struct MobileICloudLibraryPrompt: View {
             List {
                 Section {
                     Text("Bonsai World can share one library with the Mac app through iCloud when you use the same Apple ID.")
-                        .font(FaloTypography.body)
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
                 }
@@ -27,7 +27,7 @@ struct MobileICloudLibraryPrompt: View {
                         onChoose(.iCloud)
                     } label: {
                         Label("Use iCloud with Mac", systemImage: "icloud")
-                            .font(FaloTypography.body.weight(.semibold))
+                            .font(FaloTypography.caption.weight(.semibold))
                             .foregroundStyle(
                                 iCloudAvailable
                                     ? BonsaiWorldColors.accent
@@ -48,7 +48,7 @@ struct MobileICloudLibraryPrompt: View {
                         onChoose(.local)
                     } label: {
                         Label("Keep library on this iPhone", systemImage: "iphone")
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
@@ -67,7 +67,7 @@ struct MobileICloudLibraryPrompt: View {
             .scrollContentBackground(.hidden)
             .background(BonsaiWorldColors.canvas)
             .navigationTitle("Library")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .task {
                 switch await BonsaiWorldICloudLibrary.resolveLibraryRootURL() {
                 case .available: iCloudAvailable = true

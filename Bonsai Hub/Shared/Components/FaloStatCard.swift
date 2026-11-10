@@ -27,11 +27,12 @@ struct FaloStatCard: View {
         Group {
             if let action {
                 Button(action: action) { content }
-                    .buttonStyle(.plain)
+                    .buttonStyle(FaloStatCardButtonStyle())
             } else {
                 content
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(value), \(subtitle)")
         .accessibilityAddTraits(action == nil ? [] : .isButton)
@@ -74,5 +75,13 @@ struct FaloStatCard: View {
         .padding(.vertical, FaloSpacing.medium)
         .frame(maxWidth: .infinity, alignment: .leading)
         .faloRaisedSurface(fillOpacity: 0.55)
+    }
+}
+
+/// Passes the proposed width through so stat tiles share a row instead of staying content-sized.
+private struct FaloStatCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

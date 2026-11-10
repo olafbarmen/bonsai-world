@@ -21,6 +21,7 @@ struct EditLocationView: View {
     @State private var notes = ""
     @State private var latitude: Double?
     @State private var longitude: Double?
+    @State private var environmentSetting: LocationEnvironmentSetting?
     @State private var didLoadDraft = false
 
     private var location: Location? { library.location(id: locationID) }
@@ -43,7 +44,7 @@ struct EditLocationView: View {
         Form {
             Section {
                 TextField("Name", text: $name)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Name")
 
@@ -62,13 +63,13 @@ struct EditLocationView: View {
                 .accessibilityLabel("Location Type")
 
                 TextField("Description", text: $descriptionText, axis: .vertical)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .lineLimit(2...5)
                     .accessibilityLabel("Description")
 
                 TextField("Notes", text: $notes, axis: .vertical)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .lineLimit(2...6)
                     .accessibilityLabel("Notes")
@@ -76,6 +77,21 @@ struct EditLocationView: View {
                 Text("General")
             } footer: {
                 Text("Name, Garden, and Location Type are required.")
+                    .font(FaloTypography.caption)
+            }
+
+            Section {
+                Picker("Setting", selection: $environmentSetting) {
+                    Text("Not Set").tag(Optional<LocationEnvironmentSetting>.none)
+                    ForEach(LocationEnvironmentSetting.allCases) { setting in
+                        Text(setting.title).tag(Optional(setting))
+                    }
+                }
+                .accessibilityLabel("Setting")
+            } header: {
+                Text("Environment")
+            } footer: {
+                Text("Greenhouse, Cold Greenhouse, and Polytunnel appear on Care → Spring Care for the heat / vent check.")
                     .font(FaloTypography.caption)
             }
 
@@ -121,6 +137,7 @@ struct EditLocationView: View {
             notes = location.notes
             latitude = location.latitude
             longitude = location.longitude
+            environmentSetting = location.environment.setting
             didLoadDraft = true
         }
     }
@@ -151,7 +168,8 @@ struct EditLocationView: View {
             notes: notes,
             gardenID: gardenID,
             locationTypeID: locationTypeID,
-            geographicPosition: position
+            geographicPosition: position,
+            environmentSetting: environmentSetting
         )
         dismiss()
     }

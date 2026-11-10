@@ -38,7 +38,10 @@ enum ContextQuickActionsCatalog {
     static let seedSeparateSeedlingsID = "context.seeds.separateSeedlings"
     static let seedCreateTreesID = "context.seeds.createTrees"
     static let seedMarkFailedID = "context.seeds.markFailed"
+    static let seedDeleteBatchID = "context.seeds.deleteBatch"
     static let seedShowAllBatchesID = "context.seeds.showAllBatches"
+    static let seedEditBatchID = "context.seeds.editBatch"
+    static let seedFinishEditID = "context.seeds.finishEdit"
 
     // Trees — view (tree selected)
     static let editTreeID = "context.trees.editTree"
@@ -53,6 +56,7 @@ enum ContextQuickActionsCatalog {
     static let addMeasurementID = "context.trees.addMeasurement"
     static let addJournalID = "context.trees.addJournal"
     static let viewTreeHistoryID = "context.trees.viewTreeHistory"
+    static let openBonsAIID = "context.trees.openBonsAI"
     static let addToFavoriteTreesID = "context.trees.addToFavoriteTrees"
     static let removeFromFavoriteTreesID = "context.trees.removeFromFavoriteTrees"
 
@@ -89,6 +93,7 @@ enum ContextQuickActionsCatalog {
     // Yamadori — view
     static let editYamadoriID = "context.yamadori.edit"
     static let addYamadoriFindID = "context.yamadori.addFind"
+    static let duplicateYamadoriFindID = "context.yamadori.duplicateFind"
     static let addYamadoriObservationID = "context.yamadori.addObservation"
     static let addYamadoriImageID = "context.yamadori.addImage"
     static let advanceYamadoriStatusID = "context.yamadori.advanceStatus"
@@ -108,13 +113,16 @@ enum ContextQuickActionsCatalog {
         var isFavorite: Bool = false
         /// Dedicated Tree Workspace window — hide “Open Tree Workspace” there.
         var isTreeWorkspaceWindow: Bool = false
+        /// Yamadori nursery tree — show Move to My Trees in Context Tools.
+        var isYamadoriNursery: Bool = false
 
         static let none = TreesContext(
             selectedTreeID: nil,
             interactionMode: .viewing,
             isInCare: true,
             isFavorite: false,
-            isTreeWorkspaceWindow: false
+            isTreeWorkspaceWindow: false,
+            isYamadoriNursery: false
         )
     }
 
@@ -179,8 +187,15 @@ enum ContextQuickActionsCatalog {
         var stage: SeedBatchStage?
         /// When true, Create Trees is offered (same gate as Seed Batch Detail).
         var canCreateTrees: Bool = false
+        /// Edit Mode — Nickname / Notes (Tree Edit Mode parity).
+        var isEditing: Bool = false
 
-        static let none = SeedsContext(selectedBatchID: nil, stage: nil, canCreateTrees: false)
+        static let none = SeedsContext(
+            selectedBatchID: nil,
+            stage: nil,
+            canCreateTrees: false,
+            isEditing: false
+        )
     }
 
     static func actions(
@@ -224,7 +239,11 @@ enum ContextQuickActionsCatalog {
             ]
 
         case .gardenCollections:
-            return collectionsActions(collectionsContext)
+            var actions = collectionsActions(collectionsContext)
+            if treesContext.selectedTreeID != nil, treesContext.interactionMode == .viewing {
+                actions.append(openBonsAIAction())
+            }
+            return actions
 
         case .gardenTrees, .shaping:
             return treesModuleActions(treesContext)
@@ -312,7 +331,7 @@ enum ContextQuickActionsCatalog {
 
         case .nurseryYamadori:
             if treesContext.selectedTreeID != nil {
-                // Tree tools only — Add Tree stays on Trees, not Yamadori.
+                // Tree tools (Move to My Trees sits under the Tree section when nursery).
                 return treesActions(treesContext)
             }
             return yamadoriModuleActions(yamadoriContext)
@@ -523,6 +542,16 @@ enum ContextQuickActionsCatalog {
         )
     }
 
+    private static func openBonsAIAction() -> ActionDefinition {
+        ActionDefinition(
+            id: openBonsAIID,
+            title: "BonsAI",
+            systemImage: "sparkles",
+            availability: .available,
+            help: "Ask BonsAI about this tree"
+        )
+    }
+
     /// Trees / Shaping workspace — Add Tree always (except Edit Mode).
     private static func treesModuleActions(_ context: TreesContext) -> [ActionDefinition] {
         if context.interactionMode == .editing, context.selectedTreeID != nil {
@@ -577,6 +606,41 @@ enum ContextQuickActionsCatalog {
                 help: "Clear selection and show the batch list"
             )
         )
+
+        if context.isEditing {
+            actions.insert(
+                ActionDefinition(
+                    id: seedFinishEditID,
+                    title: "Finish",
+                    systemImage: "checkmark.circle",
+                    availability: .available,
+                    help: "Leave Edit Mode and keep changes"
+                ),
+                at: 0
+            )
+            actions.append(
+                ActionDefinition(
+                    id: seedDeleteBatchID,
+                    title: "Delete Seed Batch",
+                    systemImage: "trash",
+                    availability: .available,
+                    help: "Permanently remove this seed batch — not the same as Mark Failed"
+                )
+            )
+            return actions
+        }
+
+        if stage.isActive {
+            actions.append(
+                ActionDefinition(
+                    id: seedEditBatchID,
+                    title: "Edit Seed Batch",
+                    systemImage: "pencil",
+                    availability: .available,
+                    help: "Edit nickname, notes, source, and counts"
+                )
+            )
+        }
 
         if stage == .planned {
             actions.append(contentsOf: [
@@ -681,6 +745,15 @@ enum ContextQuickActionsCatalog {
                 help: "Mark this seed batch as failed"
             )
         )
+        actions.append(
+            ActionDefinition(
+                id: seedDeleteBatchID,
+                title: "Delete Seed Batch",
+                systemImage: "trash",
+                availability: .available,
+                help: "Permanently remove this seed batch — not the same as Mark Failed"
+            )
+        )
         return actions
     }
 
@@ -760,6 +833,17 @@ enum ContextQuickActionsCatalog {
 
             // Tree — identity / membership / record
             actions.append(ActionDefinition.sectionHeader(id: "context.trees.section.tree", title: "Tree"))
+            if context.isYamadoriNursery {
+                actions.append(
+                    ActionDefinition(
+                        id: transferYamadoriToTreeID,
+                        title: "Move to My Trees",
+                        systemImage: "arrow.right.square",
+                        availability: .available,
+                        help: "Graduate this Yamadori Tree to My Trees with a new Bonsai Name"
+                    )
+                )
+            }
             if context.isInCare {
                 actions.append(
                     ActionDefinition(
@@ -864,6 +948,7 @@ enum ContextQuickActionsCatalog {
                 )
             }
             actions.append(contentsOf: [
+                openBonsAIAction(),
                 ActionDefinition(
                     id: viewTreeHistoryID,
                     title: "View Tree History",
@@ -934,7 +1019,7 @@ enum ContextQuickActionsCatalog {
                 )
             ]
             switch context.status {
-            case .available, .inUse:
+            case .available, .reserved, .inUse:
                 actions.append(contentsOf: [
                     ActionDefinition(
                         id: markPotSoldID,
@@ -1036,6 +1121,13 @@ enum ContextQuickActionsCatalog {
                 systemImage: "pencil",
                 availability: .available,
                 help: "Edit this Find"
+            ),
+            ActionDefinition(
+                id: duplicateYamadoriFindID,
+                title: "Duplicate Find",
+                systemImage: "plus.square.on.square",
+                availability: .available,
+                help: "Copy this Find onto new Finds with new YAM codes (no photos)"
             ),
             ActionDefinition(
                 id: addYamadoriObservationID,

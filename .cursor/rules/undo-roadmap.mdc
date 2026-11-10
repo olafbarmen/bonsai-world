@@ -1,0 +1,12 @@
+---
+description: Broader Edit → Undo is planned work beyond Delete Tree
+alwaysApply: true
+---
+
+# Undo roadmap
+
+**Done (U1):** Edit → Undo / Cmd+Z restores a tree after **Delete Tree** (Mac).
+
+**Done (U2):** Edit → Undo / Cmd+Z also covers a saved tree edit (including Shaping and photo name, date, gallery, and delete), a saved Yamadori trip or Find edit, Add Find, Delete Find, Delete Yamadori, Transfer to Tree, a saved collection edit, adding or removing a tree from a collection, and Delete Collection.
+
+Do not assume Undo exists for other actions (tasks, pots, work, locations) until built.

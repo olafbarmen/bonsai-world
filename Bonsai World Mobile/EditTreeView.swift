@@ -17,6 +17,10 @@ struct EditTreeView: View {
 
     @State private var nickname: String = ""
     @State private var locationID: UUID = CanonicalLocationID.altan
+    @State private var homeLocationID: UUID = CanonicalLocationID.altan
+    @State private var winterLocationID: UUID?
+    @State private var placementStrategy: TreePlacementStrategy = .seasonal
+    @State private var seasonPlacement: TreeSeasonPlacement = .summer
     @State private var soilMixID: UUID?
     @State private var potTypeID: UUID?
     @State private var lightConditionID: UUID?
@@ -75,7 +79,10 @@ struct EditTreeView: View {
         )
         let measurementPending = isMeasurementsExpanded && hasMeasurementInput
         return nickname != tree.nickname
-            || locationID != tree.locationID
+            || homeLocationID != tree.homeLocationID
+            || winterLocationID != tree.winterLocationID
+            || placementStrategy != tree.placementStrategy
+            || seasonPlacement != tree.seasonPlacement
             || soilMixID != tree.soilMixID
             || potTypeID != tree.potTypeID
             || lightConditionID != tree.lightConditionID
@@ -121,7 +128,7 @@ struct EditTreeView: View {
                 readOnlyRow(label: "Bonsai Name", value: MobileTreePresentation.bonsaiNameLine(for: tree))
                 readOnlyRow(label: "Botanical", value: MobileTreePresentation.botanicalLine(for: tree))
                 TextField("Nickname", text: $nickname)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Nickname")
             }
@@ -132,13 +139,49 @@ struct EditTreeView: View {
                 catalogPicker("Tree Stage", selection: $treeStageID, items: treeStages)
             }
 
-            Section("Location") {
-                Picker("Location", selection: $locationID) {
+            Section {
+                Picker("Placement strategy", selection: $placementStrategy) {
+                    ForEach(TreePlacementStrategy.allCases) { strategy in
+                        Text(strategy.title).tag(strategy)
+                    }
+                }
+                .accessibilityLabel("Placement strategy")
+
+                if placementStrategy == .seasonal {
+                    Picker("Season", selection: $seasonPlacement) {
+                        ForEach(TreeSeasonPlacement.allCases) { season in
+                            Text(season.title).tag(season)
+                        }
+                    }
+                    .accessibilityLabel("Season")
+                }
+
+                Picker("Home", selection: $homeLocationID) {
                     ForEach(locationOptions) { item in
                         Text(item.name).tag(item.id)
                     }
                 }
-                .accessibilityLabel("Location")
+                .accessibilityLabel("Home")
+
+                if placementStrategy == .seasonal {
+                    Picker("Winter", selection: $winterLocationID) {
+                        Text("Select Winter Location").tag(Optional<UUID>.none)
+                        ForEach(locationOptions) { item in
+                            Text(item.name).tag(Optional(item.id))
+                        }
+                    }
+                    .accessibilityLabel("Winter")
+                }
+
+                LabeledContent("Standing now") {
+                    Text(standingNowDisplayName)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                }
+            } header: {
+                Text("Location")
+            } footer: {
+                Text("Always outdoors stays at Home. Seasonal moves Standing now between Home and Winter.")
+                    .font(FaloTypography.caption)
             }
 
             Section {
@@ -154,7 +197,7 @@ struct EditTreeView: View {
             } header: {
                 Text("Growing")
             } footer: {
-                Text("Pot Type is Tree Pot Description.")
+                Text("Pot Type is Tree Pot Description. Create mixes in Settings → Soil Mixes or Home → Soil.")
                     .font(FaloTypography.caption)
             }
 
@@ -162,7 +205,7 @@ struct EditTreeView: View {
                 if let pot = library.pot(linkedToTreeID: treeID) {
                     NavigationLink(value: MobileRoute.pot(pot.id)) {
                         Text(library.displayName(for: pot))
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                     }
                     Button("Change Inventory Pot") {
@@ -268,7 +311,7 @@ struct EditTreeView: View {
                 }
                 .accessibilityLabel("Health")
                 TextField("Cause", text: $healthCause)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Cause")
             }
@@ -276,7 +319,7 @@ struct EditTreeView: View {
             Section("Notes") {
                 TextEditor(text: $notes)
                     .frame(minHeight: 88)
-                    .font(FaloTypography.body)
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityLabel("Notes")
             }
@@ -328,27 +371,48 @@ struct EditTreeView: View {
         var items = library.orderedLocations.map {
             CanonicalLocationID.Item(id: $0.id, name: $0.name)
         }
-        if !items.contains(where: { $0.id == locationID }) {
-            let name = library.locationName(for: locationID)
-                ?? CanonicalLocationID.name(for: locationID)
-                ?? ""
-            items.insert(CanonicalLocationID.Item(id: locationID, name: name), at: 0)
+        for neededID in [homeLocationID, winterLocationID, locationID].compactMap({ $0 }) {
+            if !items.contains(where: { $0.id == neededID }) {
+                let name = library.locationName(for: neededID)
+                    ?? CanonicalLocationID.name(for: neededID)
+                    ?? ""
+                items.insert(CanonicalLocationID.Item(id: neededID, name: name), at: 0)
+            }
         }
         return items
     }
 
+    private var standingNowDisplayName: String {
+        var draft = Tree(
+            botanicalName: "—",
+            locationID: homeLocationID,
+            homeLocationID: homeLocationID,
+            winterLocationID: winterLocationID,
+            placementStrategy: placementStrategy,
+            seasonPlacement: seasonPlacement
+        )
+        draft.syncStandingLocationFromPlacement()
+        return library.locationName(for: draft.locationID)
+            ?? CanonicalLocationID.name(for: draft.locationID)
+            ?? FaloDisplayValue.empty
+    }
+
     private func loadCatalogs() {
-        styles = StylePreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        sizeClasses = SizeClassPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        treeStages = TreeStagePreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        lightConditions = LightConditionPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        potTypes = PotTypePreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
-        acquisitionMethods = AcquisitionMethodPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        styles = library.orderedStyles
+        sizeClasses = library.orderedSizeClasses
+        treeStages = library.orderedTreeStages
+        lightConditions = library.orderedLightConditions
+        potTypes = library.orderedPotTypes
+        acquisitionMethods = library.orderedAcquisitionMethods
     }
 
     private func loadDraft(from tree: Tree) {
         nickname = tree.nickname
         locationID = tree.locationID
+        homeLocationID = tree.homeLocationID
+        winterLocationID = tree.winterLocationID
+        placementStrategy = tree.placementStrategy
+        seasonPlacement = tree.seasonPlacement
         soilMixID = tree.soilMixID
         potTypeID = tree.potTypeID
         lightConditionID = tree.lightConditionID
@@ -387,7 +451,7 @@ struct EditTreeView: View {
                 .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textSecondary)
             Text(value)
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
         }
         .accessibilityElement(children: .combine)
@@ -437,7 +501,11 @@ struct EditTreeView: View {
         library.updateTree(
             id: treeID,
             nickname: nickname,
-            locationID: locationID,
+            locationID: homeLocationID,
+            homeLocationID: homeLocationID,
+            winterLocationID: placementStrategy == .seasonal ? winterLocationID : nil,
+            placementStrategy: placementStrategy,
+            seasonPlacement: seasonPlacement,
             soilMixID: soilMixID,
             potTypeID: potTypeID,
             lightConditionID: lightConditionID,

@@ -8,6 +8,8 @@
 import Foundation
 
 enum SeedBatchQuickActionCommand: String, Hashable, Sendable {
+    case editBatch
+    case finishEdit
     case startStratification
     case skipToReadyToSow
     case completeCurrentPhase
@@ -19,6 +21,7 @@ enum SeedBatchQuickActionCommand: String, Hashable, Sendable {
     case separateSeedlings
     case createTrees
     case markFailed
+    case deleteBatch
 }
 
 /// One-shot request so SwiftUI can observe distinct enqueues of the same command.

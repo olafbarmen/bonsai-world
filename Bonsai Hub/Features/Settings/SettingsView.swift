@@ -20,9 +20,9 @@ struct SettingsView: View {
             Section("Preferences") {
                 settingsRow(.regionalSettings)
                 settingsRow(.appearance)
-                settingsRow(.experience)
+                // Experience + Social deferred — see Documentation/Project/DeferredSettingsFeatures.md
                 settingsRow(.notifications)
-                settingsRow(.social)
+                settingsRow(.care)
             }
             Section("Data") {
                 settingsRow(.referenceData)

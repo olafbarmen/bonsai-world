@@ -28,6 +28,8 @@ struct CareRepottingView: View {
     @State private var registerDraft: RegisterDraft?
     @State private var isPickTreePresented = false
     @State private var isAddTaskPresented = false
+    @State private var potPickerOccurrence: TaskOccurrence?
+    @State private var potError: String?
 
     private var needsOccurrences: [TaskOccurrence] {
         taskService.pendingRepottingOccurrences()
@@ -79,6 +81,8 @@ struct CareRepottingView: View {
                 ) { record in
                     if let task = draft.taskToComplete {
                         _ = try? taskService.completeTask(task, resultingWorkRecordID: record.id)
+                    } else if let linkID = draft.linkID {
+                        taskService.consumePlannedPot(forSchedule: linkID, treeID: draft.treeID)
                     }
                     try? repottingCare.recordRepotCompleted(
                         treeID: draft.treeID,
@@ -96,6 +100,27 @@ struct CareRepottingView: View {
             NavigationStack {
                 AddTaskSheet(preselectedWorkTypeID: repottingWorkTypeID)
             }
+        }
+        .sheet(item: $potPickerOccurrence) { occurrence in
+            if let treeID = occurrence.treeID {
+                TreeAssignPotSheet(
+                    treeID: treeID,
+                    excludingPotID: taskService.plannedPot(for: occurrence)?.id
+                ) { potID in
+                    setPlannedPot(potID, for: occurrence)
+                }
+            }
+        }
+        .alert(
+            "Couldn't Assign Pot",
+            isPresented: Binding(
+                get: { potError != nil },
+                set: { if !$0 { potError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { potError = nil }
+        } message: {
+            Text(potError ?? "")
         }
     }
 
@@ -203,8 +228,19 @@ struct CareRepottingView: View {
                         .font(FaloTypography.caption)
                         .foregroundStyle(.tertiary)
                 }
+                if let planned = taskService.plannedPot(for: occurrence) {
+                    Text(plannedPotTitle(planned))
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(taskService.plannedPot(for: occurrence) == nil ? "Assign Pot" : "Change Pot") {
+                potPickerOccurrence = occurrence
+            }
+            .disabled(treeID == nil)
 
             Button("I repotted…") {
                 presentRegister(for: occurrence)
@@ -288,6 +324,25 @@ struct CareRepottingView: View {
             }
         }
         .frame(minWidth: 360, minHeight: 420)
+    }
+
+    private func plannedPotTitle(_ pot: Pot) -> String {
+        let trimmed = pot.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Untitled Pot" : trimmed
+    }
+
+    private func setPlannedPot(_ potID: UUID, for occurrence: TaskOccurrence) {
+        do {
+            switch occurrence.source {
+            case .task(let task):
+                try taskService.setPlannedPot(potID, forTask: task.id)
+            case .schedule(let scheduleID):
+                guard let treeID = occurrence.treeID else { return }
+                try taskService.setPlannedPot(potID, forSchedule: scheduleID, treeID: treeID)
+            }
+        } catch {
+            potError = error.localizedDescription
+        }
     }
 
     private func lastRepotLabel(for treeID: UUID) -> String {

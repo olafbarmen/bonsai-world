@@ -29,7 +29,7 @@ struct CareFertilizerBagsSection: View {
 
         DetailCard(title: "Bags") {
             VStack(alignment: .leading, spacing: FaloSpacing.large) {
-                Text("Place bags on several trees, then replace them together when due. Change the interval below or in Settings → Notifications.")
+                Text("Place bags on several trees, then replace them together when due. Change the interval below or in Settings → Care.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(.secondary)
 

@@ -40,6 +40,8 @@ struct InventoryStockDetailView: View {
                 )
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(BonsaiWorldColors.canvas)
         .onChange(of: appState.selectedInventoryStockID) { _, _ in
             draft = nil
             selectedPhotoID = nil

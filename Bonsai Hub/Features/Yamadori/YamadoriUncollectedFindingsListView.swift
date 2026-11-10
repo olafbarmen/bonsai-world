@@ -13,11 +13,13 @@ struct YamadoriUncollectedFindingsListView: View {
     @Environment(AppState.self) private var appState
     @Environment(YamadoriService.self) private var yamadoriService
     @Environment(ImageService.self) private var imageService
+    @Environment(ReferenceDataService.self) private var referenceData
 
     @State private var tableSelection: Set<YamadoriFind.ID> = []
     @State private var sortOrder: [KeyPathComparator<YamadoriFindListRow>] = [
         .init(\.code, comparator: .localizedStandard)
     ]
+    @State private var collectRequest: YamadoriCollectRequest?
 
     private var activeRows: [YamadoriFindListRow] {
         yamadoriService.getAllFinds()
@@ -41,6 +43,22 @@ struct YamadoriUncollectedFindingsListView: View {
 
     private var findingsTableMinimumWidth: CGFloat { 200 + 120 + 160 + 24 }
 
+    private var selectedUncollectedFindIDs: [UUID] {
+        tableSelection.compactMap { id -> UUID? in
+            guard let find = yamadoriService.getFind(id: id), find.status.isUncollected else { return nil }
+            return find.id
+        }
+        .sorted { lhs, rhs in
+            let left = yamadoriService.getFind(id: lhs)?.yamadoriCode ?? ""
+            let right = yamadoriService.getFind(id: rhs)?.yamadoriCode ?? ""
+            return left.localizedStandardCompare(right) == .orderedAscending
+        }
+    }
+
+    private var allUncollectedFindIDs: [UUID] {
+        sortedActiveRows.map(\.id)
+    }
+
     var body: some View {
         Group {
             if activeRows.isEmpty, formerRows.isEmpty {
@@ -56,10 +74,20 @@ struct YamadoriUncollectedFindingsListView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .faloWorkspaceCanvas()
         .modifier(YamadoriEmbeddedListChrome(embedded: embedded, title: "Uncollected Findings"))
+        .sheet(item: $collectRequest) { request in
+            YamadoriCollectSheet(findIDs: request.findIDs) { tree in
+                appState.selectedTreeID = tree.id
+                appState.selectedSection = .nurseryYamadori
+                appState.selectedYamadoriWorkspaceTab = .yamadoriTrees
+                tableSelection = []
+            }
+            .environment(yamadoriService)
+            .environment(referenceData)
+        }
         .onAppear { syncSelectionFromAppState() }
         .onChange(of: appState.selectedYamadoriFindID) { _, _ in syncSelectionFromAppState() }
         .onChange(of: tableSelection) { _, newValue in
-            let nextID = newValue.first
+            let nextID = preferredSelectionID(in: newValue)
             guard appState.selectedYamadoriFindID != nextID else { return }
             appState.selectedYamadoriFindID = nextID
             if let id = nextID, let find = yamadoriService.getFind(id: id) {
@@ -168,6 +196,37 @@ struct YamadoriUncollectedFindingsListView: View {
         .tableStyle(.inset(alternatesRowBackgrounds: true))
         .environment(imageService)
         .contextMenu(forSelectionType: YamadoriFind.ID.self) { selection in
+            // Prefer the table's multi-selection: macOS can shrink the menu
+            // `selection` to the right-clicked row.
+            let menuUncollected = selection.compactMap { id -> UUID? in
+                guard let find = yamadoriService.getFind(id: id), find.status.isUncollected else { return nil }
+                return find.id
+            }
+            let collectIDs: [UUID] = {
+                let fromTable = selectedUncollectedFindIDs
+                if fromTable.count > menuUncollected.count,
+                   Set(menuUncollected).isSubset(of: Set(fromTable)) {
+                    return fromTable
+                }
+                return menuUncollected.sorted { lhs, rhs in
+                    let left = yamadoriService.getFind(id: lhs)?.yamadoriCode ?? ""
+                    let right = yamadoriService.getFind(id: rhs)?.yamadoriCode ?? ""
+                    return left.localizedStandardCompare(right) == .orderedAscending
+                }
+            }()
+            if !collectIDs.isEmpty {
+                Button(collectIDs.count == 1 ? "Mark Collected…" : "Mark Collected (\(collectIDs.count))…") {
+                    presentCollect(for: collectIDs)
+                }
+            }
+            if allUncollectedFindIDs.count >= 2 {
+                Button("Collect All \(allUncollectedFindIDs.count)…") {
+                    presentCollect(for: allUncollectedFindIDs)
+                }
+            }
+            if !collectIDs.isEmpty || allUncollectedFindIDs.count >= 2 {
+                Divider()
+            }
             if selection.count == 1, let id = selection.first,
                let find = yamadoriService.getFind(id: id) {
                 Button("Open Find Workspace") {
@@ -196,12 +255,33 @@ struct YamadoriUncollectedFindingsListView: View {
         return rows.sorted(using: sortOrder)
     }
 
+    /// Keep multi-select intact — never replace a multi-selection with a single id
+    /// (that was collapsing batch Mark Collected down to one finding).
     private func syncSelectionFromAppState() {
-        if let id = appState.selectedYamadoriFindID {
-            tableSelection = [id]
-        } else {
+        guard tableSelection.count <= 1 else { return }
+        guard let id = appState.selectedYamadoriFindID else {
             tableSelection = []
+            return
         }
+        if tableSelection != [id] {
+            tableSelection = [id]
+        }
+    }
+
+    private func preferredSelectionID(in selection: Set<YamadoriFind.ID>) -> UUID? {
+        if let current = appState.selectedYamadoriFindID, selection.contains(current) {
+            return current
+        }
+        return selection.sorted {
+            let left = yamadoriService.getFind(id: $0)?.yamadoriCode ?? ""
+            let right = yamadoriService.getFind(id: $1)?.yamadoriCode ?? ""
+            return left.localizedStandardCompare(right) == .orderedAscending
+        }.first
+    }
+
+    private func presentCollect(for findIDs: [UUID]) {
+        guard !findIDs.isEmpty else { return }
+        collectRequest = YamadoriCollectRequest(findIDs: findIDs)
     }
 
     private func openFindWorkspace(_ find: YamadoriFind) {

@@ -22,7 +22,7 @@ struct SeedBatchListView: View {
 
     @State private var tableSelection: Set<UUID> = []
     @State private var sortOrder: [KeyPathComparator<SeedBatchListRow>] = [
-        .init(\.botanicalName, comparator: .localizedStandard)
+        .init(\.displayTitle, comparator: .localizedStandard)
     ]
 
     private var activeRows: [SeedBatchListRow] {
@@ -55,6 +55,7 @@ struct SeedBatchListView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .faloWorkspaceCanvas()
         .onAppear { syncSelectionFromAppState() }
         .onChange(of: appState.selectedSeedBatchID) { _, _ in
             syncSelectionFromAppState()
@@ -128,9 +129,9 @@ struct SeedBatchListView: View {
 
     private func batchesTable(_ rows: [SeedBatchListRow]) -> some View {
         Table(rows, selection: $tableSelection, sortOrder: $sortOrder) {
-            TableColumn("Seed Batch", value: \.botanicalName, comparator: .localizedStandard) { row in
+            TableColumn("Seed Batch", value: \.displayTitle, comparator: .localizedStandard) { row in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.botanicalName)
+                    Text(row.displayTitle)
                         .font(FaloTypography.body)
                         .lineLimit(1)
                     Text(row.batchCode)
@@ -196,7 +197,7 @@ struct SeedBatchListView: View {
     private func sorted(_ rows: [SeedBatchListRow]) -> [SeedBatchListRow] {
         if sortOrder.isEmpty {
             return rows.sorted {
-                $0.botanicalName.localizedStandardCompare($1.botanicalName) == .orderedAscending
+                $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
             }
         }
         return rows.sorted(using: sortOrder)
@@ -210,7 +211,7 @@ struct SeedBatchListView: View {
         }()
         return SeedBatchListRow(
             id: batch.id,
-            botanicalName: batch.botanicalName,
+            displayTitle: SeedBatchPresentation.title(for: batch),
             batchCode: batch.batchCode,
             stageTitle: batch.stage.title,
             viableCount: batch.viableSeedCount,
@@ -234,7 +235,7 @@ struct SeedBatchListView: View {
 
 private struct SeedBatchListRow: Identifiable, Sendable {
     var id: UUID
-    var botanicalName: String
+    var displayTitle: String
     var batchCode: String
     var stageTitle: String
     var viableCount: Int

@@ -47,7 +47,7 @@ struct MarkYamadoriCollectedView: View {
 
                     Section("Yamadori Tree") {
                         TextField("Botanical Name", text: $botanicalName)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                             .accessibilityLabel("Botanical Name")
 
@@ -62,7 +62,7 @@ struct MarkYamadoriCollectedView: View {
 
                         TextField("Collection Notes", text: $collectionNotes, axis: .vertical)
                             .lineLimit(2...4)
-                            .font(FaloTypography.body)
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                             .accessibilityLabel("Collection Notes")
                     }

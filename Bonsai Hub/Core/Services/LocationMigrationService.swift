@@ -39,6 +39,9 @@ enum LocationMigrationService {
         guard !persistentCatalogExists(in: storage) else {
             return .notRequired
         }
+        guard !storage.libraryHasGrowerFiles() else {
+            return .notRequired
+        }
 
         let sourceLocations = previewRepository.getAllLocations()
         let expectedIDs = Set(sourceLocations.map(\.id))
@@ -55,20 +58,15 @@ enum LocationMigrationService {
             expectedCount: sourceLocations.count,
             expectedIDs: expectedIDs
         ) else {
-            try? libraryRepository.discardPersistedCatalog()
             return .failed
         }
 
         return .migrated(locationCount: sourceLocations.count)
     }
 
-    /// Whether `Database/Locations.json` exists in the active library.
+    /// Whether `Database/Locations.json` is on disk. An iCloud placeholder counts as present.
     static func persistentCatalogExists(in storage: StorageService) -> Bool {
-        do {
-            return try storage.loadPackageFile(relativePath: LibraryPackageLayout.locationsFileName) != nil
-        } catch {
-            return false
-        }
+        storage.packageFileExists(relativePath: LibraryPackageLayout.locationsFileName)
     }
 
     // MARK: - Private

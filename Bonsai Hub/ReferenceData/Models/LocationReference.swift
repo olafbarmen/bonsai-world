@@ -26,6 +26,8 @@ struct LocationReference: Identifiable, Codable, Hashable, Sendable {
     var notes: String
     var sortOrder: Int
     var isActive: Bool
+    /// True for curated Bonsai World master locations. Grower-created rows stay false.
+    var isSystemSeed: Bool
     /// Map position owned by this Location (Single Source of Truth for Location geography).
     var geographicPosition: GeographicPosition?
     /// Environmental attributes for Growing Intelligence. Owned by this Location.
@@ -42,6 +44,7 @@ struct LocationReference: Identifiable, Codable, Hashable, Sendable {
         notes: String = "",
         sortOrder: Int,
         isActive: Bool = true,
+        isSystemSeed: Bool = false,
         geographicPosition: GeographicPosition? = nil,
         environment: LocationEnvironmentProfile = .unset,
         greenhouseSpringCheckYear: Int? = nil
@@ -54,6 +57,7 @@ struct LocationReference: Identifiable, Codable, Hashable, Sendable {
         self.notes = notes
         self.sortOrder = sortOrder
         self.isActive = isActive
+        self.isSystemSeed = isSystemSeed
         self.geographicPosition = geographicPosition
         self.environment = environment
         self.greenhouseSpringCheckYear = greenhouseSpringCheckYear
@@ -73,7 +77,7 @@ struct LocationReference: Identifiable, Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, gardenID, locationTypeID, locationDescription, notes
-        case sortOrder, isActive, geographicPosition, environment, greenhouseSpringCheckYear
+        case sortOrder, isActive, isSystemSeed, geographicPosition, environment, greenhouseSpringCheckYear
     }
 
     init(from decoder: Decoder) throws {
@@ -86,6 +90,7 @@ struct LocationReference: Identifiable, Codable, Hashable, Sendable {
         notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
         sortOrder = try container.decode(Int.self, forKey: .sortOrder)
         isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
+        isSystemSeed = try container.decodeIfPresent(Bool.self, forKey: .isSystemSeed) ?? false
         geographicPosition = try container.decodeIfPresent(GeographicPosition.self, forKey: .geographicPosition)
         environment = try container.decodeIfPresent(LocationEnvironmentProfile.self, forKey: .environment) ?? .unset
         greenhouseSpringCheckYear = try container.decodeIfPresent(Int.self, forKey: .greenhouseSpringCheckYear)
@@ -101,6 +106,7 @@ struct LocationReference: Identifiable, Codable, Hashable, Sendable {
         try container.encode(notes, forKey: .notes)
         try container.encode(sortOrder, forKey: .sortOrder)
         try container.encode(isActive, forKey: .isActive)
+        try container.encode(isSystemSeed, forKey: .isSystemSeed)
         try container.encodeIfPresent(geographicPosition, forKey: .geographicPosition)
         try container.encode(environment, forKey: .environment)
         try container.encodeIfPresent(greenhouseSpringCheckYear, forKey: .greenhouseSpringCheckYear)
@@ -143,6 +149,7 @@ struct LocationReferenceDraft: Identifiable, Hashable, Sendable {
     var notes: String
     var sortOrder: Int
     var isActive: Bool
+    var isSystemSeed: Bool
     var geographicPosition: GeographicPosition?
     var environment: LocationEnvironmentProfile
     var greenhouseSpringCheckYear: Int?
@@ -160,6 +167,7 @@ struct LocationReferenceDraft: Identifiable, Hashable, Sendable {
             notes: "",
             sortOrder: sortOrder,
             isActive: true,
+            isSystemSeed: false,
             geographicPosition: nil,
             environment: .unset,
             greenhouseSpringCheckYear: nil
@@ -177,6 +185,7 @@ struct LocationReferenceDraft: Identifiable, Hashable, Sendable {
             notes: location.notes,
             sortOrder: location.sortOrder,
             isActive: location.isActive,
+            isSystemSeed: location.isSystemSeed,
             geographicPosition: location.geographicPosition,
             environment: location.environment,
             greenhouseSpringCheckYear: location.greenhouseSpringCheckYear

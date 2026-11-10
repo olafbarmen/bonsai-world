@@ -2,7 +2,7 @@
 //  ShapingInProgressDashboardCard.swift
 //  Bonsai World
 //
-//  Dashboard In Progress — Shaping areas marked In Progress. Tap opens Shaping.
+//  Trees with at least one filled Shaping field. Tap opens that tree's Shaping page.
 //
 
 import SwiftUI
@@ -14,46 +14,22 @@ struct ShapingInProgressDashboardCard: View {
     @Environment(TreeService.self) private var treeService
     @Environment(AppState.self) private var appState
 
-    private let rowLimit = 6
-
-    private var rows: [InProgressArea] {
-        let areaOrder = Dictionary(
-            uniqueKeysWithValues: ShapingAreaID.allCases.enumerated().map { ($1, $0) }
-        )
-        return treeService.treesInCare.flatMap { tree -> [InProgressArea] in
-            guard let areas = tree.shaping?.areas else { return [] }
-            return areas.compactMap { key, record in
-                guard record.status == .inProgress, let area = ShapingAreaID(rawValue: key) else { return nil }
-                return InProgressArea(
-                    treeID: tree.id,
-                    treeName: tree.bonsaiName,
-                    area: area,
-                    nextAction: record.nextAction.trimmingCharacters(in: .whitespacesAndNewlines)
-                )
-            }
-        }
-        .sorted { lhs, rhs in
-            let byName = lhs.treeName.localizedStandardCompare(rhs.treeName)
-            if byName != .orderedSame { return byName == .orderedAscending }
-            return (areaOrder[lhs.area] ?? 0) < (areaOrder[rhs.area] ?? 0)
-        }
-        .prefix(rowLimit)
-        .map { $0 }
+    private var trees: [Tree] {
+        DashboardShapingTrees.matching(treeService.treesInCare)
     }
 
     var body: some View {
         DashboardCard(id: .shapingInProgress, prominence: prominence, fillsRowHeight: fillsRowHeight, compact: true) {
-            if rows.isEmpty {
-                DashboardEmptyMessage(text: "No areas In Progress")
+            if trees.isEmpty {
+                DashboardEmptyMessage(text: "No filled fields")
             } else {
                 VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                    ForEach(rows) { row in
+                    ForEach(trees) { tree in
                         DashboardCardTapButton {
-                            appState.showTreeShaping(treeID: row.treeID)
+                            appState.showTreeShaping(treeID: tree.id)
                         } label: {
                             DashboardMetricRow(
-                                title: row.area.title,
-                                detail: detail(for: row),
+                                title: tree.bonsaiName,
                                 compact: true
                             )
                         }
@@ -62,19 +38,15 @@ struct ShapingInProgressDashboardCard: View {
             }
         }
     }
-
-    private func detail(for row: InProgressArea) -> String {
-        if row.nextAction.isEmpty { return row.treeName }
-        if row.treeName.isEmpty { return row.nextAction }
-        return "\(row.treeName) · \(row.nextAction)"
-    }
 }
 
-private struct InProgressArea: Identifiable {
-    let treeID: UUID
-    let treeName: String
-    let area: ShapingAreaID
-    let nextAction: String
-
-    var id: String { "\(treeID.uuidString)|\(area.rawValue)" }
+enum DashboardShapingTrees {
+    /// Trees in care with at least one Shaping field filled in.
+    static func matching(_ trees: [Tree]) -> [Tree] {
+        trees
+            .filter { tree in
+                tree.shaping?.areas.values.contains(where: \.hasFilledField) == true
+            }
+            .sorted { $0.bonsaiName.localizedStandardCompare($1.bonsaiName) == .orderedAscending }
+    }
 }

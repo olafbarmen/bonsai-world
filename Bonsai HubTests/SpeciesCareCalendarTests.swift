@@ -20,6 +20,12 @@ struct SpeciesCareCalendarTests {
         #expect(window.close == day(2026, 6, 30))
     }
 
+    @Test func temperateDecandleOpensAWeekBeforeEarlySummer() {
+        let window = requireWindow(.pineDecandle, .northern, .temperate, 2026)
+        #expect(window.alert == day(2026, 5, 25))
+        #expect(window.close == day(2026, 7, 31))
+    }
+
     @Test func temperateMapleOpensAWeekBeforeSpring() {
         let window = requireWindow(.mapleShootPinch, .northern, .temperate, 2026)
         #expect(window.alert == day(2026, 3, 25))
@@ -59,13 +65,13 @@ struct SpeciesCareCalendarTests {
         #expect(SpeciesCareJob.job(speciesID: BotanicalKnowledgeIDs.pinusSylvestris, botanicalName: "") == .pineCandlePinch)
         #expect(SpeciesCareJob.job(speciesID: BotanicalKnowledgeIDs.pinusMugo, botanicalName: "") == .pineCandlePinch)
         #expect(SpeciesCareJob.job(speciesID: BotanicalKnowledgeIDs.pinusParviflora, botanicalName: "") == .pineCandlePinch)
-        #expect(SpeciesCareJob.job(speciesID: BotanicalKnowledgeIDs.pinusThunbergii, botanicalName: "Pinus sylvestris") == nil)
+        #expect(SpeciesCareJob.job(speciesID: BotanicalKnowledgeIDs.pinusThunbergii, botanicalName: "Pinus sylvestris") == .pineDecandle)
         #expect(SpeciesCareJob.job(speciesID: BotanicalKnowledgeIDs.acerPalmatum, botanicalName: "") == .mapleShootPinch)
         #expect(SpeciesCareJob.job(speciesID: BotanicalKnowledgeIDs.acerBuergerianum, botanicalName: "Acer palmatum") == nil)
         #expect(SpeciesCareJob.job(speciesID: nil, botanicalName: "Pinus sylvestris 'Watereri'") == .pineCandlePinch)
         #expect(SpeciesCareJob.job(speciesID: nil, botanicalName: "Acer palmatum") == .mapleShootPinch)
         #expect(SpeciesCareJob.job(speciesID: nil, botanicalName: "Pinus") == nil)
-        #expect(SpeciesCareJob.job(speciesID: nil, botanicalName: "Pinus thunbergii") == nil)
+        #expect(SpeciesCareJob.job(speciesID: nil, botanicalName: "Pinus thunbergii") == .pineDecandle)
         #expect(SpeciesCareJob.job(speciesID: BotanicalKnowledgeIDs.juniperusChinensis, botanicalName: "") == .juniperRunnerCut)
         #expect(SpeciesCareJob.job(speciesID: nil, cultivarID: BotanicalKnowledgeIDs.juniperusChinensisItoigawa, botanicalName: "") == .juniperRunnerCut)
         #expect(SpeciesCareJob.job(speciesID: nil, botanicalName: "Juniperus chinensis 'Shimpaku'") == .juniperRunnerCut)
@@ -167,6 +173,15 @@ struct SpeciesCareCalendarTests {
             calendar: calendar
         )
         #expect(clamped == day(2026, 5, 8))
+
+        let months = TaskPostpone.date(
+            from: day(2026, 4, 22),
+            now: day(2026, 4, 22),
+            count: 5,
+            unit: .months,
+            calendar: calendar
+        )
+        #expect(months == day(2026, 9, 22))
     }
 
     private func requireWindow(

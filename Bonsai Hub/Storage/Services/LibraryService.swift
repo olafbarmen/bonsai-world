@@ -58,11 +58,7 @@ final class LibraryService {
     /// Presents a folder picker, then creates `Bonsai World Library` inside the chosen parent.
     @discardableResult
     func createNewLibraryUsingFolderPicker(kind: LibraryLocationKind = .customFolder) async throws -> Library {
-        let parentURL = try await pickDirectory(
-            title: "Choose a Location for Your Library",
-            message: "Bonsai World will create a “\(Library.defaultName)” folder here.",
-            prompt: "Choose"
-        )
+        let parentURL = try await pickNewLibraryParentFolder()
         return try createNewLibrary(inParentDirectory: parentURL, kind: kind)
     }
 
@@ -169,20 +165,33 @@ final class LibraryService {
         try saveManifest(library)
         currentLibrary = library
         isLibraryReady = true
-        storage.touchWriterLease()
         return library
     }
 
     // MARK: - Open
 
-    /// Presents a folder picker and opens a valid Bonsai World Library.
-    @discardableResult
-    func openExistingLibraryUsingFolderPicker() async throws -> Library {
-        let url = try await pickDirectory(
+    /// Folder picker only — does not open the library. Call before a safety backup so the panel is not blocked.
+    func pickExistingLibraryFolder() async throws -> URL {
+        try await pickDirectory(
             title: "Open Bonsai World Library",
             message: "Select an existing Bonsai World Library folder.",
             prompt: "Open"
         )
+    }
+
+    /// Parent folder for a new library — picker only.
+    func pickNewLibraryParentFolder() async throws -> URL {
+        try await pickDirectory(
+            title: "Choose a Location for Your Library",
+            message: "Bonsai World will create a “\(Library.defaultName)” folder here.",
+            prompt: "Choose"
+        )
+    }
+
+    /// Presents a folder picker and opens a valid Bonsai World Library.
+    @discardableResult
+    func openExistingLibraryUsingFolderPicker() async throws -> Library {
+        let url = try await pickExistingLibraryFolder()
         return try openExistingLibrary(at: url)
     }
 
@@ -241,7 +250,22 @@ final class LibraryService {
         librarySessionRevision += 1
     }
 
-    /// Watches the shared iCloud library and reports when phone photos land on disk.
+    /// Once per session: ask iCloud to fetch Thumbnails and Originals. Not on the 3s timer.
+    func requestImageFoldersDownloadOnce() {
+        guard !didRequestImageFoldersDownload else { return }
+        guard storage.libraryLocationConfiguration.kind == .iCloudDrive else { return }
+        guard let root = storage.libraryPackageRootURL else { return }
+        didRequestImageFoldersDownload = true
+        for relative in [
+            LibraryPackageLayout.images,
+            LibraryPackageLayout.imagesThumbnails,
+            LibraryPackageLayout.imagesOriginals
+        ] {
+            UbiquitousDownload.request(root.appendingPathComponent(relative, isDirectory: true))
+        }
+    }
+
+    /// Watches Trees.json and Images/Catalog.json. Does not fetch Originals on a timer.
     func startExternalLibraryRefresh(onChange: @escaping () -> Void) {
         onExternalLibraryChange = onChange
         guard externalRefreshTimer == nil else { return }
@@ -259,7 +283,6 @@ final class LibraryService {
     func refreshExternalLibraryIfChanged() {
         guard isLibraryReady else { return }
         guard storage.libraryLocationConfiguration.kind == .iCloudDrive else { return }
-        requestICloudDownload()
         if let wrote = storage.lastImageWriteAt, Date().timeIntervalSince(wrote) < 3 {
             externalContentStamp = externalLibraryStamp()
             return
@@ -278,37 +301,16 @@ final class LibraryService {
     private var externalRefreshTimer: Timer?
     private var externalContentStamp: Date?
     private var onExternalLibraryChange: (() -> Void)?
+    private var didRequestImageFoldersDownload = false
 
-    private func requestICloudDownload() {
-        guard let root = storage.libraryPackageRootURL else { return }
-        let fileManager = FileManager.default
-        for folder in [LibraryPackageLayout.database, LibraryPackageLayout.images, LibraryPackageLayout.imagesOriginals] {
-            let url = root.appendingPathComponent(folder, isDirectory: true)
-            try? fileManager.startDownloadingUbiquitousItem(at: url)
-        }
-    }
-
-    /// Newest photo catalog, tree file, or original. Ignores the writer lease.
+    /// Newest Trees.json or Images/Catalog.json. Does not walk Originals or ask iCloud to fetch Images.
     private func externalLibraryStamp() -> Date? {
         guard let root = storage.libraryPackageRootURL else { return nil }
-        let fileManager = FileManager.default
         var dates: [Date] = []
         for relative in [LibraryPackageLayout.treesFileName, LibraryPackageLayout.imagesCatalogFileName] {
             let url = root.appendingPathComponent(relative)
             if let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
                 dates.append(date)
-            }
-        }
-        let originals = root.appendingPathComponent(LibraryPackageLayout.imagesOriginals, isDirectory: true)
-        if let files = try? fileManager.contentsOfDirectory(
-            at: originals,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) {
-            for file in files {
-                if let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
-                    dates.append(date)
-                }
             }
         }
         return dates.max()

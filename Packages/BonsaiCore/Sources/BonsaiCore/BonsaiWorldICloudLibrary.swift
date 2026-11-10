@@ -178,18 +178,32 @@ public enum BonsaiWorldICloudLibrary: Sendable {
     public static func libraryRoot(containingTreesFile url: URL) -> URL? {
         let trees = url.standardizedFileURL
         guard trees.lastPathComponent == "Trees.json" else { return nil }
-        let database = trees.deletingLastPathComponent()
-        guard database.lastPathComponent == "Database" else { return nil }
-        let root = database.deletingLastPathComponent()
-        guard root.lastPathComponent == libraryFolderName else { return nil }
-        let path = root.path
-        guard path.contains(mobileDocumentsContainerName) || path.contains(containerIdentifier) else {
-            return nil
-        }
-        return root
+        return libraryRoot(containingPackageFile: trees)
     }
 
-    /// Parent-first URLs CloudDocs must see before `Trees.json` can download.
+    /// Package root for any file under `Bonsai World Library` in this container.
+    public static func libraryRoot(containingPackageFile url: URL) -> URL? {
+        var cursor = url.standardizedFileURL
+        while cursor.pathComponents.count > 2 {
+            if cursor.lastPathComponent == libraryFolderName {
+                let path = cursor.path
+                guard path.contains(mobileDocumentsContainerName) || path.contains(containerIdentifier) else {
+                    return nil
+                }
+                return cursor
+            }
+            cursor = cursor.deletingLastPathComponent()
+        }
+        return nil
+    }
+
+    /// `Images/Catalog.json` or a JPEG under `Images/Originals|Thumbnails|Previews`.
+    public static func isSharedLibraryImagesFile(_ url: URL) -> Bool {
+        guard libraryRoot(containingPackageFile: url) != nil else { return false }
+        return url.path.contains("/\(libraryFolderName)/Images/")
+    }
+
+    /// Parent-first URLs CloudDocs must see before catalog and photos can download.
     /// Guessing only the file path and calling `startDownloadingUbiquitousItem` is a no-op
     /// until the container, Documents, and library folder are listed.
     public static func materializeURLs(forLibraryRoot root: URL) -> [URL] {
@@ -203,7 +217,12 @@ public enum BonsaiWorldICloudLibrary: Sendable {
             root.appendingPathComponent(LibraryTreesCatalog.relativePath, isDirectory: false),
             root.appendingPathComponent("Database/CatalogSyncStamp.json", isDirectory: false),
             root.appendingPathComponent(LibraryTreesCatalogZip.packageRelativePath, isDirectory: false),
-            root.appendingPathComponent(writerLeaseRelativePath, isDirectory: false)
+            root.appendingPathComponent(writerLeaseRelativePath, isDirectory: false),
+            root.appendingPathComponent("Images", isDirectory: true),
+            root.appendingPathComponent("Images/Catalog.json", isDirectory: false),
+            root.appendingPathComponent("Images/Originals", isDirectory: true),
+            root.appendingPathComponent("Images/Thumbnails", isDirectory: true),
+            root.appendingPathComponent("Images/Previews", isDirectory: true)
         ]
     }
 }

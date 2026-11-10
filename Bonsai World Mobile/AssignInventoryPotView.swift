@@ -13,6 +13,8 @@ struct AssignInventoryPotView: View {
 
     let treeID: UUID
     var excludingPotID: UUID? = nil
+    /// When set, the picked pot is returned instead of being assigned to the tree immediately.
+    var onSelect: ((UUID) -> Void)? = nil
 
     @State private var selectedPotID: UUID?
     @State private var searchText = ""
@@ -82,7 +84,7 @@ struct AssignInventoryPotView: View {
     private func potRow(_ pot: Pot) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
             Text(library.displayName(for: pot))
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             let detail = [pot.material, pot.shape]
@@ -100,6 +102,11 @@ struct AssignInventoryPotView: View {
 
     private func assign() {
         guard let selectedPotID else { return }
+        if let onSelect {
+            onSelect(selectedPotID)
+            dismiss()
+            return
+        }
         if library.assignPot(selectedPotID, toTreeID: treeID) {
             dismiss()
         }

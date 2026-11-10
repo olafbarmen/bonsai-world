@@ -9,19 +9,19 @@
 import Foundation
 
 enum TreePresentation {
-    /// List / related-row title: nickname if set, otherwise botanical name, otherwise bonsai name.
+    /// List / related-row title: nickname → bonsai name → botanical (tree name primary).
     static func title(for tree: Tree) -> String {
         if let nickname = nicknameIfPresent(for: tree) {
             return nickname
         }
-        let botanical = tree.botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !botanical.isEmpty { return botanical }
         let bonsai = tree.bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !bonsai.isEmpty { return bonsai }
+        let botanical = tree.botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !botanical.isEmpty { return botanical }
         return "Untitled Tree"
     }
 
-    /// Immutable registry identity (`GEN-SPE-CUL-YYYY-NNN`) — primary in pot assignment and similar pickers.
+    /// Immutable registry identity (`GEN-SPE-CUL-YYYY-NNN` or `GEN-SPE-YYYY-NNN`) — primary in pot assignment and similar pickers.
     static func registryName(for tree: Tree) -> String {
         let bonsai = tree.bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !bonsai.isEmpty { return bonsai }

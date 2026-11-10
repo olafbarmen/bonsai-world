@@ -14,9 +14,17 @@ struct InventoryStockListView: View {
     @Environment(InventoryStockService.self) private var inventoryStock
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(ImageService.self) private var imageService
+    @Environment(SeasonalPrepService.self) private var seasonalPrep
 
     @State private var search = ""
     @State private var showLowOnly = false
+
+    private var prepHintTasks: [CareTask] {
+        seasonalPrep.pendingPrepTasks().filter { task in
+            guard let prep = task.libraryInventoryKind else { return false }
+            return SeasonalPrepNavigation.inventoryKinds(for: prep).contains(kind)
+        }
+    }
 
     private var rows: [InventoryStockItem] {
         inventoryStock.items(for: kind)
@@ -39,6 +47,11 @@ struct InventoryStockListView: View {
 
         VStack(spacing: 0) {
             header
+            if !prepHintTasks.isEmpty {
+                SeasonalPrepHintBanner(tasks: prepHintTasks)
+                    .padding(.horizontal, FaloSpacing.medium)
+                    .padding(.bottom, FaloSpacing.small)
+            }
             Divider()
             List(rows, selection: $appState.selectedInventoryStockID) { item in
                 InventoryStockListRow(
@@ -49,7 +62,7 @@ struct InventoryStockListView: View {
                 )
                 .tag(item.id)
             }
-            .faloScrollSurface()
+            .faloWarmContentList()
             .overlay {
                 if inventoryStock.items(for: kind).isEmpty {
                     ContentUnavailableView(

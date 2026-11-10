@@ -16,9 +16,37 @@ enum CareTaskStatus: String, Codable, Hashable, Sendable, CaseIterable {
     case cancelled
 }
 
-/// Library-level inventory work — no Tree / Yamadori / Seed Batch target.
+/// Library-level inventory / prep work — no Tree / Yamadori / Seed Batch target.
 enum CareTaskLibraryInventoryKind: String, Codable, Hashable, Sendable {
     case soilStocktake
+    /// Mid-winter prep: enough bonsai soil and pots before repotting season.
+    case seasonalSoilAndPots
+    /// Early spring: fertilizer stock before feeding resumes.
+    case seasonalFertilizer
+    /// Mid-winter prep: drainage mesh and tie-down wire for repotting.
+    case seasonalMeshAndTieWire
+    /// Early autumn: winter protection gear and placement readiness.
+    case seasonalWinterProtection
+    /// Spring growth: check wire for biting on trees.
+    case seasonalSpringWireCheck
+
+    /// Annual climate-shifted prep reminders (not the recurring Soil stocktake).
+    var isSeasonalPrep: Bool {
+        switch self {
+        case .soilStocktake: false
+        case .seasonalSoilAndPots, .seasonalFertilizer, .seasonalMeshAndTieWire,
+             .seasonalWinterProtection, .seasonalSpringWireCheck:
+            true
+        }
+    }
+
+    static let seasonalPrepCases: [CareTaskLibraryInventoryKind] = [
+        .seasonalSoilAndPots,
+        .seasonalMeshAndTieWire,
+        .seasonalFertilizer,
+        .seasonalWinterProtection,
+        .seasonalSpringWireCheck,
+    ]
 }
 
 /// System-managed Care Tasks (synced by the app — not free-form grower titles alone).
@@ -33,6 +61,8 @@ enum CareTaskSystemKind: String, Codable, Hashable, Sendable {
     case fertilizerBags
     /// Single-flush pine: finger-pinch candles. Not used for two-flush pines.
     case pineCandlePinch
+    /// Two-flush pine: cut candles (Decandle). Not a finger pinch.
+    case pineDecandle
     /// Japanese maple: pinch the opening shoot back to the first two leaves.
     case mapleShootPinch
     /// Juniper: cut runners back into the pad. Not a hedge pinch.
@@ -69,6 +99,8 @@ struct CareTask: Identifiable, Hashable, Sendable {
     var shapingAreaID: String?
     /// The WorkRecord created when this task was completed, once known.
     var resultingWorkRecordID: UUID?
+    /// Inventory pot held for a planned Repotting. Applied to the tree when the task is completed.
+    var plannedPotID: UUID?
 
     var createdDate: Date
     var modifiedDate: Date
@@ -90,6 +122,7 @@ struct CareTask: Identifiable, Hashable, Sendable {
         completedAt: Date? = nil,
         shapingAreaID: String? = nil,
         resultingWorkRecordID: UUID? = nil,
+        plannedPotID: UUID? = nil,
         createdDate: Date = .now,
         modifiedDate: Date = .now
     ) {
@@ -109,6 +142,7 @@ struct CareTask: Identifiable, Hashable, Sendable {
         self.completedAt = completedAt
         self.shapingAreaID = shapingAreaID
         self.resultingWorkRecordID = resultingWorkRecordID
+        self.plannedPotID = plannedPotID
         self.createdDate = createdDate
         self.modifiedDate = modifiedDate
     }
@@ -119,7 +153,7 @@ extension CareTask: Codable {
         case id, title, workTypeID, treeIDs, locationIDs, yamadoriIDs, seedBatchIDs, nurseryPropagationProjectIDs, libraryInventoryKind
         case systemKind
         case dueDate, notes, status
-        case completedAt, shapingAreaID, resultingWorkRecordID, createdDate, modifiedDate
+        case completedAt, shapingAreaID, resultingWorkRecordID, plannedPotID, createdDate, modifiedDate
     }
 
     init(from decoder: Decoder) throws {
@@ -140,6 +174,7 @@ extension CareTask: Codable {
         completedAt = try c.decodeIfPresent(Date.self, forKey: .completedAt)
         shapingAreaID = try c.decodeIfPresent(String.self, forKey: .shapingAreaID)
         resultingWorkRecordID = try c.decodeIfPresent(UUID.self, forKey: .resultingWorkRecordID)
+        plannedPotID = try c.decodeIfPresent(UUID.self, forKey: .plannedPotID)
         createdDate = try c.decode(Date.self, forKey: .createdDate)
         modifiedDate = try c.decode(Date.self, forKey: .modifiedDate)
     }
@@ -162,6 +197,7 @@ extension CareTask: Codable {
         try c.encodeIfPresent(completedAt, forKey: .completedAt)
         try c.encodeIfPresent(shapingAreaID, forKey: .shapingAreaID)
         try c.encodeIfPresent(resultingWorkRecordID, forKey: .resultingWorkRecordID)
+        try c.encodeIfPresent(plannedPotID, forKey: .plannedPotID)
         try c.encode(createdDate, forKey: .createdDate)
         try c.encode(modifiedDate, forKey: .modifiedDate)
     }

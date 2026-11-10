@@ -30,25 +30,26 @@ enum LibraryEmptyPersonalService {
     static func emptyPersonalLibrary(
         storage: StorageService,
         libraryService: LibraryService,
-        userProfile: UserProfileStore
+        userProfile: UserProfileStore,
+        treeService: TreeService
     ) throws {
         guard storage.libraryPackageExists(),
-              let root = storage.libraryPackageRootURL else {
+              storage.libraryPackageRootURL != nil else {
             throw LibraryEmptyPersonalError.libraryUnavailable
         }
 
-        let fileManager = FileManager.default
-        for folder in LibraryPackageLayout.personalContentFolderRelativePaths {
-            let url = root.appendingPathComponent(folder, isDirectory: true)
-            try clearDirectoryContents(at: url, fileManager: fileManager)
-        }
-
-        // Write empty catalogs (do not merely delete). Missing Trees/Collections/
-        // Locations/Gardens would re-trigger first-run preview migration on reload.
+        // Catalogs first — never block the wipe on slow / failing image folder clears
+        // (Internal SSD often symlinks Originals into iCloud).
         try writeEmptyPersonalCatalogs(storage: storage)
+
+        clearPersonalMediaFoldersBestEffort(storage: storage)
 
         try storage.ensureLibraryFolderStructure()
         userProfile.resetPersonalProfileForEmptyLibrary()
+
+        // Bypass “refuse empty over non-empty memory” — Empty Personal is intentional.
+        treeService.adoptDiskCatalogAfterIntentionalEmpty()
+
         libraryService.notifyLibraryContentsChanged()
     }
 
@@ -60,7 +61,12 @@ enum LibraryEmptyPersonalService {
         func save(_ value: some Encodable, relativePath: String) throws {
             do {
                 let data = try encoder.encode(value)
-                try storage.savePackageFile(relativePath: relativePath, data: data)
+                // Intentional wipe — bypass empty-overwrite guard.
+                try storage.savePackageFile(
+                    relativePath: relativePath,
+                    data: data,
+                    allowEmptyOverwrite: true
+                )
             } catch {
                 throw LibraryEmptyPersonalError.writeFailed(
                     "\(relativePath): \(error.localizedDescription)"
@@ -68,7 +74,75 @@ enum LibraryEmptyPersonalService {
             }
         }
 
-        try save(LibraryTreesFile(), relativePath: LibraryPackageLayout.treesFileName)
+        let emptyTreesData: Data
+        do {
+            emptyTreesData = try LibraryTreesCatalog.encode([])
+        } catch {
+            throw LibraryEmptyPersonalError.writeFailed(
+                "\(LibraryPackageLayout.treesFileName): \(error.localizedDescription)"
+            )
+        }
+        do {
+            try storage.savePackageFile(
+                relativePath: LibraryPackageLayout.treesFileName,
+                data: emptyTreesData,
+                allowEmptyOverwrite: true
+            )
+        } catch {
+            throw LibraryEmptyPersonalError.writeFailed(
+                "\(LibraryPackageLayout.treesFileName): \(error.localizedDescription)"
+            )
+        }
+
+        // Keep TreesCatalog.zip / stamp in lockstep so nothing “heals” the full catalog back.
+        do {
+            let zipData = try LibraryTreesCatalogZip.makeArchive(treesJSON: emptyTreesData)
+            try storage.savePackageFile(
+                relativePath: LibraryPackageLayout.treesCatalogZipFileName,
+                data: zipData,
+                allowEmptyOverwrite: true
+            )
+        } catch {
+            throw LibraryEmptyPersonalError.writeFailed(
+                "\(LibraryPackageLayout.treesCatalogZipFileName): \(error.localizedDescription)"
+            )
+        }
+
+        let stamp = LibraryCatalogSyncStamp.make(
+            from: [],
+            deviceName: Host.current().localizedName ?? "Mac"
+        )
+        do {
+            let stampData = try LibraryTreesCatalog.makeEncoder().encode(stamp)
+            try storage.savePackageFile(
+                relativePath: LibraryPackageLayout.catalogSyncStampFileName,
+                data: stampData,
+                allowEmptyOverwrite: true
+            )
+        } catch {
+            throw LibraryEmptyPersonalError.writeFailed(
+                "\(LibraryPackageLayout.catalogSyncStampFileName): \(error.localizedDescription)"
+            )
+        }
+        // touchWriterLease never lowers counts — write an explicit empty lease instead.
+        let lease = LibraryWriterLease(
+            deviceName: Host.current().localizedName ?? "Mac",
+            treeCount: 0,
+            myTreesCount: 0
+        )
+        do {
+            let leaseData = try JSONEncoder().encode(lease)
+            try storage.savePackageFile(
+                relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath,
+                data: leaseData,
+                allowEmptyOverwrite: true
+            )
+        } catch {
+            throw LibraryEmptyPersonalError.writeFailed(
+                "\(BonsaiWorldICloudLibrary.writerLeaseRelativePath): \(error.localizedDescription)"
+            )
+        }
+
         try save(LibraryCollectionsFile(), relativePath: LibraryPackageLayout.collectionsFileName)
         try save(LibraryPotsFile(), relativePath: LibraryPackageLayout.potsFileName)
         try save(LibraryYamadoriFile(), relativePath: LibraryPackageLayout.yamadoriFileName)
@@ -101,22 +175,39 @@ enum LibraryEmptyPersonalService {
         )
         try save(BonsaiNameSequenceFile(), relativePath: LibraryPackageLayout.bonsaiNameSequencesFileName)
 
-        // Image catalog / presentations are bare arrays on disk.
         try save([ImageAsset](), relativePath: LibraryPackageLayout.imagesCatalogFileName)
         try save(
             [ImagePresentationMetadata](),
             relativePath: LibraryPackageLayout.imagesPresentationsFileName
         )
 
-        // Empty library: Tree is photo SSOT with no bindings (avoids legacy index fill).
         struct EmptyPhotoSSOT: Encodable {
             var treeIsPhotoSourceOfTruth = true
         }
         try save(EmptyPhotoSSOT(), relativePath: LibraryPackageLayout.treePhotoSSOTStateFileName)
     }
 
+    /// Best-effort media wipe. Symlinked iCloud folders must not abort catalog emptying.
+    private static func clearPersonalMediaFoldersBestEffort(storage: StorageService) {
+        guard let root = storage.libraryPackageRootURL else { return }
+        let fileManager = FileManager.default
+        for folder in LibraryPackageLayout.personalContentFolderRelativePaths {
+            let url = root.appendingPathComponent(folder, isDirectory: true)
+            do {
+                try clearDirectoryContents(at: url, fileManager: fileManager)
+            } catch {
+                print(
+                    "Bonsai World: Empty Personal could not clear \(folder) — \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
     private static func clearDirectoryContents(at directory: URL, fileManager: FileManager) throws {
-        guard fileManager.fileExists(atPath: directory.path) else { return }
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else { return }
         let items = try fileManager.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: nil,

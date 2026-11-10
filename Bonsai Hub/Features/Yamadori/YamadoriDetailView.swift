@@ -377,8 +377,13 @@ struct YamadoriDetailView: View {
         }
 
         autoSaveStatus = .saving
+        let beforeTrip = trip
         do {
             try yamadoriService.applyTripDraft(id: trip.id, draft: currentDraft)
+            if let afterTrip = yamadoriService.getYamadori(id: trip.id) {
+                appState.libraryUndo.noteYamadoriEdit(before: beforeTrip, after: afterTrip)
+                appState.libraryUndo.closeYamadoriEdit(trip.id)
+            }
             if let updated = yamadoriService.getYamadori(id: trip.id) {
                 let refreshed = YamadoriTripDetailDraft(from: updated)
                 draft = refreshed
@@ -439,8 +444,10 @@ struct YamadoriDetailView: View {
 
     private func deleteSelectedTrip() {
         guard let trip else { return }
+        let finds = yamadoriService.finds.filter { $0.yamadoriID == trip.id }
         do {
             try yamadoriService.deleteYamadori(id: trip.id)
+            appState.libraryUndo.noteYamadoriDeleted(trip: trip, finds: finds)
             appState.selectedYamadoriID = nil
             appState.selectedYamadoriFindID = nil
             appState.yamadoriDetailInteractionMode = .viewing
@@ -453,6 +460,7 @@ struct YamadoriDetailView: View {
         guard let trip else { return }
         do {
             let find = try yamadoriService.createFind(onYamadoriID: trip.id)
+            appState.libraryUndo.noteFindCreated(find)
             openFind(find)
         } catch {
             errorMessage = error.localizedDescription

@@ -48,7 +48,7 @@ struct TreeBotanicalIdentityRepairTests {
         )
         let tree = Tree(
             botanicalName: "Acer buergerianum",
-            bonsaiName: "ACE-BUE-XXX-2026-007",
+            bonsaiName: "ACE-BUE-2026-007",
             genusID: acer.id,
             speciesID: chinensis.id,
             locationID: UUID()
@@ -76,7 +76,7 @@ struct TreeBotanicalIdentityRepairTests {
         )
         let tree = Tree(
             botanicalName: "Acer buergerianum",
-            bonsaiName: "ACE-BUE-XXX-2026-001",
+            bonsaiName: "ACE-BUE-2026-001",
             locationID: UUID()
         )
 
@@ -101,7 +101,7 @@ struct TreeBotanicalIdentityRepairTests {
         )
         let tree = Tree(
             botanicalName: "Acer buergerianum",
-            bonsaiName: "ACE-BUE-XXX-2026-001",
+            bonsaiName: "ACE-BUE-2026-001",
             genusID: acer.id,
             speciesID: chinensis.id,
             locationID: UUID()
@@ -127,7 +127,7 @@ struct TreeBotanicalIdentityRepairTests {
         )
         let tree = Tree(
             botanicalName: "Acer buergerianum",
-            bonsaiName: "ACE-BUE-XXX-2026-001",
+            bonsaiName: "ACE-BUE-2026-001",
             genusID: acer.id,
             speciesID: buergerianum.id,
             locationID: UUID()

@@ -11,6 +11,7 @@ struct ShapingEditorView: View {
     let treeID: UUID
 
     @Environment(TreeService.self) private var treeService
+    @Environment(AppState.self) private var appState
     @Environment(ReferenceDataService.self) private var referenceData
 
     @State private var shaping = TreeShaping.empty
@@ -33,6 +34,9 @@ struct ShapingEditorView: View {
         }
         .onChange(of: treeID) { _, _ in
             loadShaping()
+        }
+        .onDisappear {
+            appState.libraryUndo.closeTreeEdit(treeID)
         }
         .onChange(of: shaping) { _, _ in
             scheduleSave()
@@ -100,6 +104,20 @@ struct ShapingEditorView: View {
     }
 
     private func persist() {
+        guard let beforeTree = treeService.getTree(id: treeID) else {
+            try? treeService.updateShaping(treeID: treeID, shaping: shaping)
+            return
+        }
+        let membership = Set(
+            treeService.collections(for: treeID).filter(\.isManual).map(\.id)
+        )
         try? treeService.updateShaping(treeID: treeID, shaping: shaping)
+        guard let afterTree = treeService.getTree(id: treeID) else { return }
+        appState.libraryUndo.noteTreeEdit(
+            beforeTree: beforeTree,
+            afterTree: afterTree,
+            beforeMembership: membership,
+            afterMembership: membership
+        )
     }
 }

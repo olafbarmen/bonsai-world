@@ -44,6 +44,10 @@ final class RepottingCareService {
 
     /// Create / update / remove the auto Schedule for one tree.
     func syncSchedule(for treeID: UUID) throws {
+        guard CareAutomationStore.isOn("repotting") else {
+            try removeAutoSchedule(for: treeID)
+            return
+        }
         guard let tree = treeService.getTree(id: treeID), tree.isInCare else {
             try removeAutoSchedule(for: treeID)
             return

@@ -37,6 +37,9 @@ enum CollectionMigrationService {
         guard !persistentCatalogExists(in: storage) else {
             return .notRequired
         }
+        guard !storage.libraryHasGrowerFiles() else {
+            return .notRequired
+        }
 
         // System lists only. Manual names from the development catalog stay out of a new library.
         let sourceCollections = SystemSmartCollections.makeCollections()
@@ -54,22 +57,15 @@ enum CollectionMigrationService {
             expectedCount: sourceCollections.count,
             expectedIDs: expectedIDs
         ) else {
-            try? libraryRepository.discardPersistedCatalog()
             return .failed
         }
 
         return .migrated(collectionCount: sourceCollections.count)
     }
 
-    /// Whether `Database/Collections.json` exists in the active library.
+    /// Whether `Database/Collections.json` is on disk. An iCloud placeholder counts as present.
     static func persistentCatalogExists(in storage: StorageService) -> Bool {
-        do {
-            return try storage.loadPackageFile(
-                relativePath: LibraryPackageLayout.collectionsFileName
-            ) != nil
-        } catch {
-            return false
-        }
+        storage.packageFileExists(relativePath: LibraryPackageLayout.collectionsFileName)
     }
 
     // MARK: - Private

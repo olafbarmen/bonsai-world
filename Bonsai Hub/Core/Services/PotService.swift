@@ -213,7 +213,8 @@ final class PotService {
             pot = getPot(id: potID) ?? pot
         }
 
-        guard pot.status == .available || (pot.status == .inUse && pot.linkedTreeID == treeID) else {
+        let reservedHere = pot.status == .reserved && pot.reservedForTreeID == treeID
+        guard pot.status == .available || reservedHere || (pot.status == .inUse && pot.linkedTreeID == treeID) else {
             throw PotServiceError.potNotAvailable
         }
         if pot.linkedTreeID == treeID, treeService.getTree(id: treeID)?.currentPotID == potID {
@@ -228,6 +229,7 @@ final class PotService {
 
         pot.status = .inUse
         pot.linkedTreeID = treeID
+        pot.reservedForTreeID = nil
         pot.history.append(
             PotHistoryEntry(
                 kind: .linkedToTree,
@@ -254,7 +256,8 @@ final class PotService {
         }
 
         pot.linkedTreeID = nil
-        if pot.status == .inUse {
+        pot.reservedForTreeID = nil
+        if pot.status == .inUse || pot.status == .reserved {
             pot.status = .available
         }
         pot.history.append(
@@ -280,6 +283,51 @@ final class PotService {
         treeService.setCurrentPotID(nil, forTreeID: treeID)
     }
 
+    // MARK: - Planned repotting
+
+    /// Holds an Available pot for a tree's planned Repotting. It stays off the tree until that work is completed.
+    func reservePot(_ potID: UUID, forTreeID treeID: UUID) throws {
+        guard treeService.getTree(id: treeID) != nil else {
+            throw PotServiceError.treeNotFound
+        }
+        guard var pot = getPot(id: potID) else {
+            throw PotRepositoryError.notFound(potID)
+        }
+        if pot.status == .reserved, pot.reservedForTreeID == treeID {
+            return
+        }
+        if pot.status == .reserved {
+            pot.status = .available
+            pot.reservedForTreeID = nil
+            pot.history.append(PotHistoryEntry(kind: .reservationReleased))
+        }
+        guard pot.status == .available else {
+            throw PotServiceError.potNotAvailable
+        }
+        let treeName = treeService.getTree(id: treeID)?.bonsaiName ?? ""
+        pot.status = .reserved
+        pot.reservedForTreeID = treeID
+        pot.history.append(
+            PotHistoryEntry(kind: .reservedForTree, note: treeName, relatedTreeID: treeID)
+        )
+        try updatePot(pot)
+    }
+
+    /// Returns a Reserved pot to Available. No-op when the pot is not reserved.
+    func releaseReservation(potID: UUID) throws {
+        guard var pot = getPot(id: potID) else {
+            throw PotRepositoryError.notFound(potID)
+        }
+        guard pot.status == .reserved else { return }
+        let treeID = pot.reservedForTreeID
+        pot.status = .available
+        pot.reservedForTreeID = nil
+        pot.history.append(
+            PotHistoryEntry(kind: .reservationReleased, relatedTreeID: treeID)
+        )
+        try updatePot(pot)
+    }
+
     // MARK: - Lifecycle
 
     /// Marks a pot Sold. Unassigns it from any Tree first — a sold pot cannot stay In Use.
@@ -291,6 +339,7 @@ final class PotService {
             try unassignCurrentPot(fromTreeID: treeID)
             pot = getPot(id: potID) ?? pot
         }
+        pot.reservedForTreeID = nil
         pot.status = .sold
         pot.saleDate = date
         pot.salePrice = price
@@ -309,6 +358,7 @@ final class PotService {
             try unassignCurrentPot(fromTreeID: treeID)
             pot = getPot(id: potID) ?? pot
         }
+        pot.reservedForTreeID = nil
         pot.status = .broken
         pot.brokenDate = date
         pot.brokenReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -327,6 +377,7 @@ final class PotService {
             try unassignCurrentPot(fromTreeID: treeID)
             pot = getPot(id: potID) ?? pot
         }
+        pot.reservedForTreeID = nil
         pot.status = .retired
         pot.retiredDate = date
         pot.retiredNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -354,6 +405,7 @@ final class PotService {
 
         pot.status = .available
         pot.linkedTreeID = nil
+        pot.reservedForTreeID = nil
         pot.history.append(PotHistoryEntry(kind: .returnedToAvailable))
         try updatePot(pot)
     }
