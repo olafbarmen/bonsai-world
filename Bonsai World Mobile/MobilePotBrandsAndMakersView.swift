@@ -152,6 +152,11 @@ struct MobilePotBrandsAndMakersView: View {
                     Text(brand.kind.title)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    if brand.isSystemSeed {
+                        Text("Seed")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    }
                     if !brand.isActive {
                         Text("Archived")
                             .font(FaloTypography.caption)
@@ -192,6 +197,9 @@ struct MobilePotBrandsAndMakersView: View {
                     }
                     if !maker.generation.isEmpty {
                         Text(maker.generation)
+                    }
+                    if maker.isSystemSeed {
+                        Text("· Seed")
                     }
                     if !maker.isActive {
                         Text("Archived")

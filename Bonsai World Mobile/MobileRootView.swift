@@ -52,6 +52,8 @@ enum MobileRoute: Hashable {
     case knowledgeShelf(MobileKnowledgeShelf)
     case library
     case images
+    /// Images hub focused on one tree (Mac “Photos for …”).
+    case imagesForTree(UUID)
     case work
     /// Knowledge → BonsAI. Nil asks a general question. A tree id attaches that tree.
     case bonsai(UUID?)
@@ -431,6 +433,8 @@ struct MobileRootView: View {
             MobileLibraryView()
         case .images:
             MobileImagesBrowseView()
+        case .imagesForTree(let treeID):
+            MobileImagesBrowseView(focusedTreeID: treeID)
         case .work:
             MobileWorkBrowseView()
         case .bonsai(let treeID):

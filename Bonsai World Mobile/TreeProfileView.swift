@@ -2,7 +2,8 @@
 //  TreeProfileView.swift
 //  Bonsai World
 //
-//  Field Tree Profile — canonical Tree, not a Mac detail replica.
+//  Tree Profile — Mac Overview order (hero, triad cards, Additional Information),
+//  then phone-only sections below (A1).
 //
 
 import PhotosUI
@@ -62,12 +63,9 @@ struct TreeProfileView: View {
         case type(UUID)
     }
 
-    /// In-page jumps for Design, Care, Story, and Next Work.
+    /// In-page jump for View Tree History → Timeline.
     private enum ProfileJump: Hashable {
-        case design
-        case care
-        case story
-        case nextWork
+        case history
     }
 
     private var tree: Tree? { library.tree(id: treeID) }
@@ -94,26 +92,24 @@ struct TreeProfileView: View {
     private func profileList(_ tree: Tree) -> some View {
         ScrollViewReader { proxy in
         List {
+            // Mac Overview order
             identityHero(tree)
-            glanceSection(tree, proxy: proxy)
-            nextBestStepSection(tree, proxy: proxy)
+            identityDetailsSection(tree)
             currentStateSection(tree)
-                .id(ProfileJump.design)
+            speciesTeaserSection(tree)
+            designDevelopmentSection(tree)
+            careNextStepSection(tree)
+            treeStorySummarySection(tree, proxy: proxy)
+            additionalInformationSection(tree)
+
+            // A1 — phone-only / detail below Additional Information
             dimensionsSection(tree)
-            shapingSection(tree)
-            healthCareSection(tree)
-                .id(ProfileJump.care)
-            nextWorkSection(tree)
-                .id(ProfileJump.nextWork)
-            fertilizationSection(tree)
-            carePlanSection()
             checkTodaySection(tree)
             collectionsSection(tree)
-            additionalInformationSection(tree)
-            identityDetailsSection(tree)
+            nextWorkSection(tree)
             photosSection(tree)
-                .id(ProfileJump.story)
             timelineSection(tree)
+                .id(ProfileJump.history)
             journalSection(tree)
 
             Section {
@@ -577,119 +573,249 @@ struct TreeProfileView: View {
         }
     }
 
-    private func glanceSection(_ tree: Tree, proxy: ScrollViewProxy) -> some View {
-        let style = library.orderedStyles.first { $0.id == tree.styleID }?.name ?? ""
-        let botanical = tree.botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stage = library.orderedTreeStages.first { $0.id == tree.treeStageID }?.name ?? ""
-        let light = library.orderedLightConditions.first { $0.id == tree.lightConditionID }?.name ?? ""
-        let design = glanceLine(style.isEmpty ? [stage] : [style, botanical])
-        let care = glanceLine([light, nextStep(for: tree)?.title ?? "Nothing planned"])
-        let photoCount = tree.imageIDs.count
-        let photos = photoCount == 1 ? "1 photo" : "\(photoCount) photos"
-        let workCount = library.work(for: tree.id).count
-        let work = workCount == 1 ? "1 work" : "\(workCount) work"
-        return Section {
-            HStack(alignment: .top, spacing: FaloSpacing.small) {
-                glanceCard(title: "Design", detail: design, systemImage: "leaf", jump: .design, proxy: proxy)
-                glanceCard(title: "Care", detail: care, systemImage: "drop", jump: .care, proxy: proxy)
-                glanceCard(title: "Story", detail: "\(photos) · \(work)", systemImage: "photo", jump: .story, proxy: proxy)
-            }
-            .listRowBackground(BonsaiWorldColors.surface)
-        } header: {
-            profileSectionHeader("Your tree, at a glance")
-        }
-    }
-
-    private func glanceCard(
-        title: String,
-        detail: String,
-        systemImage: String,
-        jump: ProfileJump,
-        proxy: ScrollViewProxy
-    ) -> some View {
-        Button {
-            withAnimation {
-                proxy.scrollTo(jump, anchor: .top)
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(BonsaiWorldColors.accent)
-                Text(title)
-                    .font(FaloTypography.caption.weight(.semibold))
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                Text(detail)
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(FaloSpacing.small)
-            .background(BonsaiWorldColors.accentSubtle, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Scrolls to \(title)")
-    }
-
-    private func glanceLine(_ parts: [String]) -> String {
-        let cleaned = parts
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        return cleaned.isEmpty ? FaloDisplayValue.empty : cleaned.joined(separator: " · ")
-    }
-
-    private func nextBestStepSection(_ tree: Tree, proxy: ScrollViewProxy) -> some View {
-        let step = nextStep(for: tree)
-        return Section {
-            HStack(alignment: .center, spacing: FaloSpacing.small) {
+    @ViewBuilder
+    private func speciesTeaserSection(_ tree: Tree) -> some View {
+        let profile: SpeciesProfile? = {
+            guard let speciesID = tree.speciesID else { return nil }
+            return SpeciesProfileCatalog.profile(speciesID: speciesID, cultivarID: tree.cultivarID)
+        }()
+        Section {
+            if let profile {
                 VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                    Text(step?.title ?? "Nothing planned")
+                    Text(profile.scientificName)
                         .font(FaloTypography.body.weight(.semibold))
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    if let detail = step?.detail {
-                        Text(detail)
+                    let common = profile.primaryCommonName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !common.isEmpty, common.caseInsensitiveCompare(profile.scientificName) != .orderedSame {
+                        Text(common)
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                     }
+                    let summary = profile.summaryLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !summary.isEmpty {
+                        Text(summary)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    NavigationLink(value: MobileRoute.speciesProfile(profile.id)) {
+                        Text("View species profile")
+                            .font(FaloTypography.caption.weight(.medium))
+                            .foregroundStyle(BonsaiWorldColors.accent)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if step != nil {
-                    Button {
-                        withAnimation {
-                            proxy.scrollTo(ProfileJump.nextWork, anchor: .top)
-                        }
-                    } label: {
-                        accentCapsule("Open plan")
+                .listRowBackground(BonsaiWorldColors.surface)
+            } else {
+                let botanical = tree.botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
+                Text(botanical.isEmpty ? "Species not registered" : botanical)
+                    .font(FaloTypography.body)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .listRowBackground(BonsaiWorldColors.surface)
+            }
+        } header: {
+            profileSectionHeader("Species")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Species")
+    }
+
+    private func designDevelopmentSection(_ tree: Tree) -> some View {
+        let style = library.orderedStyles.first { $0.id == tree.styleID }?.name ?? ""
+        let styleKnowledge = style.isEmpty
+            ? nil
+            : FormsStylesKnowledge.styleKnowledgeTeaser(forStyleName: style)
+        return Section {
+            profileRow(label: "Style", value: style, systemImage: "paintbrush.pointed")
+            if let styleKnowledge {
+                Button {
+                    appendMobileRoute(.handbookLesson(.formsStyles, styleKnowledge.lessonID))
+                } label: {
+                    VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                        Text(styleKnowledge.teaser)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Read in Knowledge")
+                            .font(FaloTypography.caption.weight(.medium))
+                            .foregroundStyle(BonsaiWorldColors.accent)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Scrolls to Next Work")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .listRowBackground(BonsaiWorldColors.surface)
+                .accessibilityHint("Opens Knowledge")
+            }
+            profileRow(label: "Goals", value: goalsLine(for: tree), systemImage: "scope")
+            NavigationLink {
+                TreeShapingView(treeID: tree.id)
+            } label: {
+                Text("Open Shaping")
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
             }
             .listRowBackground(BonsaiWorldColors.surface)
+            .accessibilityHint("Open Shaping")
         } header: {
-            profileSectionHeader("Next best step")
+            profileSectionHeader("Design & development")
         }
     }
 
-    private func nextStep(for tree: Tree) -> (title: String, detail: String)? {
+    private func careNextStepSection(_ tree: Tree) -> some View {
+        Section {
+            profileRow(
+                label: "Health",
+                value: tree.healthStatus.title,
+                systemImage: tree.healthStatus.systemImage
+            )
+            profileRow(
+                label: "Placement",
+                value: tree.placementStrategy.title,
+                systemImage: "mappin.and.ellipse"
+            )
+            profileRow(
+                label: "Next work",
+                value: nextWorkLine(for: tree),
+                systemImage: "scissors"
+            )
+            profileRow(
+                label: "Fertilization",
+                value: fertilizationLine(for: tree),
+                systemImage: "leaf"
+            )
+            Button {
+                appendMobileRoute(.care)
+            } label: {
+                Text("Open care")
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(BonsaiWorldColors.surface)
+            .accessibilityHint("Opens Care")
+        } header: {
+            profileSectionHeader("Care & next step")
+        }
+    }
+
+    private func treeStorySummarySection(_ tree: Tree, proxy: ScrollViewProxy) -> some View {
+        let memberships = library.collections
+            .filter { $0.isManual && $0.treeIDs.contains(tree.id) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let thumbs = Array(tree.imageIDs.prefix(3))
+        return Section {
+            if thumbs.isEmpty {
+                Text("No photos yet")
+                    .font(FaloTypography.body)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .listRowBackground(BonsaiWorldColors.surface)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: FaloSpacing.small) {
+                        ForEach(thumbs, id: \.self) { imageID in
+                            Button {
+                                presentPhotoViewer(tree, imageID: imageID)
+                            } label: {
+                                MobileTreeImage(tree: tree, imageID: imageID, style: .thumbnail)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Photo")
+                        }
+                    }
+                    .padding(.vertical, FaloSpacing.xSmall)
+                }
+                .listRowBackground(BonsaiWorldColors.surface)
+            }
+            profileRow(
+                label: "Collections",
+                value: collectionsLine(memberships),
+                systemImage: "square.stack.3d.up"
+            )
+            profileRow(
+                label: "Activity",
+                value: activityLine(for: tree),
+                systemImage: "waveform.path.ecg"
+            )
+            Button {
+                withAnimation {
+                    proxy.scrollTo(ProfileJump.history, anchor: .top)
+                }
+            } label: {
+                Text("View Tree History")
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(BonsaiWorldColors.surface)
+            .accessibilityHint("Scrolls to Timeline")
+        } header: {
+            profileSectionHeader("Tree story")
+        }
+    }
+
+    private func goalsLine(for tree: Tree) -> String {
+        var parts: [String] = []
+        let statement = tree.vision?.statement.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !statement.isEmpty { parts.append(statement) }
+        if let areas = tree.shaping?.areas {
+            for area in ShapingAreaID.allCases {
+                let plan = areas[area.rawValue]?.developmentPlan
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !plan.isEmpty { parts.append(plan) }
+            }
+        }
+        let line = parts.prefix(3).joined(separator: " · ")
+        return line.isEmpty ? FaloDisplayValue.empty : line
+    }
+
+    private func nextWorkLine(for tree: Tree) -> String {
         if let item = library.pendingTasks(forTree: tree.id).min(by: { $0.dueDate < $1.dueDate }) {
             let name = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = name.isEmpty ? CanonicalWorkTypeID.name(for: item.workTypeID) : name
             let due = item.dueDate.formatted(date: .abbreviated, time: .omitted)
-            return (title, "Due \(due)")
+            return "\(title) · due \(due)"
         }
         if let task = library.pendingRepotTasks(forTree: tree.id).min(by: { $0.dueDate < $1.dueDate }) {
             let due = task.dueDate.formatted(date: .abbreviated, time: .omitted)
-            return (task.title, "Due \(due)")
+            return "\(task.title) · due \(due)"
         }
         if let schedule = library.activeSchedules(forTree: tree.id).first {
             let title = schedule.title.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = title.isEmpty ? CanonicalWorkTypeID.name(for: schedule.workTypeID) : title
-            return (name, schedule.recurrence.summary)
+            return name
         }
-        return nil
+        return "Nothing planned"
+    }
+
+    private func fertilizationLine(for tree: Tree) -> String {
+        if let next = library.pendingTasks(forTree: tree.id)
+            .filter({ isFertilizer($0.workTypeID) })
+            .min(by: { $0.dueDate < $1.dueDate }) {
+            return next.dueDate.formatted(date: .abbreviated, time: .omitted)
+        }
+        return "Nothing planned"
+    }
+
+    private func collectionsLine(_ memberships: [Collection]) -> String {
+        if memberships.isEmpty { return "None" }
+        if memberships.count == 1 { return memberships[0].name }
+        return "\(memberships.count)"
+    }
+
+    private func activityLine(for tree: Tree) -> String {
+        let records = library.work(for: tree.id)
+        if records.isEmpty { return "None yet" }
+        let count = records.count == 1 ? "1 event" : "\(records.count) events"
+        guard let latest = records.first else { return count }
+        let when = latest.performedAt.formatted(date: .abbreviated, time: .omitted)
+        let headline = CanonicalWorkTypeID.name(for: latest.workTypeID)
+        return "\(count) · latest \(headline) · \(when)"
     }
 
     private func dimensionsSection(_ tree: Tree) -> some View {
@@ -739,54 +865,6 @@ struct TreeProfileView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
-    }
-
-    private func shapingSection(_ tree: Tree) -> some View {
-        let inProgress = shapingInProgressSummary(for: tree)
-        return Section {
-            NavigationLink {
-                TreeShapingView(treeID: tree.id)
-            } label: {
-                VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                    Text("Open Shaping")
-                        .font(FaloTypography.body.weight(.semibold))
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    Text(inProgress.isEmpty ? "Areas and status" : inProgress)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(
-                            inProgress.isEmpty
-                                ? BonsaiWorldColors.textSecondary
-                                : BonsaiWorldColors.statusAttention
-                        )
-                }
-            }
-            .listRowBackground(BonsaiWorldColors.surface)
-            .accessibilityHint("Open Shaping")
-        } header: {
-            profileSectionHeader("Shaping")
-        }
-    }
-
-    private func carePlanSection() -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: FaloSpacing.small) {
-                Text("Care plan")
-                    .font(FaloTypography.body.weight(.semibold))
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                Text("Review seasonal tasks and notes")
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-                Button {
-                    appendMobileRoute(.care)
-                } label: {
-                    accentCapsule("Open care")
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens Care")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .listRowBackground(BonsaiWorldColors.surface)
-        }
     }
 
     private func checkTodaySection(_ tree: Tree) -> some View {
@@ -913,76 +991,9 @@ struct TreeProfileView: View {
                 .foregroundStyle(BonsaiWorldColors.accent)
                 .listRowBackground(BonsaiWorldColors.surface)
             }
-            profileRow(
-                label: "Style",
-                value: library.orderedStyles.first { $0.id == tree.styleID }?.name ?? "",
-                systemImage: "paintbrush.pointed"
-            )
-            profileRow(
-                label: "Last repotted",
-                value: tree.lastRepottedDate?.formatted(date: .abbreviated, time: .omitted) ?? FaloDisplayValue.empty,
-                systemImage: "calendar"
-            )
+            // Style lives under Design & development only (same as Mac).
         } header: {
             profileSectionHeader("Current State")
-        }
-    }
-
-    @ViewBuilder
-    private func healthCareSection(_ tree: Tree) -> some View {
-        let cause = tree.healthCause.trimmingCharacters(in: .whitespacesAndNewlines)
-        Section {
-            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                HStack(spacing: FaloSpacing.small) {
-                    Image(systemName: tree.healthStatus.systemImage)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(
-                            tree.healthStatus == .needsAttention || tree.healthStatus == .recovering
-                                ? BonsaiWorldColors.statusAttention
-                                : BonsaiWorldColors.accent
-                        )
-                    Text(tree.healthStatus.title)
-                        .font(FaloTypography.body.weight(.semibold))
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                }
-                if !cause.isEmpty {
-                    Text(cause)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textSecondary)
-                }
-            }
-            .listRowBackground(BonsaiWorldColors.surface)
-            profileRow(label: "Placement strategy", value: tree.placementStrategy.title, systemImage: "mappin.and.ellipse")
-            if tree.placementStrategy.offersWinterPlace {
-                profileRow(label: "Season", value: tree.seasonPlacement.title, systemImage: "calendar")
-            }
-            if let watered = relativeDayLabel(lastWorkDate(for: tree, requiresFertilizer: false, watering: true)) {
-                profileRow(label: "Last Watered", value: watered, systemImage: "drop")
-            }
-            if let fed = relativeDayLabel(lastWorkDate(for: tree, requiresFertilizer: true, watering: false)) {
-                profileRow(label: "Last Fertilized", value: fed, systemImage: "leaf")
-            }
-        } header: {
-            profileSectionHeader("Health & Care")
-        }
-    }
-
-    @ViewBuilder
-    private func fertilizationSection(_ tree: Tree) -> some View {
-        let next = library.pendingTasks(forTree: tree.id)
-            .filter { isFertilizer($0.workTypeID) }
-            .min { $0.dueDate < $1.dueDate }
-        Section {
-            if let next {
-                profileRow(label: "When", value: next.dueDate.formatted(date: .abbreviated, time: .omitted))
-            } else {
-                Text("Nothing planned")
-                    .font(FaloTypography.body)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-                    .listRowBackground(BonsaiWorldColors.surface)
-            }
-        } header: {
-            profileSectionHeader("Fertilization")
         }
     }
 
@@ -1145,29 +1156,6 @@ struct TreeProfileView: View {
         return [type, color].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private func lastWorkDate(for tree: Tree, requiresFertilizer: Bool, watering: Bool) -> Date? {
-        library.work(for: tree.id)
-            .filter { record in
-                guard let type = library.orderedWorkTypes.first(where: { $0.id == record.workTypeID }) else {
-                    return false
-                }
-                if requiresFertilizer { return type.behaviour.requiresFertilizer }
-                if watering { return type.behaviour.expiresIfMissed || record.workTypeID == CanonicalWorkTypeID.watering }
-                return false
-            }
-            .map(\.performedAt)
-            .max()
-    }
-
-    private func relativeDayLabel(_ date: Date?) -> String? {
-        guard let date else { return nil }
-        if Calendar.current.isDateInToday(date) { return "Today" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: .now)
-    }
-
     private func profileLinkLabel(label: String, value: String, systemImage: String? = nil) -> some View {
         HStack(spacing: FaloSpacing.small) {
             if let systemImage {
@@ -1248,7 +1236,7 @@ struct TreeProfileView: View {
 
             if !tree.imageIDs.isEmpty {
                 Button {
-                    presentPhotoViewer(tree, imageID: tree.primaryImageID ?? tree.imageIDs.first)
+                    appendMobileRoute(.imagesForTree(tree.id))
                 } label: {
                     accentCapsule("Open gallery")
                 }
@@ -1256,15 +1244,13 @@ struct TreeProfileView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .listRowBackground(BonsaiWorldColors.surface)
                 .accessibilityLabel("Open gallery")
-                .accessibilityHint("Shows the photos large")
+                .accessibilityHint("Opens Images for this tree")
 
                 Text("Long press a photo to remove it.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textTertiary)
                     .listRowBackground(BonsaiWorldColors.surface)
             }
-        } header: {
-            profileSectionHeader("Tree story")
         }
     }
 
@@ -1610,16 +1596,6 @@ struct TreeProfileView: View {
         return "\(cm) cm"
     }
 
-    private func shapingInProgressSummary(for tree: Tree) -> String {
-        guard let areas = tree.shaping?.areas else { return "" }
-        let titles = ShapingAreaID.allCases.compactMap { area -> String? in
-            guard let record = areas[area.rawValue], record.status == .inProgress else { return nil }
-            return area.title
-        }
-        guard !titles.isEmpty else { return "" }
-        if titles.count == 1 { return "In Progress · \(titles[0])" }
-        return "In Progress · \(titles.count) areas"
-    }
 }
 
 /// Wraps status chips the way the Mac hero does when the column is narrow.

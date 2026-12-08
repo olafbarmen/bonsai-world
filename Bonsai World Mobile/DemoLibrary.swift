@@ -4046,6 +4046,12 @@ final class DemoLibrary: @unchecked Sendable {
     func displayName(for pot: Pot) -> String {
         let trimmed = pot.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
+        if let typeID = pot.potTypeID,
+           let typeName = orderedPotTypes.first(where: { $0.id == typeID })?.name
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !typeName.isEmpty {
+            return typeName
+        }
         let shape = pot.shape.trimmingCharacters(in: .whitespacesAndNewlines)
         if !shape.isEmpty { return shape }
         return "Untitled Pot"

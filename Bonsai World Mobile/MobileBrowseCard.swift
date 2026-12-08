@@ -18,21 +18,21 @@ struct MobileBrowseCard: View {
     var body: some View {
         HStack(alignment: .center, spacing: FaloSpacing.small) {
             photo
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(FaloTypography.body.weight(.semibold))
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .lineLimit(1)
                 }
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.system(size: 11))
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textTertiary)
                         .lineLimit(2)
                 }

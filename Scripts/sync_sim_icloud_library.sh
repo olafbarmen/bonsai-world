@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sync the Mac iCloud “Bonsai World Library” into the booted Simulator’s Mobile Documents.
-# Discovery in BonsaiWorldICloudLibrary finds that path without CloudDocs XPC.
+# Sync the Mac live library into the booted Simulator’s Mobile Documents.
+# Prefer Application Support (P2 live disk). Fall back to a leftover Drive package.
 # Run after a new Simulator / iOS runtime, or before launching Bonsai World on sim.
 #
 # Lists: Database + Catalog.json + Thumbnails only.
@@ -9,14 +9,24 @@ set -euo pipefail
 
 CONTAINER="iCloud~no~olafbarmen~BonsaiWorld"
 LIBRARY_NAME="Bonsai World Library"
-HOST_LIB="${HOME}/Library/Mobile Documents/${CONTAINER}/Documents/${LIBRARY_NAME}"
+APP_SUPPORT_LIB="${HOME}/Library/Application Support/${LIBRARY_NAME}"
+DRIVE_LIB="${HOME}/Library/Mobile Documents/${CONTAINER}/Documents/${LIBRARY_NAME}"
 BUNDLE_ID="${BUNDLE_ID:-no.olafbarmen.Bonsai-Hub}"
 
-if [[ ! -f "${HOST_LIB}/Database/Trees.json" ]]; then
-  echo "error: Mac iCloud library not found at:" >&2
-  echo "  ${HOST_LIB}" >&2
+HOST_LIB=""
+if [[ -f "${APP_SUPPORT_LIB}/Database/Trees.json" ]]; then
+  HOST_LIB="${APP_SUPPORT_LIB}"
+elif [[ -f "${DRIVE_LIB}/Database/Trees.json" ]]; then
+  HOST_LIB="${DRIVE_LIB}"
+fi
+
+if [[ -z "${HOST_LIB}" ]]; then
+  echo "error: Mac library not found. Tried:" >&2
+  echo "  ${APP_SUPPORT_LIB}" >&2
+  echo "  ${DRIVE_LIB}" >&2
   exit 1
 fi
+echo "Host library: ${HOST_LIB}"
 
 UDID="$(xcrun simctl list devices booted | sed -n 's/.*(\([A-F0-9-]\{36\}\)).*/\1/p' | head -1)"
 if [[ -z "${UDID}" ]]; then
