@@ -85,6 +85,8 @@ enum LibraryPackageLayout {
     /// Pot records for the library (LibraryPotRepository).
     static let potsFileName = "Database/Pots.json"
     static let yamadoriFileName = "Database/Yamadori.json"
+    /// Design / forest Projects (LibraryTreeProjectRepository).
+    static let projectsFileName = "Database/Projects.json"
     /// Seed batch propagation records (LibrarySeedBatchRepository).
     static let seedBatchesFileName = "Database/SeedBatches.json"
     /// Cuttings / Air Layers / Grafting projects (LibraryNurseryPropagationRepository).
@@ -95,6 +97,8 @@ enum LibraryPackageLayout {
     static let knowledgeResourcesFileName = "Database/KnowledgeResources.json"
     /// Economy / Workshop calendar & tasks note entries (v1).
     static let simpleCatalogFileName = "Database/SimpleCatalog.json"
+    /// Economy Other Assets + Education spend (+ future service income).
+    static let economyLedgerFileName = "Database/EconomyLedger.json"
     /// Soil stock quantities (LibrarySoilStockRepository). Catalog types stay in Settings.
     static let soilStockFileName = "Database/SoilStock.json"
     /// Grower Soil Mix recipes (LibrarySoilMixRepository) — shared with iPhone.
@@ -103,12 +107,18 @@ enum LibraryPackageLayout {
     static let inventoryStockFileName = "Database/InventoryStock.json"
     /// PotBrand / PotMaker records for the library (LibraryPotBrandRepository).
     static let potBrandsFileName = "Database/PotBrandsAndMakers.json"
+    /// Exhibition / display tables (LibraryDisplayTableRepository).
+    static let displayTablesFileName = "Database/DisplayTables.json"
     /// User Profile fields (name, email, language, profile image ID) — included in ZIP backup.
     static let userProfileFileName = "Database/UserProfile.json"
     /// Settings → Reference Data flat lists (shared Mac ↔ iPhone envelope).
     static let referenceCatalogFileName = "Database/ReferenceCatalog.json"
     /// Botanical Library genus / species / cultivar rows the grower maintains.
     static let botanicalCatalogFileName = "Database/BotanicalCatalog.json"
+    /// P0/P1 migration marker — live library is local-first (see library-sync-lock).
+    static let libraryMigrationMarkerFileName = "Database/LibraryMigrationMarker.json"
+    /// Shared library settings (care dates, units, currency) — not device theme/layout.
+    static let librarySettingsFileName = "Database/LibrarySettings.json"
     static let documents = "Documents"
     static let cache = "Cache"
     static let backups = "Backups"
@@ -136,7 +146,9 @@ enum LibraryPackageLayout {
             treesFileName,
             collectionsFileName,
             potsFileName,
+            displayTablesFileName,
             yamadoriFileName,
+            projectsFileName,
             seedBatchesFileName,
             nurseryPropagationProjectsFileName,
             workFileName,
@@ -148,6 +160,7 @@ enum LibraryPackageLayout {
             inventoryStockFileName,
             mediaLibraryFileName,
             simpleCatalogFileName,
+            economyLedgerFileName,
             locationsFileName,
             gardensFileName,
             userProfileFileName,

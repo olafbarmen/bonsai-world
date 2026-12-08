@@ -15,6 +15,7 @@ struct OwnershipSection: View {
     @Binding var acquisitionMethodID: UUID?
     @Binding var acquisitionSourceName: String
     @Binding var purchasePrice: Decimal?
+    @Binding var currentValue: Decimal?
     @Binding var acquisitionNotes: String
 
     @Binding var disposalDate: Date?
@@ -110,6 +111,11 @@ struct OwnershipSection: View {
                 disposalBlock
             }
         }
+        .onAppear {
+            if isEditing {
+                isExpanded = true
+            }
+        }
         .onChange(of: isEditing) { _, editing in
             if editing {
                 Task { @MainActor in
@@ -155,9 +161,11 @@ struct OwnershipSection: View {
                 text: ownershipDecimalTextBinding($purchasePrice),
                 help: "Numeric amount only. Display currency is set in Settings → Regional Settings."
             )
-            Text("Saved for later — Economy is not built yet, so nothing calculates with this price.")
-                .font(FaloTypography.caption)
-                .foregroundStyle(.tertiary)
+            DetailEditableTextRow(
+                label: "Current Value (\(appSettings.currency.code))",
+                text: ownershipDecimalTextBinding($currentValue),
+                help: "Optional estimate. When empty, Economy uses Purchase Price as current value."
+            )
 
             DetailEditableTextRow(
                 label: "Acquisition Notes",
@@ -170,6 +178,10 @@ struct OwnershipSection: View {
             ownershipNonEmptyRow(
                 label: "Purchase Price",
                 value: CurrencyFormatting.string(purchasePrice, currency: appSettings.currency)
+            )
+            ownershipNonEmptyRow(
+                label: "Current Value",
+                value: CurrencyFormatting.string(currentValue, currency: appSettings.currency)
             )
             ownershipNonEmptyRow(label: "Acquisition Notes", value: acquisitionNotes)
         }

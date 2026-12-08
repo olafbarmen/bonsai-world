@@ -51,6 +51,8 @@ struct TreeOverviewModuleCard<Content: View>: View {
     var fillsRowHeight: Bool = false
     /// Secondary modules use a quieter title so Level 2 care modules stay easier to scan.
     var usesSecondaryTitle: Bool = false
+    /// Pinned to the bottom of an equal-height card, with the card padding as air below it.
+    var footer: AnyView? = nil
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -75,7 +77,11 @@ struct TreeOverviewModuleCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if fillsRowHeight {
-                Spacer(minLength: 0)
+                Spacer(minLength: FaloSpacing.medium)
+            }
+
+            if let footer {
+                footer
             }
         }
         .padding(TreeOverviewSpacing.cardPadding)
@@ -87,6 +93,25 @@ struct TreeOverviewModuleCard<Content: View>: View {
         .faloRaisedSurface()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+    }
+}
+
+/// Filled accent action used on Tree Overview cards. Color comes from the Mac accent.
+struct TreeOverviewAccentButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(FaloTypography.caption.weight(.semibold))
+                .foregroundStyle(Color.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, FaloSpacing.small)
+                .padding(.horizontal, FaloSpacing.medium)
+                .background(BonsaiWorldColors.accent, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -109,8 +134,10 @@ struct TreeOverviewHeroBanner<Photo: View, CurrentState: View, Species: View>: V
     /// When true, Health chip uses attention emphasis (Stable / Thriving stay quiet).
     var healthNeedsAttention: Bool = false
     let locationTitle: String?
+    /// Kept for call-site compatibility; Stage is shown in Current State only.
     let stageTitle: String?
-    let notesExcerpt: String?
+    /// Species library common name, shown under the botanical name.
+    var commonName: String = ""
     let photoCount: Int
     /// Dashboard column width — photo / summary+identity / Current State / Species.
     let columnWidth: CGFloat
@@ -161,6 +188,7 @@ struct TreeOverviewHeroBanner<Photo: View, CurrentState: View, Species: View>: V
                                 .fill(BonsaiWorldColors.canvas.opacity(0.92))
                         }
                         .padding(FaloSpacing.small)
+                        .allowsHitTesting(false)
                         .accessibilityLabel(photoCount == 1 ? "1 photo" : "\(photoCount) photos")
                 }
             }
@@ -179,6 +207,26 @@ struct TreeOverviewHeroBanner<Photo: View, CurrentState: View, Species: View>: V
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .lineLimit(2)
 
+            // Genus/Species rows own taxonomy — skip italic botanical when those rows have names.
+            let genus = genusName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let species = speciesName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let identityOwnsTaxonomy = !genus.isEmpty && !species.isEmpty
+            let botanical = botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !botanical.isEmpty, !identityOwnsTaxonomy {
+                Text(botanical)
+                    .font(FaloTypography.body.italic())
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .lineLimit(2)
+            }
+            let common = commonName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !common.isEmpty, common.caseInsensitiveCompare(botanical) != .orderedSame {
+                Text(common)
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .lineLimit(1)
+            }
+
+            // Stage lives in Current State only (dedupe). Health + Location = glance chips.
             HStack(spacing: FaloSpacing.small) {
                 TreeOverviewStatusChip(
                     title: healthTitle,
@@ -188,18 +236,6 @@ struct TreeOverviewHeroBanner<Photo: View, CurrentState: View, Species: View>: V
                 if let locationTitle {
                     TreeOverviewStatusChip(title: locationTitle, systemImage: "mappin.and.ellipse")
                 }
-                if let stageTitle {
-                    TreeOverviewStatusChip(title: stageTitle, systemImage: "leaf")
-                }
-            }
-
-            if let notesExcerpt {
-                Text("“\(notesExcerpt)”")
-                    .font(FaloTypography.body)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-                    .italic()
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             identityCard
@@ -211,17 +247,22 @@ struct TreeOverviewHeroBanner<Photo: View, CurrentState: View, Species: View>: V
     /// Botanical Name → Origin in its own box (same rhythm as Current State / Species).
     private var identityCard: some View {
         VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-            DashboardMetricRow(title: "Botanical Name", value: display(botanicalName), compact: true)
-            DashboardMetricRow(title: "Nickname", value: display(nickname), compact: true)
             DashboardMetricRow(title: "Genus", value: display(genusName), compact: true)
             DashboardMetricRow(title: "Species", value: display(speciesName), compact: true)
-            DashboardMetricRow(title: "Cultivar", value: display(cultivarName), compact: true)
-            DashboardMetricRow(title: "Propagation", value: display(propagation), compact: true)
             DashboardMetricRow(title: "Origin", value: display(origin), compact: true)
             if !trip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 DashboardMetricRow(title: "Trip", value: display(trip), compact: true)
             }
             DashboardMetricRow(title: "Country of Origin", value: display(countryOfOrigin), compact: true)
+            if !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                DashboardMetricRow(title: "Nickname", value: display(nickname), compact: true)
+            }
+            if !cultivarName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                DashboardMetricRow(title: "Cultivar", value: display(cultivarName), compact: true)
+            }
+            if !propagation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                DashboardMetricRow(title: "Propagation", value: display(propagation), compact: true)
+            }
 
             Spacer(minLength: 0)
         }
@@ -320,32 +361,114 @@ struct TreeOverviewSpeciesTeaser: View {
     }
 }
 
+/// Knowledge teaser for a selected Style (Forms & Styles) — same dark chrome as species teaser.
+struct TreeOverviewStyleKnowledgeTeaser: View {
+    let styleName: String
+    let teaser: String
+    var fillsRowHeight: Bool = false
+    /// When false, headline is “Forms & Styles” so Style is not repeated (Projects Current State owns the name).
+    var showsStyleNameHeadline: Bool = true
+    /// Opens Knowledge → Forms & Styles at the matching lesson.
+    var onOpenInKnowledge: (() -> Void)? = nil
+
+    var body: some View {
+        let content = VStack(alignment: .leading, spacing: FaloSpacing.small) {
+            Image(systemName: "triangle")
+                .font(.system(size: 15, weight: .light))
+                .foregroundStyle(BonsaiWorldColors.accent)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+
+            Text(showsStyleNameHeadline ? styleName : "Forms & Styles")
+                .font(FaloTypography.sectionHeading)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                .lineLimit(2)
+
+            Text(teaser)
+                .font(FaloTypography.caption)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
+                .lineLimit(6)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if onOpenInKnowledge != nil {
+                Text("Read in Knowledge")
+                    .font(FaloTypography.caption.weight(.medium))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .padding(.top, FaloSpacing.xSmall)
+            }
+
+            if fillsRowHeight {
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(FaloSpacing.small)
+        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: fillsRowHeight ? .infinity : nil, alignment: .topLeading)
+        .background {
+            RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                .fill(BonsaiWorldColors.accentSubtle.opacity(0.55))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Style")
+
+        if let onOpenInKnowledge {
+            Button(action: onOpenInKnowledge) {
+                content
+            }
+            .buttonStyle(.plain)
+            .help("Open in Knowledge")
+            .accessibilityHint("Opens Bonsai Forms, Styles & Silhouette")
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - Primary modules
 
 struct TreeOverviewCurrentStateCard: View {
+    let title: String
     let rows: [(label: String, value: String, systemImage: String, action: (() -> Void)?)]
     var fillsRowHeight: Bool = false
+    var emptyMessage: String = "No growing details yet."
+    var footer: AnyView? = nil
 
     init(
+        title: String = "Current State",
         rows: [(label: String, value: String, systemImage: String)],
-        fillsRowHeight: Bool = false
+        fillsRowHeight: Bool = false,
+        emptyMessage: String = "No growing details yet.",
+        footer: AnyView? = nil
     ) {
+        self.title = title
         self.rows = rows.map { ($0.label, $0.value, $0.systemImage, nil) }
         self.fillsRowHeight = fillsRowHeight
+        self.emptyMessage = emptyMessage
+        self.footer = footer
     }
 
     init(
+        title: String = "Current State",
         actionableRows: [(label: String, value: String, systemImage: String, action: (() -> Void)?)],
-        fillsRowHeight: Bool = false
+        fillsRowHeight: Bool = false,
+        emptyMessage: String = "No growing details yet.",
+        footer: AnyView? = nil
     ) {
+        self.title = title
         self.rows = actionableRows
         self.fillsRowHeight = fillsRowHeight
+        self.emptyMessage = emptyMessage
+        self.footer = footer
     }
 
     var body: some View {
-        TreeOverviewModuleCard(title: "Current State", fillsRowHeight: fillsRowHeight) {
+        TreeOverviewModuleCard(title: title, fillsRowHeight: fillsRowHeight, footer: footer) {
             if rows.isEmpty {
-                Text("No growing details yet.")
+                Text(emptyMessage)
                     .font(FaloTypography.body)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
             } else {
@@ -427,7 +550,7 @@ struct TreeOverviewHealthCareCard: View {
         if let placementStrategy {
             strategyRow(placementStrategy)
         }
-        if let seasonPlacement, placementStrategy == .seasonal {
+        if let seasonPlacement, placementStrategy?.offersWinterPlace == true {
             seasonRow(seasonPlacement)
         }
         if let lastWateredLabel {

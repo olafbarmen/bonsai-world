@@ -22,6 +22,10 @@ enum ContextQuickActionsCatalog {
     static let editNurseryPropagationID = "context.nursery.edit"
     static let finishNurseryPropagationEditID = "context.nursery.finish"
     static let showAllNurseryProjectsID = "context.nursery.showAll"
+    static let nurseryAdvanceStageID = "context.nursery.advanceStage"
+    static let nurseryTransferToTreeID = "context.nursery.transferToTree"
+    static let nurseryMarkFailedID = "context.nursery.markFailed"
+    static let nurseryDeleteID = "context.nursery.delete"
     static let editFieldTreeID = "context.fieldTree.edit"
     static let finishFieldTreeEditID = "context.fieldTree.finish"
     static let addFieldTreeTaskID = "context.fieldTree.addTask"
@@ -75,12 +79,30 @@ enum ContextQuickActionsCatalog {
     // Pots — edit mode
     static let cancelPotEditID = "context.pots.cancel"
 
+    // Tables — view
+    static let editDisplayTableID = "context.tables.editTable"
+    static let addDisplayTableImageID = "context.tables.addImage"
+    static let markDisplayTableSoldID = "context.tables.markSold"
+    static let markDisplayTableBrokenID = "context.tables.markBroken"
+    static let markDisplayTableRetiredID = "context.tables.markRetired"
+    static let returnDisplayTableToAvailableID = "context.tables.returnToAvailable"
+    static let deleteDisplayTableID = "context.tables.deleteTable"
+    static let cancelDisplayTableEditID = "context.tables.cancel"
+
     static let addSoilID = "context.soil.addSoil"
     static let newSoilMixID = "context.soil.newMix"
+    static let editSoilMixID = "context.soil.editMix"
+    static let deleteSoilMixID = "context.soil.deleteMix"
     static let startSoilStocktakeID = "context.soil.startStocktake"
     static let stockReportID = "context.inventory.stockReport"
     static let soilGuidesID = "context.soil.openGuides"
     static let addInventoryStockID = "context.inventory.addStock"
+    static let editInventoryStockID = "context.inventory.editStock"
+    static let finishInventoryStockEditID = "context.inventory.finishStockEdit"
+    static let copyInventoryStockID = "context.inventory.copyStock"
+    static let deleteInventoryStockID = "context.inventory.deleteStock"
+    static let editSoilStockID = "context.soil.editStock"
+    static let finishSoilStockEditID = "context.soil.finishStockEdit"
     static let exportStockReportID = "context.inventory.exportStockReport"
     static let newGardenID = "context.locations.newGarden"
     static let newTaskID = "context.tasks.newTask"
@@ -103,6 +125,15 @@ enum ContextQuickActionsCatalog {
     static let archiveYamadoriID = "context.yamadori.archive"
     static let deleteYamadoriID = "context.yamadori.delete"
     static let cancelYamadoriEditID = "context.yamadori.cancel"
+
+    // Projects
+    static let newProjectID = "context.projects.new"
+    static let moveProjectToTreeID = "context.projects.moveToTree"
+    static let changeProjectStyleID = "context.projects.changeStyle"
+    static let linkProjectTreeID = "context.projects.linkTree"
+    static let discardProjectID = "context.projects.discard"
+    static let addProjectInspirationPhotoID = "context.projects.addInspirationPhoto"
+    static let addProjectPhotoID = "context.projects.addProjectPhoto"
 
     /// Context for Trees Quick Actions (selection + interaction mode).
     struct TreesContext: Hashable, Sendable {
@@ -149,6 +180,14 @@ enum ContextQuickActionsCatalog {
         static let none = PotsContext(selectedPotID: nil, interactionMode: .viewing, status: nil)
     }
 
+    struct TablesContext: Hashable, Sendable {
+        var selectedDisplayTableID: UUID?
+        var interactionMode: TreeDetailInteractionMode
+        var status: DisplayTableStatus?
+
+        static let none = TablesContext(selectedDisplayTableID: nil, interactionMode: .viewing, status: nil)
+    }
+
     struct YamadoriContext: Hashable, Sendable {
         var selectedYamadoriID: UUID?
         var selectedYamadoriFindID: UUID?
@@ -166,19 +205,36 @@ enum ContextQuickActionsCatalog {
     struct FieldTreeContext: Hashable, Sendable {
         var selectedProjectID: UUID?
         var interactionMode: TreeDetailInteractionMode
+        var isActive: Bool = false
+        var canTransfer: Bool = false
 
-        static let none = FieldTreeContext(selectedProjectID: nil, interactionMode: .viewing)
+        static let none = FieldTreeContext(
+            selectedProjectID: nil,
+            interactionMode: .viewing,
+            isActive: false,
+            canTransfer: false
+        )
     }
 
     struct VegetativePropagationContext: Hashable, Sendable {
         var selectedProjectID: UUID?
         var interactionMode: TreeDetailInteractionMode
         var singularTitle: String
+        var isActive: Bool = false
+        var canAdvance: Bool = false
+        var advanceTitle: String = "Advance"
+        var canTransfer: Bool = false
+        var transferTitle: String = "Transfer to Tree…"
 
         static let none = VegetativePropagationContext(
             selectedProjectID: nil,
             interactionMode: .viewing,
-            singularTitle: "Project"
+            singularTitle: "Project",
+            isActive: false,
+            canAdvance: false,
+            advanceTitle: "Advance",
+            canTransfer: false,
+            transferTitle: "Transfer to Tree…"
         )
     }
 
@@ -198,16 +254,37 @@ enum ContextQuickActionsCatalog {
         )
     }
 
+    struct ProjectsContext: Hashable, Sendable {
+        var selectedProjectID: UUID?
+        var isActive: Bool = false
+        var canMoveToTree: Bool = false
+        var canLinkTree: Bool = false
+
+        static let none = ProjectsContext(
+            selectedProjectID: nil,
+            isActive: false,
+            canMoveToTree: false,
+            canLinkTree: false
+        )
+    }
+
     static func actions(
         for section: AppRoute?,
         treesContext: TreesContext = .none,
         collectionsContext: CollectionsContext = .none,
         potsContext: PotsContext = .none,
+        tablesContext: TablesContext = .none,
         yamadoriContext: YamadoriContext = .none,
         fieldTreeContext: FieldTreeContext = .none,
         vegetativeContext: VegetativePropagationContext = .none,
         seedsContext: SeedsContext = .none,
-        mediaSelectedImageID: UUID? = nil
+        projectsContext: ProjectsContext = .none,
+        mediaSelectedImageID: UUID? = nil,
+        selectedInventoryStockID: UUID? = nil,
+        inventoryStockInteractionMode: TreeDetailInteractionMode = .viewing,
+        selectedSoilStockID: UUID? = nil,
+        selectedSoilMixID: UUID? = nil,
+        soilStockInteractionMode: TreeDetailInteractionMode = .viewing
     ) -> [ActionDefinition] {
         guard let section else { return [] }
 
@@ -259,8 +336,22 @@ enum ContextQuickActionsCatalog {
                 )
             ]
 
+        case .inventoryTables:
+            return tablesModuleActions(tablesContext)
+
         case .inventorySoil, .inventorySoilComponents, .inventorySoilMixes:
-            return [
+            if soilStockInteractionMode.isEditing {
+                return [
+                    ActionDefinition(
+                        id: finishSoilStockEditID,
+                        title: "Finish",
+                        systemImage: "checkmark.circle",
+                        availability: .available,
+                        help: "Save changes and leave Edit Mode"
+                    )
+                ]
+            }
+            var soilActions: [ActionDefinition] = [
                 ActionDefinition(
                     id: addSoilID,
                     title: "Add Soil",
@@ -297,10 +388,60 @@ enum ContextQuickActionsCatalog {
                     help: "Open Bonsai Handbook → Soil & Substrate"
                 )
             ]
+            if selectedSoilStockID != nil {
+                soilActions.insert(
+                    ActionDefinition(
+                        id: editSoilStockID,
+                        title: "Edit Soil",
+                        systemImage: "pencil",
+                        availability: .available,
+                        help: "Edit the selected soil stock line"
+                    ),
+                    at: 1
+                )
+            }
+            if selectedSoilMixID != nil {
+                soilActions.insert(
+                    ActionDefinition(
+                        id: editSoilMixID,
+                        title: "Edit Mix",
+                        systemImage: "pencil",
+                        availability: .available,
+                        help: "Edit name, notes, context, and composition of the selected mix"
+                    ),
+                    at: 1
+                )
+                soilActions.insert(
+                    ActionDefinition(
+                        id: deleteSoilMixID,
+                        title: "Delete Mix",
+                        systemImage: "trash",
+                        availability: .available,
+                        help: "Delete the selected soil mix"
+                    ),
+                    at: 2
+                )
+            }
+            return soilActions
 
         case .inventoryWire, .inventoryTools, .inventoryChemicals,
              .inventoryConsumables, .inventoryFertilizers:
             let kind = InventoryStockKind.kind(for: section) ?? .wire
+            if inventoryStockInteractionMode.isEditing {
+                return [
+                    ActionDefinition(
+                        id: finishInventoryStockEditID,
+                        title: "Finish",
+                        systemImage: "checkmark.circle",
+                        availability: .available,
+                        help: "Save changes and leave Edit Mode"
+                    )
+                ]
+            }
+            let hasSelection = selectedInventoryStockID != nil
+            let selectionAvailability: ActionAvailability = hasSelection
+                ? .available
+                : .disabled(reason: "Select a stock line first")
             return [
                 ActionDefinition(
                     id: addInventoryStockID,
@@ -308,6 +449,27 @@ enum ContextQuickActionsCatalog {
                     systemImage: "plus",
                     availability: .available,
                     help: "Add a stock line"
+                ),
+                ActionDefinition(
+                    id: editInventoryStockID,
+                    title: "Edit",
+                    systemImage: "pencil",
+                    availability: selectionAvailability,
+                    help: "Edit the selected stock line"
+                ),
+                ActionDefinition(
+                    id: copyInventoryStockID,
+                    title: "Copy",
+                    systemImage: "doc.on.doc",
+                    availability: selectionAvailability,
+                    help: "Duplicate the selected stock line, then edit quantity or type"
+                ),
+                ActionDefinition(
+                    id: deleteInventoryStockID,
+                    title: "Delete",
+                    systemImage: "trash",
+                    availability: selectionAvailability,
+                    help: "Remove the selected stock line from inventory"
                 ),
                 ActionDefinition(
                     id: stockReportID,
@@ -374,6 +536,12 @@ enum ContextQuickActionsCatalog {
                     help: "Add a \(kind.singularTitle.lowercased())"
                 )
             ]
+
+        case .economyOverview:
+            return []
+
+        case .projectsList:
+            return projectsActions(projectsContext)
 
         case .workshopCalendar, .workshopTasks,
              .economyPurchases, .economySales, .economyExpenses, .economyIncome,
@@ -572,7 +740,181 @@ enum ContextQuickActionsCatalog {
         return actions
     }
 
+    private static func addDisplayTableAction() -> ActionDefinition {
+        ActionDefinition(
+            id: GlobalQuickActionsCatalog.newDisplayTableID,
+            title: "Add Table",
+            systemImage: "table.furniture",
+            availability: .available,
+            help: "Add an exhibition / display table to your inventory"
+        )
+    }
+
+    private static func tablesModuleActions(_ context: TablesContext) -> [ActionDefinition] {
+        if context.interactionMode == .editing, context.selectedDisplayTableID != nil {
+            return tablesActions(context)
+        }
+        var actions = [addDisplayTableAction()]
+        actions.append(contentsOf: tablesActions(context))
+        return actions
+    }
+
+    private static func tablesActions(_ context: TablesContext) -> [ActionDefinition] {
+        guard context.selectedDisplayTableID != nil else { return [] }
+
+        switch context.interactionMode {
+        case .editing:
+            return [
+                ActionDefinition(
+                    id: cancelDisplayTableEditID,
+                    title: "Finish",
+                    systemImage: "checkmark.circle",
+                    availability: .available,
+                    help: "Save changes and leave Edit Mode"
+                )
+            ]
+        case .viewing:
+            var actions: [ActionDefinition] = [
+                ActionDefinition(
+                    id: editDisplayTableID,
+                    title: "Edit Table",
+                    systemImage: "pencil",
+                    availability: .available,
+                    help: "Edit this table's details"
+                ),
+                ActionDefinition(
+                    id: addDisplayTableImageID,
+                    title: "Add Photo",
+                    systemImage: "photo.badge.plus",
+                    availability: .available,
+                    help: "Add a photo for this table"
+                )
+            ]
+            switch context.status {
+            case .available, .inUse:
+                actions.append(contentsOf: [
+                    ActionDefinition(
+                        id: markDisplayTableSoldID,
+                        title: "Mark Sold",
+                        systemImage: "tag",
+                        availability: .available,
+                        help: "Record this table as sold"
+                    ),
+                    ActionDefinition(
+                        id: markDisplayTableBrokenID,
+                        title: "Mark Broken",
+                        systemImage: "exclamationmark.triangle",
+                        availability: .available,
+                        help: "Record this table as broken"
+                    ),
+                    ActionDefinition(
+                        id: markDisplayTableRetiredID,
+                        title: "Mark Retired",
+                        systemImage: "archivebox",
+                        availability: .available,
+                        help: "Retire this table from active use"
+                    )
+                ])
+            case .sold, .broken, .retired:
+                actions.append(
+                    ActionDefinition(
+                        id: returnDisplayTableToAvailableID,
+                        title: "Return to Available",
+                        systemImage: "arrow.uturn.backward",
+                        availability: .available,
+                        help: "Reverse a mistaken status change"
+                    )
+                )
+            case .none:
+                break
+            }
+            actions.append(
+                ActionDefinition(
+                    id: deleteDisplayTableID,
+                    title: "Delete Table",
+                    systemImage: "trash",
+                    availability: .available,
+                    help: "Remove a mistaken or duplicate record"
+                )
+            )
+            return actions
+        }
+    }
+
     /// Yamadori workspace — Add Yamadori always (except Edit Mode).
+    private static func projectsActions(_ context: ProjectsContext) -> [ActionDefinition] {
+        var actions: [ActionDefinition] = [
+            ActionDefinition(
+                id: newProjectID,
+                title: "New Project",
+                systemImage: "plus",
+                availability: .available,
+                help: "Create a design / copy / forest project"
+            )
+        ]
+        guard context.selectedProjectID != nil, context.isActive else { return actions }
+
+        actions.append(
+            ActionDefinition(
+                id: moveProjectToTreeID,
+                title: "Move to Tree",
+                systemImage: "arrow.right.square",
+                availability: context.canMoveToTree
+                    ? .available
+                    : .disabled(reason: "Link at least one tree first"),
+                help: "Finish the project onto its linked tree(s)"
+            )
+        )
+        actions.append(
+            ActionDefinition(
+                id: changeProjectStyleID,
+                title: "Change Style",
+                systemImage: "triangle",
+                availability: .available,
+                help: "Set the target bonsai style"
+            )
+        )
+        actions.append(
+            ActionDefinition(
+                id: linkProjectTreeID,
+                title: "Link Tree",
+                systemImage: "link",
+                availability: context.canLinkTree
+                    ? .available
+                    : .disabled(reason: "No more trees to link"),
+                help: "Link another tree to this project"
+            )
+        )
+        actions.append(
+            ActionDefinition(
+                id: addProjectInspirationPhotoID,
+                title: "Add Inspiration",
+                systemImage: "photo",
+                availability: .available,
+                help: "Add a reference photo (stays on the project)"
+            )
+        )
+        actions.append(
+            ActionDefinition(
+                id: addProjectPhotoID,
+                title: "Add Project Photo",
+                systemImage: "camera",
+                availability: .available,
+                help: "Add a project photo (moves to the tree on Move to Tree)"
+            )
+        )
+        actions.append(
+            ActionDefinition(
+                id: discardProjectID,
+                title: "Discard Project",
+                systemImage: "trash",
+                availability: .available,
+                help: "Move this project to Discarded"
+            )
+        )
+        return actions
+    }
+
     private static func yamadoriModuleActions(_ context: YamadoriContext) -> [ActionDefinition] {
         if context.interactionMode == .editing, context.selectedYamadoriID != nil {
             return yamadoriActions(context)
@@ -867,6 +1209,15 @@ enum ContextQuickActionsCatalog {
             if !context.isInCare {
                 actions.append(
                     ActionDefinition(
+                        id: editTreeID,
+                        title: "Edit Disposal",
+                        systemImage: "pencil",
+                        availability: .available,
+                        help: "Edit disposal date, outcome, cause, and sale details"
+                    )
+                )
+                actions.append(
+                    ActionDefinition(
                         id: returnToCareID,
                         title: "Return to My Trees",
                         systemImage: "arrow.uturn.backward",
@@ -1157,7 +1508,7 @@ enum ContextQuickActionsCatalog {
                     )
                 )
             }
-            if status.canTransferToTree {
+            if status.canTransferToTree || status == .transferred {
                 actions.append(
                     ActionDefinition(
                         id: transferYamadoriToTreeID,
@@ -1209,7 +1560,7 @@ enum ContextQuickActionsCatalog {
         kind: NurseryPropagationKind
     ) -> [ActionDefinition] {
         guard context.selectedProjectID != nil else { return [] }
-        return [
+        var actions: [ActionDefinition] = [
             ActionDefinition(
                 id: showAllNurseryProjectsID,
                 title: "All \(kind.title)",
@@ -1225,10 +1576,53 @@ enum ContextQuickActionsCatalog {
                 help: "Edit quantity, identity, parent tree, location, and notes"
             )
         ]
+        if context.canAdvance {
+            actions.append(
+                ActionDefinition(
+                    id: nurseryAdvanceStageID,
+                    title: context.advanceTitle,
+                    systemImage: "arrow.triangle.2.circlepath",
+                    availability: .available,
+                    help: "Advance this \(kind.singularTitle) to the next stage"
+                )
+            )
+        }
+        if context.canTransfer {
+            actions.append(
+                ActionDefinition(
+                    id: nurseryTransferToTreeID,
+                    title: context.transferTitle,
+                    systemImage: "leaf",
+                    availability: .available,
+                    help: "Create tree(s) from this \(kind.singularTitle)"
+                )
+            )
+        }
+        if context.isActive {
+            actions.append(
+                ActionDefinition(
+                    id: nurseryMarkFailedID,
+                    title: "Mark Failed",
+                    systemImage: "xmark.circle",
+                    availability: .available,
+                    help: "Mark this \(kind.singularTitle) as failed"
+                )
+            )
+        }
+        actions.append(
+            ActionDefinition(
+                id: nurseryDeleteID,
+                title: "Delete \(kind.singularTitle)",
+                systemImage: "trash",
+                availability: .available,
+                help: "Permanently delete this \(kind.singularTitle)"
+            )
+        )
+        return actions
     }
 
     private static func fieldTreeActions(_ context: FieldTreeContext) -> [ActionDefinition] {
-        guard let _ = context.selectedProjectID else { return [] }
+        guard context.selectedProjectID != nil else { return [] }
         switch context.interactionMode {
         case .editing:
             return [
@@ -1241,7 +1635,7 @@ enum ContextQuickActionsCatalog {
                 )
             ]
         case .viewing:
-            return [
+            var actions: [ActionDefinition] = [
                 ActionDefinition(
                     id: editFieldTreeID,
                     title: "Edit Field Tree",
@@ -1257,6 +1651,29 @@ enum ContextQuickActionsCatalog {
                     help: "Create a Task linked to this Field Tree"
                 )
             ]
+            if context.canTransfer {
+                actions.append(
+                    ActionDefinition(
+                        id: nurseryTransferToTreeID,
+                        title: "Generate Tree…",
+                        systemImage: "leaf",
+                        availability: .available,
+                        help: "Generate a tree from this Field Tree when ready for excavation"
+                    )
+                )
+            }
+            if context.isActive {
+                actions.append(
+                    ActionDefinition(
+                        id: nurseryMarkFailedID,
+                        title: "Mark Failed",
+                        systemImage: "xmark.circle",
+                        availability: .available,
+                        help: "Mark this Field Tree as failed"
+                    )
+                )
+            }
+            return actions
         }
     }
 }

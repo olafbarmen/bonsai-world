@@ -145,7 +145,8 @@ enum SoilKnowledge {
                 paragraphs: [
                     "Drainage is how excess water leaves the pot. It is related to, but not the same as, aeration. Open drainage holes, particle packing and pot geometry affect how quickly surplus water exits.",
                     "Drainage does not simply mean that water disappears quickly. A substrate may drain while still retaining useful moisture. The goal is not maximum drainage in every case. The goal is an appropriate balance for the tree, pot and environment.",
-                    "A mix that drains freely in a deep wooden box may behave differently in a shallow ceramic pot with fewer large pores at the base."
+                    "A mix that drains freely in a deep wooden box may behave differently in a shallow ceramic pot with fewer large pores at the base.",
+                    "Do not confuse a mesh screen over a drainage hole with a thick layer of coarse gravel under the substrate. Container guidance from several university extension services explains that a coarse layer can raise the saturated zone into the finer mix above it instead of improving drainage. Bonsai pot shape and substrate differ from ordinary containers, so focus on open drainage holes and a suitable, consistent mix."
                 ],
                 bullets: [],
                 callouts: [
@@ -814,6 +815,25 @@ enum SoilKnowledge {
                 ],
                 bullets: [],
                 callouts: []
+            ),
+            SoilKnowledgeSection(
+                id: "sources-and-limits",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "This chapter explains substrate through water, air, particles, roots and growing conditions. Container-media research and extension guidance help explain these physical principles, but do not establish a universal bonsai recipe or particle size.",
+                    "Penn State Extension, “Potting Media and Plant Propagation” — https://extension.psu.edu/potting-media-and-plant-propagation",
+                    "University of California Agriculture and Natural Resources, “Drainage in Containers” — https://ucanr.edu/site/uc-master-gardeners-santa-clara-county/drainage-containers",
+                    "NC State Extension, “Plants Grown in Containers” — https://content.ces.ncsu.edu/extension-gardener-handbook/18-plants-grown-in-containers",
+                    "Bonsai World uses original wording and treats component descriptions as general tendencies. Material grade, particle distribution, tree species, root density, pot geometry, climate and watering practice change performance. Treat the guidance as a framework to observe and adapt. Review date: 16 November 2026."
+                ],
+                bullets: [],
+                callouts: [
+                    SoilKnowledgeCallout(
+                        id: "sources-limit",
+                        title: "No universal recipe",
+                        body: "Use sources to understand substrate behaviour, then observe how your own mix performs in its pot and climate."
+                    )
+                ]
             ),
             SoilKnowledgeSection(
                 id: "philosophy",

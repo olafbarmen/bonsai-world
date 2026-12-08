@@ -1,0 +1,20 @@
+---
+description: After changing Bonsai Hub / Bonsai World, rebuild and relaunch Mac + iOS Simulator automatically so the user can check the result.
+alwaysApply: true
+---
+
+# Apps — restart after changes
+
+When you change code, assets, or design that affects Bonsai Hub (Mac) or Bonsai World (iOS):
+
+1. **Do this automatically** after a meaningful batch of changes — do not wait for the user to ask.
+2. **Use the project scripts** (never pick DerivedData with globs / `ls | head`):
+   - Mac: `./Scripts/build_and_launch.sh`
+   - iOS Simulator: `./Scripts/build_and_launch_ios_sim.sh`
+3. Run both when the change is shared or could show on either platform. If the change is clearly Mac-only or mobile-only, relaunch that target only.
+4. Work from the Bonsai Hub repo root when invoking the scripts.
+
+## Language note
+
+- «Åpne appen» / «start appen på nytt» / «restart» / «begge» = relaunch the **application(s)**
+- Never revert or discard work when the user asks to see or restart the apps

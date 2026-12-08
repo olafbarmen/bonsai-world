@@ -29,6 +29,23 @@ enum PotDatingConfidence: String, Codable, Hashable, Sendable, CaseIterable {
     }
 }
 
+/// Whether the pot can stay outdoors through frost (V1: Yes / No / Unknown).
+enum PotFrostResistance: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
+    case unknown
+    case no
+    case yes
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .unknown: "Unknown"
+        case .no: "No"
+        case .yes: "Yes"
+        }
+    }
+}
+
 /// Where a Pot currently stands in its lifecycle.
 enum PotStatus: String, Codable, Hashable, Sendable, CaseIterable {
     case available
@@ -149,6 +166,9 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
     /// Optional pot-specific generation / period (e.g. "3rd Generation", "Early Period", "1970s").
     /// When empty, Pot Detail falls back to the selected Maker's generation.
     var generationPeriod: String
+    /// Free-text Country / Origin when Brand / Maker do not supply one (O3).
+    /// Display prefers Brand country · origin, then Maker country, then this field.
+    var countryOrigin: String
 
     // MARK: - Dating / production
 
@@ -166,6 +186,8 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
 
     var material: String
     var glaze: String
+    /// From ``PotColorPalette`` (same list as Tree Pot Colour).
+    var color: String
     var shape: String
     var lengthMillimetres: Int?
     var widthMillimetres: Int?
@@ -173,11 +195,15 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
     var diameterMillimetres: Int?
     /// Free-text condition (e.g. "Excellent", "Hairline crack on rim").
     var condition: String
+    /// Outdoor frost hardiness for this pot.
+    var frostResistance: PotFrostResistance
 
     // MARK: - Purchase
 
     var purchaseDate: Date?
     var purchasePrice: Decimal?
+    /// Grower estimate of what the pot is worth now. When nil, Economy uses ``purchasePrice``.
+    var currentValue: Decimal?
     var purchaseSellerName: String
     var purchaseNotes: String
 
@@ -242,6 +268,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         brandID: UUID? = nil,
         makerID: UUID? = nil,
         generationPeriod: String = "",
+        countryOrigin: String = "",
         madeYear: Int? = nil,
         estimatedFromYear: Int? = nil,
         estimatedToYear: Int? = nil,
@@ -249,14 +276,17 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         datingNotes: String = "",
         material: String = "",
         glaze: String = "",
+        color: String = "",
         shape: String = "",
         lengthMillimetres: Int? = nil,
         widthMillimetres: Int? = nil,
         heightMillimetres: Int? = nil,
         diameterMillimetres: Int? = nil,
         condition: String = "",
+        frostResistance: PotFrostResistance = .unknown,
         purchaseDate: Date? = nil,
         purchasePrice: Decimal? = nil,
+        currentValue: Decimal? = nil,
         purchaseSellerName: String = "",
         purchaseNotes: String = "",
         status: PotStatus = .available,
@@ -285,6 +315,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         self.brandID = brandID
         self.makerID = makerID
         self.generationPeriod = generationPeriod
+        self.countryOrigin = countryOrigin
         self.madeYear = madeYear
         self.estimatedFromYear = estimatedFromYear
         self.estimatedToYear = estimatedToYear
@@ -292,14 +323,17 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         self.datingNotes = datingNotes
         self.material = material
         self.glaze = glaze
+        self.color = color
         self.shape = shape
         self.lengthMillimetres = lengthMillimetres
         self.widthMillimetres = widthMillimetres
         self.heightMillimetres = heightMillimetres
         self.diameterMillimetres = diameterMillimetres
         self.condition = condition
+        self.frostResistance = frostResistance
         self.purchaseDate = purchaseDate
         self.purchasePrice = purchasePrice
+        self.currentValue = currentValue
         self.purchaseSellerName = purchaseSellerName
         self.purchaseNotes = purchaseNotes
         self.status = status
@@ -333,12 +367,12 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, potTypeID, brandID, makerID
-        case generationPeriod
+        case generationPeriod, countryOrigin
         case madeYear, estimatedFromYear, estimatedToYear, datingConfidence, datingNotes
-        case material, glaze, shape
+        case material, glaze, color, shape
         case lengthMillimetres, widthMillimetres, heightMillimetres, diameterMillimetres
-        case condition
-        case purchaseDate, purchasePrice, purchaseSellerName, purchaseNotes
+        case condition, frostResistance
+        case purchaseDate, purchasePrice, currentValue, purchaseSellerName, purchaseNotes
         case status, linkedTreeID, reservedForTreeID
         case saleDate, salePrice, saleBuyerName, saleNotes
         case brokenDate, brokenReason, brokenNotes
@@ -357,6 +391,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         brandID = try c.decodeIfPresent(UUID.self, forKey: .brandID)
         makerID = try c.decodeIfPresent(UUID.self, forKey: .makerID)
         generationPeriod = try c.decodeIfPresent(String.self, forKey: .generationPeriod) ?? ""
+        countryOrigin = try c.decodeIfPresent(String.self, forKey: .countryOrigin) ?? ""
         madeYear = try c.decodeIfPresent(Int.self, forKey: .madeYear)
         estimatedFromYear = try c.decodeIfPresent(Int.self, forKey: .estimatedFromYear)
         estimatedToYear = try c.decodeIfPresent(Int.self, forKey: .estimatedToYear)
@@ -364,14 +399,17 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         datingNotes = try c.decodeIfPresent(String.self, forKey: .datingNotes) ?? ""
         material = try c.decodeIfPresent(String.self, forKey: .material) ?? ""
         glaze = try c.decodeIfPresent(String.self, forKey: .glaze) ?? ""
+        color = try c.decodeIfPresent(String.self, forKey: .color) ?? ""
         shape = try c.decodeIfPresent(String.self, forKey: .shape) ?? ""
         lengthMillimetres = try c.decodeIfPresent(Int.self, forKey: .lengthMillimetres)
         widthMillimetres = try c.decodeIfPresent(Int.self, forKey: .widthMillimetres)
         heightMillimetres = try c.decodeIfPresent(Int.self, forKey: .heightMillimetres)
         diameterMillimetres = try c.decodeIfPresent(Int.self, forKey: .diameterMillimetres)
         condition = try c.decodeIfPresent(String.self, forKey: .condition) ?? ""
+        frostResistance = try c.decodeIfPresent(PotFrostResistance.self, forKey: .frostResistance) ?? .unknown
         purchaseDate = try c.decodeIfPresent(Date.self, forKey: .purchaseDate)
         purchasePrice = try c.decodeIfPresent(Decimal.self, forKey: .purchasePrice)
+        currentValue = try c.decodeIfPresent(Decimal.self, forKey: .currentValue)
         purchaseSellerName = try c.decodeIfPresent(String.self, forKey: .purchaseSellerName) ?? ""
         purchaseNotes = try c.decodeIfPresent(String.self, forKey: .purchaseNotes) ?? ""
         status = try c.decodeIfPresent(PotStatus.self, forKey: .status) ?? .available
@@ -403,6 +441,7 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         try c.encodeIfPresent(brandID, forKey: .brandID)
         try c.encodeIfPresent(makerID, forKey: .makerID)
         try c.encode(generationPeriod, forKey: .generationPeriod)
+        try c.encode(countryOrigin, forKey: .countryOrigin)
         try c.encodeIfPresent(madeYear, forKey: .madeYear)
         try c.encodeIfPresent(estimatedFromYear, forKey: .estimatedFromYear)
         try c.encodeIfPresent(estimatedToYear, forKey: .estimatedToYear)
@@ -410,14 +449,17 @@ struct Pot: Identifiable, Codable, Hashable, Sendable {
         try c.encode(datingNotes, forKey: .datingNotes)
         try c.encode(material, forKey: .material)
         try c.encode(glaze, forKey: .glaze)
+        try c.encode(color, forKey: .color)
         try c.encode(shape, forKey: .shape)
         try c.encodeIfPresent(lengthMillimetres, forKey: .lengthMillimetres)
         try c.encodeIfPresent(widthMillimetres, forKey: .widthMillimetres)
         try c.encodeIfPresent(heightMillimetres, forKey: .heightMillimetres)
         try c.encodeIfPresent(diameterMillimetres, forKey: .diameterMillimetres)
         try c.encode(condition, forKey: .condition)
+        try c.encode(frostResistance, forKey: .frostResistance)
         try c.encodeIfPresent(purchaseDate, forKey: .purchaseDate)
         try c.encodeIfPresent(purchasePrice, forKey: .purchasePrice)
+        try c.encodeIfPresent(currentValue, forKey: .currentValue)
         try c.encode(purchaseSellerName, forKey: .purchaseSellerName)
         try c.encode(purchaseNotes, forKey: .purchaseNotes)
         try c.encode(status, forKey: .status)

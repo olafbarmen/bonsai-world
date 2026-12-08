@@ -141,6 +141,11 @@ final class LibraryCollectionRepository: CollectionRepository {
     ///
     /// Overwrites any existing file. Creates the file (and parent folders) on first call.
     private func persistAllCollectionsToDisk(_ collections: [Collection]) throws {
+        try LibraryCatalogDisk.refuseIfExistingUnreadable(
+            storage: storage,
+            relativePath: LibraryPackageLayout.collectionsFileName,
+            as: LibraryCollectionsFile.self
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 

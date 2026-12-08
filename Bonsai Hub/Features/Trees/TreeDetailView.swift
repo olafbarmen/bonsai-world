@@ -39,6 +39,10 @@ struct TreeDetailView: View {
     var showsNavigationTitle: Bool = true
     /// When false (Tree Workspace window), do not drive main-window Quick Actions.
     var publishesInteractionModeToAppState: Bool = true
+    /// When false, Overview / Shaping stays in this pane and does not switch the sidebar.
+    var syncsDetailSegmentToSidebar: Bool = true
+    /// My Trees puts Overview / Shaping in the page header and pulls the hero up to the list.
+    var embeddedInBrowse: Bool = false
 
     @State private var interactionMode: TreeDetailInteractionMode = .viewing
     @State private var draft: TreeDetailDraft?
@@ -66,12 +70,6 @@ struct TreeDetailView: View {
     @State private var showDuplicateTreeConfirmation = false
     @State private var duplicateFailed = false
     @State private var duplicateErrorMessage = "Tree info could not be duplicated. Try again."
-    @State private var isFertilizationExpanded = false
-    @State private var isCollectionsExpanded = false
-    @State private var isAdditionalInfoExpanded = false
-    @State private var isHealthCareExpanded = false
-    @State private var isNextWorkExpanded = false
-    @State private var isTimelineExpanded = false
 
     private var treeID: UUID? {
         mode.editingID ?? appState.selectedTreeID
@@ -86,9 +84,18 @@ struct TreeDetailView: View {
         interactionMode.isEditing
     }
 
-    /// Former Trees are history — no Edit, Add Work, or Tasks.
-    private var allowsEditing: Bool {
+    /// Full Edit (Growing, Work, photos, …) — My Trees only.
+    private var allowsFullEditing: Bool {
         tree?.isInCare == true
+    }
+
+    /// Enter Edit Mode — full for in-care; Ownership / Disposal only for Former Trees.
+    private var canEnterEditMode: Bool {
+        tree != nil
+    }
+
+    private var isDisposalOnlyEditing: Bool {
+        isEditing && !allowsFullEditing
     }
 
     private var navigationTitleText: String {
@@ -105,7 +112,9 @@ struct TreeDetailView: View {
                         get: { appState.treeDetailSegment },
                         set: { newSegment in
                             appState.treeDetailSegment = newSegment
-                            syncSidebar(for: newSegment)
+                            if syncsDetailSegmentToSidebar {
+                                syncSidebar(for: newSegment)
+                            }
                         }
                     )
                 )
@@ -168,6 +177,7 @@ struct TreeDetailView: View {
                             flushAutoSaveIfNeeded()
                         }
                     }
+                    .saveWhenLibraryCloses { flushForClose() }
             } else {
                 ContentUnavailableView(
                     "Select a Tree",
@@ -258,7 +268,7 @@ struct TreeDetailView: View {
         .sheet(isPresented: $isTreeHistoryPresented) {
             if let tree {
                 NavigationStack {
-                    TreeHistorySheet(document: treeHistoryDocument(for: tree))
+                    TreeHistorySheet(document: treeHistoryDocument(for: tree), treeID: tree.id)
                 }
             }
         }
@@ -340,23 +350,23 @@ struct TreeDetailView: View {
     private func handleQuickAction(_ command: TreeQuickActionCommand) {
         switch command {
         case .editTree:
-            guard allowsEditing else { return }
+            guard canEnterEditMode else { return }
             beginEditing()
         case .addActivity:
-            guard allowsEditing else { return }
+            guard allowsFullEditing else { return }
             isAddWorkPresented = true
         case .addImage:
-            guard allowsEditing else { return }
+            guard allowsFullEditing else { return }
             Task { await addImageFromQuickAction() }
         case .showOnMap:
             showTreeLocationOnMap()
         case .cancel:
             finishEditing()
         case .addMeasurement:
-            guard allowsEditing else { return }
+            guard allowsFullEditing else { return }
             presentAddMeasurement()
         case .addJournal:
-            guard allowsEditing else { return }
+            guard allowsFullEditing else { return }
             isAddJournalPresented = true
         case .viewTreeHistory:
             isTreeHistoryPresented = true
@@ -367,7 +377,7 @@ struct TreeDetailView: View {
                 appState.selectSection(.mediaImages)
             }
         case .duplicateTree:
-            guard allowsEditing else { return }
+            guard allowsFullEditing else { return }
             showDuplicateTreeConfirmation = true
         case .deleteTree:
             showDeleteTreeConfirmation = true
@@ -406,6 +416,7 @@ struct TreeDetailView: View {
         guard let id = treeID else { return }
         do {
             try treeService.returnToCare(id: id)
+            discardDraftAndReturnToViewing()
         } catch {
             returnToCareErrorMessage = error.localizedDescription.isEmpty
                 ? "The tree could not be returned to My Trees. Try again."
@@ -463,7 +474,7 @@ struct TreeDetailView: View {
     // MARK: - View / Edit
 
     private func beginEditing() {
-        guard allowsEditing, let tree else { return }
+        guard canEnterEditMode, let tree else { return }
         let membership = Set(treeService.collections(for: tree.id).filter(\.isManual).map(\.id))
         var captured = TreeDetailDraft.capture(from: tree, collectionIDs: membership)
         captured.imageIDs = sortedImageIDs(captured.imageIDs)
@@ -518,6 +529,36 @@ struct TreeDetailView: View {
             }
             guard !Task.isCancelled else { return }
             await persistDraftNow(exitEditing: false)
+        }
+    }
+
+    /// Writes the open edit before the app quits. Photo file cleanup stays on the normal save.
+    private func flushForClose() {
+        guard isEditing, let tree, var currentDraft = draft, currentDraft != lastPersistedDraft else { return }
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+        for (id, name) in currentDraft.photoNames {
+            imageService.updatePhotoName(id: id, photoName: name)
+        }
+        for (id, date) in currentDraft.photoCaptureDates {
+            imageService.updateCaptureDate(id: id, captureDate: date)
+        }
+        currentDraft.pendingDeletedImageIDs = []
+        currentDraft.pendingAddedImageIDs = []
+        currentDraft.photoNames = [:]
+        currentDraft.photoCaptureDates = [:]
+        currentDraft.imageIDs = sortedImageIDs(currentDraft.imageIDs)
+        do {
+            try treeService.applyDetailDraft(id: tree.id, draft: currentDraft)
+            try? repottingCare.syncSchedule(for: tree.id)
+            if let primary = currentDraft.primaryImageID {
+                imageService.setPrimaryFlag(id: primary)
+            }
+            draft = currentDraft
+            lastPersistedDraft = currentDraft
+            autoSaveStatus = .saved
+        } catch {
+            autoSaveStatus = .failed
         }
     }
 
@@ -659,7 +700,7 @@ struct TreeDetailView: View {
     @ViewBuilder
     private func treeDetail(_ tree: Tree, segment: Binding<TreeDetailSegment>) -> some View {
         let memberships = displayedMemberships(for: tree)
-        let showsShapingSegment = allowsEditing
+        let showsShapingSegment = allowsFullEditing
         let activeSegment = showsShapingSegment ? segment.wrappedValue : .overview
 
         VStack(spacing: 0) {
@@ -677,9 +718,9 @@ struct TreeDetailView: View {
                 .padding(.top, FaloSpacing.medium)
             }
 
-            if showsShapingSegment {
+            if showsShapingSegment, !embeddedInBrowse {
                 WorkspaceSegmentPickerChrome(
-                    title: "Tree Detail",
+                    title: FaloDisplayValue.text(tree.bonsaiName, empty: "Untitled Tree"),
                     selection: segment,
                     options: TreeDetailSegment.allCases.map { ($0.title, $0) }
                 )
@@ -714,14 +755,18 @@ struct TreeDetailView: View {
 
     @ViewBuilder
     private func treeOverviewContent(tree: Tree, memberships: [Collection]) -> some View {
-        FaloAdaptiveDesktopWorkspace(profile: isEditing ? .treeDetail : .treeOverview) {
+        FaloAdaptiveDesktopWorkspace(profile: overviewWorkspaceProfile) {
             VStack(alignment: .leading, spacing: isEditing ? TreeDetailSpacing.cardGap : TreeOverviewSpacing.cardGap) {
                 if isEditing {
-                    treeOverviewEditColumns(tree: tree, memberships: memberships)
-                    TreeTimelineSection(
-                        events: timelineEvents(for: tree),
-                        onViewTreeHistory: { isTreeHistoryPresented = true }
-                    )
+                    if isDisposalOnlyEditing {
+                        formerDisposalEditContent(for: tree)
+                    } else {
+                        treeOverviewEditColumns(tree: tree, memberships: memberships)
+                        TreeTimelineSection(
+                            events: timelineEvents(for: tree),
+                            onViewTreeHistory: { isTreeHistoryPresented = true }
+                        )
+                    }
                 } else {
                     treeOverviewViewMode(tree: tree, memberships: memberships)
                 }
@@ -731,9 +776,58 @@ struct TreeDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Former Trees — Ownership / Disposal only (AR1).
+    @ViewBuilder
+    private func formerDisposalEditContent(for tree: Tree) -> some View {
+        VStack(alignment: .leading, spacing: TreeDetailSpacing.cardGap) {
+            Text("Edit disposal")
+                .font(FaloTypography.sectionHeading)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+            Text("Update outcome, date, cause, and sale details. Finish saves automatically.")
+                .font(FaloTypography.caption)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
+            OwnershipSection(
+                acquisitionDate: acquisitionDateBinding,
+                acquisitionMethodID: acquisitionMethodIDBinding,
+                acquisitionSourceName: acquisitionSourceNameBinding,
+                purchasePrice: purchasePriceBinding,
+                currentValue: currentValueBinding,
+                acquisitionNotes: acquisitionNotesBinding,
+                disposalDate: disposalDateBinding,
+                disposalMethodID: disposalMethodIDBinding,
+                disposalPartyName: disposalPartyNameBinding,
+                disposalPrice: disposalPriceBinding,
+                disposalNotes: disposalNotesBinding,
+                acquisitionMethods: DetailPickerOption.map(referenceData.acquisitionMethods),
+                disposalMethods: DetailPickerOption.map(referenceData.disposalMethods),
+                isEditing: true,
+                disclosureChrome: .overview,
+                fillsRowHeight: false
+            )
+            HStack(spacing: FaloSpacing.small) {
+                TreeOverviewAccentButton(title: "Finish") {
+                    finishEditing()
+                }
+                Button("Return to My Trees") {
+                    showReturnToCareConfirmation = true
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: 560, alignment: .leading)
+    }
+
     // MARK: - View Mode (hero + 4-column Dashboard grid)
 
     @ViewBuilder
+    private var overviewWorkspaceProfile: FaloAdaptiveWorkspaceProfile {
+        var profile: FaloAdaptiveWorkspaceProfile = isEditing ? .treeDetail : .treeOverview
+        if embeddedInBrowse {
+            profile.topInset = 0
+        }
+        return profile
+    }
+
     private func treeOverviewViewMode(tree: Tree, memberships: [Collection]) -> some View {
         TreeOverviewContentWidthReader { contentWidth in
             overviewGrid(tree: tree, memberships: memberships, contentWidth: contentWidth)
@@ -743,10 +837,8 @@ struct TreeDetailView: View {
     @ViewBuilder
     private func overviewGrid(tree: Tree, memberships: [Collection], contentWidth: CGFloat) -> some View {
         let gap = TreeOverviewSpacing.cardGap
-        let column = TreeOverviewGridMetrics.columnWidth(in: contentWidth)
-        let span2 = TreeOverviewGridMetrics.spanWidth(2, in: contentWidth)
+        let cardWidth = FaloGridMetrics.columnWidth(columns: 3, in: contentWidth, gap: gap)
         let fullWidth = TreeOverviewGridMetrics.spanWidth(4, in: contentWidth)
-        let notesExcerpt = overviewNotesExcerpt(tree.notes)
         let stageTitle = treeStageDisplayName(for: tree)
         let locationTitle = locationDisplayName(for: tree)
         let imageIDs = displayedImageIDs(for: tree)
@@ -759,155 +851,24 @@ struct TreeDetailView: View {
             overviewHero(
                 tree: tree,
                 columnWidth: heroColumn,
-                notesExcerpt: notesExcerpt,
                 stageTitle: stageTitle.isEmpty ? nil : stageTitle,
                 locationTitle: locationTitle,
+                commonName: overviewCommonName(for: tree),
                 photoCount: imageIDs.count
             )
             .frame(width: fullWidth, alignment: .topLeading)
 
-            if let assignedPot = TreeCurrentPotDisplay.resolvedInventoryPot(for: tree, potService: potService) {
-                TreeAssignedPotLine(
-                    name: inventoryPotDisplayName(for: tree),
-                    imageID: assignedPot.listImageID,
-                    onOpen: { appState.showInventoryPot(assignedPot.id) }
-                )
-                .frame(width: heroColumn, alignment: .leading)
-            }
-
-            HStack(spacing: FaloSpacing.medium) {
-                Button("Photos") {
-                    handleQuickAction(.viewImages)
-                }
-                .buttonStyle(.bordered)
-                if !imageIDs.isEmpty {
-                    Text(imageIDs.count == 1 ? "1 photo" : "\(imageIDs.count) photos")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textSecondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(width: fullWidth, alignment: .leading)
-
-            // Tree Information — summary + Show more (same pattern as Fertilization).
             FaloEqualHeightRow(spacing: gap) {
-                ExpandableSection(
-                    title: "Collections",
-                    summaryRows: overviewCollectionsSummary(memberships),
-                    chrome: .overview,
-                    fillsRowHeight: true,
-                    isExpanded: $isCollectionsExpanded
-                ) {
-                    TreeOverviewCollectionsCard(
-                        items: memberships.map { ($0.id, $0.name) },
-                        onSelect: { appState.showCollection($0) },
-                        showsModuleChrome: false
-                    )
-                }
-                .frame(width: column)
-
-                ExpandableSection(
-                    title: "Additional Information",
-                    summaryRows: overviewAdditionalInfoSummary(for: tree),
-                    chrome: .overview,
-                    fillsRowHeight: true,
-                    isExpanded: $isAdditionalInfoExpanded
-                ) {
-                    TreeOverviewAdditionalInfoCard(
-                        acquired: overviewAcquiredLabel(for: tree),
-                        source: overviewSourceLabel(for: tree),
-                        value: overviewValueLabel(for: tree),
-                        showsModuleChrome: false
-                    )
-                }
-                .frame(width: span2)
+                designDevelopmentCard(for: tree)
+                    .frame(width: cardWidth)
+                careNextStepCard(for: tree, plan: plan)
+                    .frame(width: cardWidth)
+                treeStoryCard(for: tree, memberships: memberships, imageIDs: imageIDs)
+                    .frame(width: cardWidth)
             }
 
-            // Work & Care
-            FaloEqualHeightRow(spacing: gap) {
-                ExpandableSection(
-                    title: "Health & Care",
-                    summaryRows: overviewHealthCareSummary(for: tree),
-                    chrome: .overview,
-                    fillsRowHeight: true,
-                    isExpanded: $isHealthCareExpanded
-                ) {
-                    TreeOverviewHealthCareCard(
-                        healthTitle: tree.healthStatus.title,
-                        healthSystemImage: tree.healthStatus.systemImage,
-                        healthNeedsAttention: tree.healthStatus == .needsAttention
-                            || tree.healthStatus == .recovering,
-                        healthCause: tree.healthCause,
-                        placementStrategy: tree.placementStrategy,
-                        onPlacementStrategyChange: allowsEditing
-                            ? { newValue in setPlacementStrategy(newValue, for: tree.id) }
-                            : nil,
-                        seasonPlacement: tree.seasonPlacement,
-                        onSeasonPlacementChange: allowsEditing
-                            ? { newValue in setSeasonPlacement(newValue, for: tree.id) }
-                            : nil,
-                        lastWateredLabel: overviewRelativeDateLabel(lastWateredAt(for: tree)),
-                        lastFertilizedLabel: overviewRelativeDateLabel(lastFertilizedAt(for: tree)),
-                        showsModuleChrome: false
-                    )
-                }
-                .frame(width: column)
-
-                ExpandableSection(
-                    title: "Next Work",
-                    summaryRows: overviewNextWorkSummary(for: tree),
-                    chrome: .overview,
-                    fillsRowHeight: true,
-                    isExpanded: $isNextWorkExpanded
-                ) {
-                    TreeUpcomingTasksSection(
-                        treeID: tree.id,
-                        title: "Next Work",
-                        includesOverdue: false,
-                        showsCardChrome: false
-                    )
-                }
-                .frame(width: span2)
-
-                ExpandableSection(
-                    title: "Fertilization",
-                    summaryRows: [
-                        ExpandableSectionSummaryRow(label: "Recommendation", value: plan.recommendation),
-                        ExpandableSectionSummaryRow(label: "When", value: plan.when),
-                    ].filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
-                    chrome: .overview,
-                    fillsRowHeight: true,
-                    isExpanded: $isFertilizationExpanded
-                ) {
-                    TreeFertilizationSection(
-                        plan: plan,
-                        seasonTitle: FertilizerSeasonCalendar.season(from: .now).title,
-                        treeStageName: treeStageDisplayName(for: tree),
-                        fertilizationModeTitle: fertilizationModeTitle(for: tree),
-                        fertilizerHealth: .constant(tree.fertilizerHealth),
-                        fertilizerKindOverride: .constant(tree.fertilizerKindOverride),
-                        isEditing: false,
-                        showsCardChrome: false
-                    )
-                }
-                .frame(width: column)
-            }
-
-            ExpandableSection(
-                title: "Timeline",
-                summaryRows: overviewTimelineSummary(for: tree),
-                chrome: .overview,
-                fillsRowHeight: false,
-                isExpanded: $isTimelineExpanded
-            ) {
-                TreeTimelineSection(
-                    events: timelineEvents(for: tree),
-                    usesRaisedChrome: false,
-                    showsTitle: false,
-                    onViewTreeHistory: { isTreeHistoryPresented = true }
-                )
-            }
-            .frame(width: fullWidth, alignment: .topLeading)
+            additionalInformationBar(for: tree)
+                .frame(width: fullWidth, alignment: .topLeading)
 
             // Tree Social share card deferred —
             // Documentation/Project/DeferredSettingsFeatures.md
@@ -919,9 +880,9 @@ struct TreeDetailView: View {
     private func overviewHero(
         tree: Tree,
         columnWidth: CGFloat,
-        notesExcerpt: String?,
         stageTitle: String?,
         locationTitle: String?,
+        commonName: String,
         photoCount: Int
     ) -> some View {
         // Fixed 5:6 hero height — does not grow when the window widens.
@@ -944,20 +905,288 @@ struct TreeDetailView: View {
                 || tree.healthStatus == .recovering,
             locationTitle: locationTitle,
             stageTitle: stageTitle,
-            notesExcerpt: notesExcerpt,
+            commonName: commonName,
             photoCount: photoCount,
             columnWidth: columnWidth,
             photoHeight: photoHeight
         ) {
             overviewPresencePhoto(tree: tree, maxHeight: photoHeight)
         } currentState: {
-            TreeOverviewCurrentStateCard(
-                actionableRows: currentStateRows(for: tree),
-                fillsRowHeight: true
-            )
+            if tree.isInCare {
+                TreeOverviewCurrentStateCard(
+                    actionableRows: currentStateRows(for: tree),
+                    fillsRowHeight: true
+                )
+            } else {
+                TreeOverviewCurrentStateCard(
+                    title: "Disposal",
+                    actionableRows: disposalStateRows(for: tree),
+                    fillsRowHeight: true,
+                    emptyMessage: "No disposal details recorded.",
+                    footer: AnyView(disposalFooter)
+                )
+            }
         } species: {
             overviewSpeciesTeaser(for: tree, fillsRowHeight: true)
         }
+    }
+
+    private func designDevelopmentCard(for tree: Tree) -> some View {
+        let style = DetailOptionPickerRow.displayName(
+            for: tree.styleID,
+            in: DetailPickerOption.map(referenceData.styles)
+        )
+        let styleKnowledge = style.isEmpty
+            ? nil
+            : FormsStylesKnowledge.styleKnowledgeTeaser(forStyleName: style)
+        return TreeOverviewModuleCard(
+            title: "Design & development",
+            fillsRowHeight: true,
+            footer: AnyView(shapingFooter)
+        ) {
+            DashboardMetricRow(
+                title: "Style",
+                value: FaloDisplayValue.text(style),
+                systemImage: "paintbrush.pointed",
+                compact: true
+            )
+            if let styleKnowledge {
+                Button {
+                    appState.openHandbookTopic(.formsStyles(styleKnowledge.lessonID))
+                } label: {
+                    VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                        Text(styleKnowledge.teaser)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .lineLimit(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                        Text("Read in Knowledge")
+                            .font(FaloTypography.caption.weight(.medium))
+                            .foregroundStyle(BonsaiWorldColors.accent)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open in Knowledge")
+            }
+            DashboardMetricRow(
+                title: "Goals",
+                value: overviewGoalsLine(for: tree),
+                systemImage: "scope",
+                compact: true
+            )
+        }
+    }
+
+    private func careNextStepCard(for tree: Tree, plan: TreeFertilizationPlan) -> some View {
+        let recommendation = plan.recommendation.trimmingCharacters(in: .whitespacesAndNewlines)
+        return TreeOverviewModuleCard(
+            title: "Care & next step",
+            fillsRowHeight: true,
+            footer: AnyView(careFooter)
+        ) {
+            DashboardMetricRow(
+                title: "Health",
+                value: tree.healthStatus.title,
+                systemImage: tree.healthStatus.systemImage,
+                compact: true
+            )
+            DashboardMetricRow(
+                title: "Placement",
+                value: tree.placementStrategy.title,
+                systemImage: "mappin.and.ellipse",
+                compact: true
+            )
+            DashboardMetricRow(
+                title: "Next work",
+                value: overviewNextWorkLine(for: tree),
+                systemImage: "scissors",
+                compact: true
+            )
+            DashboardMetricRow(
+                title: "Fertilization",
+                value: recommendation.isEmpty ? "Nothing planned" : recommendation,
+                systemImage: "leaf",
+                compact: true
+            )
+        }
+    }
+
+    private func treeStoryCard(for tree: Tree, memberships: [Collection], imageIDs: [UUID]) -> some View {
+        let thumbs = Array(imageIDs.prefix(3))
+        return TreeOverviewModuleCard(
+            title: "Tree story",
+            fillsRowHeight: true,
+            footer: AnyView(historyFooter)
+        ) {
+            if thumbs.isEmpty {
+                Text("No photos yet")
+                    .font(FaloTypography.body)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+            } else {
+                HStack(spacing: FaloSpacing.small) {
+                    ForEach(thumbs, id: \.self) { imageID in
+                        Button {
+                            selectedImageID = imageID
+                        } label: {
+                            TreeListThumbnail(
+                                imageID: imageID,
+                                imageService: imageService,
+                                width: 72,
+                                height: GalleryLayout.portraitSize(width: 72).height
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Photo")
+                    }
+                }
+            }
+            DashboardMetricRow(
+                title: "Collections",
+                value: overviewCollectionsLine(memberships),
+                systemImage: "square.stack.3d.up",
+                compact: true
+            )
+            DashboardMetricRow(
+                title: "Activity",
+                value: overviewActivityLine(for: tree),
+                systemImage: "waveform.path.ecg",
+                compact: true
+            )
+        }
+    }
+
+    private func additionalInformationBar(for tree: Tree) -> some View {
+        let acquired = overviewAcquiredLabel(for: tree)
+        let source = overviewSourceLabel(for: tree)
+        let value = overviewValueLabel(for: tree)
+        return HStack(alignment: .center, spacing: FaloSpacing.xLarge) {
+            Text("Additional Information")
+                .font(FaloTypography.sectionHeading)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+            Spacer(minLength: FaloSpacing.large)
+            if !acquired.isEmpty {
+                overviewInfoItem(title: "Acquired", value: acquired, systemImage: "calendar")
+            }
+            if !source.isEmpty, source != FaloDisplayValue.empty {
+                overviewInfoItem(title: "Source", value: source, systemImage: "shippingbox")
+            }
+            if !value.isEmpty {
+                overviewInfoItem(title: "Value", value: value, systemImage: "banknote")
+            }
+        }
+        .padding(TreeOverviewSpacing.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .faloRaisedSurface()
+    }
+
+    private var shapingFooter: some View {
+        TreeOverviewAccentButton(title: "Open Shaping") {
+            appState.treeDetailSegment = .shaping
+            if syncsDetailSegmentToSidebar {
+                syncSidebar(for: .shaping)
+            }
+        }
+    }
+
+    private var careFooter: some View {
+        TreeOverviewAccentButton(title: "Open care") {
+            appState.selectSection(.careToday)
+        }
+    }
+
+    private var historyFooter: some View {
+        TreeOverviewAccentButton(title: "View Tree History") {
+            isTreeHistoryPresented = true
+        }
+    }
+
+    private var disposalFooter: some View {
+        VStack(spacing: FaloSpacing.small) {
+            TreeOverviewAccentButton(title: "Edit Disposal") {
+                beginEditing()
+            }
+            Button {
+                showReturnToCareConfirmation = true
+            } label: {
+                Text("Return to My Trees")
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, FaloSpacing.small)
+                    .padding(.horizontal, FaloSpacing.medium)
+                    .background(BonsaiWorldColors.accentSubtle, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Clear disposal and put this tree back in My Trees")
+        }
+    }
+
+    /// Label and value stay together. The gap between items is outside this group.
+    private func overviewInfoItem(title: String, value: String, systemImage: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .foregroundStyle(BonsaiWorldColors.accent)
+            Text(title)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
+            Text(value)
+                .fontWeight(.semibold)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                .lineLimit(1)
+        }
+        .font(FaloTypography.caption)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func overviewCommonName(for tree: Tree) -> String {
+        guard let speciesID = tree.speciesID,
+              let profile = SpeciesProfileCatalog.profile(speciesID: speciesID, cultivarID: tree.cultivarID)
+        else { return "" }
+        let common = profile.primaryCommonName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if common.caseInsensitiveCompare(profile.scientificName) == .orderedSame { return "" }
+        return common
+    }
+
+    private func overviewGoalsLine(for tree: Tree) -> String {
+        var parts: [String] = []
+        let statement = tree.vision?.statement.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !statement.isEmpty { parts.append(statement) }
+        if let areas = tree.shaping?.areas {
+            for area in ShapingAreaID.allCases {
+                let plan = areas[area.rawValue]?.developmentPlan
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !plan.isEmpty { parts.append(plan) }
+            }
+        }
+        let line = parts.prefix(3).joined(separator: " · ")
+        return line.isEmpty ? FaloDisplayValue.empty : line
+    }
+
+    private func overviewNextWorkLine(for tree: Tree) -> String {
+        guard let next = taskService.pendingOccurrences(forTree: tree.id)
+            .min(by: { $0.dueDate < $1.dueDate })
+        else { return "Nothing planned" }
+        let title = next.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = title.isEmpty ? "Work" : title
+        let due = next.dueDate.formatted(date: .abbreviated, time: .omitted)
+        return "\(name) · due \(due)"
+    }
+
+    private func overviewCollectionsLine(_ memberships: [Collection]) -> String {
+        if memberships.isEmpty { return "None" }
+        if memberships.count == 1 { return memberships[0].name }
+        return "\(memberships.count)"
+    }
+
+    private func overviewActivityLine(for tree: Tree) -> String {
+        let events = timelineEvents(for: tree)
+        if events.isEmpty { return "None yet" }
+        let count = events.count == 1 ? "1 event" : "\(events.count) events"
+        guard let latest = events.first else { return count }
+        let when = latest.date.formatted(date: .abbreviated, time: .omitted)
+        return "\(count) · latest \(latest.headline) · \(when)"
     }
 
     @ViewBuilder
@@ -995,6 +1224,10 @@ struct TreeDetailView: View {
             selectedImageID: $selectedImageID,
             isEditing: false,
             showsFilmstrip: false,
+            onOpenAllPhotos: {
+                let imageID = selectedImageID ?? displayedPrimaryImageID(for: tree)
+                appState.showTreeImages(treeID: tree.id, imageID: imageID)
+            },
             previewMaxHeight: maxHeight,
             onAddImage: {},
             onSelectImage: { selectedImageID = $0 },
@@ -1038,36 +1271,71 @@ struct TreeDetailView: View {
             }()
             rows.append(("Pot", potTitle, "archivebox", openPot))
         }
-        let style = DetailOptionPickerRow.displayName(
-            for: tree.styleID,
-            in: DetailPickerOption.map(referenceData.styles)
-        )
-        if !style.isEmpty { rows.append(("Style", style, "paintbrush", nil)) }
+        // Style lives under Design & development only (dedupe).
         return rows
     }
 
-    private func overviewNotesExcerpt(_ notes: String) -> String? {
-        let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if trimmed.count <= 120 { return trimmed }
-        return String(trimmed.prefix(117)) + "…"
+    /// Former Trees — outcome instead of living Current State (pot / stage).
+    private func disposalStateRows(
+        for tree: Tree
+    ) -> [(label: String, value: String, systemImage: String, action: (() -> Void)?)] {
+        var rows: [(String, String, String, (() -> Void)?)] = []
+        let method = tree.disposalMethodID.flatMap { referenceData.disposalMethod(id: $0) }
+        let methodName = method?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let outcome = method?.outcome ?? DisposalOutcome.inferred(from: methodName)
+
+        if !methodName.isEmpty {
+            rows.append(("Outcome", methodName, disposalOutcomeSystemImage(outcome), nil))
+        } else if tree.disposalMethodID != nil {
+            rows.append(("Outcome", "Disposed", "archivebox", nil))
+        }
+
+        if let date = tree.disposalDate {
+            rows.append((
+                "Date",
+                date.formatted(date: .abbreviated, time: .omitted),
+                "calendar",
+                nil
+            ))
+        }
+
+        let party = tree.disposalPartyName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !party.isEmpty {
+            let partyLabel = OwnershipFieldLabels.disposalPartyLabel(
+                methodName: methodName.isEmpty ? nil : methodName
+            )
+            rows.append((partyLabel, party, "person", nil))
+        }
+
+        if outcome == .sold || tree.disposalPrice != nil {
+            let price = CurrencyFormatting.string(
+                tree.disposalPrice,
+                currency: appSettings.currency,
+                empty: ""
+            )
+            if !price.isEmpty {
+                rows.append(("Sale", price, "banknote", nil))
+            }
+        }
+
+        let notes = tree.disposalNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !notes.isEmpty {
+            rows.append(("Notes", notes, "note.text", nil))
+        }
+
+        return rows
     }
 
-    /// Relative date for Overview care rows — `nil` when no event (row is omitted, not "-").
-    private func overviewRelativeDateLabel(_ date: Date?) -> String? {
-        guard let date else { return nil }
-        if Calendar.current.isDateInToday(date) { return "Today" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: .now)
-    }
-
-    private func lastWateredAt(for tree: Tree) -> Date? {
-        workService.history(for: tree.id)
-            .filter { taskService.expiresIfMissed(workTypeID: $0.workTypeID) }
-            .map(\.performedAt)
-            .max()
+    private func disposalOutcomeSystemImage(_ outcome: DisposalOutcome) -> String {
+        switch outcome {
+        case .sold: "banknote"
+        case .gifted, .donated: "gift"
+        case .exchanged: "arrow.triangle.2.circlepath"
+        case .died: "cross"
+        case .lost: "questionmark.circle"
+        case .merged: "arrow.triangle.merge"
+        case .other: "archivebox"
+        }
     }
 
     private func overviewAcquiredLabel(for tree: Tree) -> String {
@@ -1086,84 +1354,6 @@ struct TreeDetailView: View {
 
     private func overviewValueLabel(for tree: Tree) -> String {
         CurrencyFormatting.string(tree.purchasePrice, currency: appSettings.currency, empty: "")
-    }
-
-    private func overviewCollectionsSummary(_ memberships: [Collection]) -> [ExpandableSectionSummaryRow] {
-        if memberships.isEmpty {
-            return [ExpandableSectionSummaryRow(label: "Memberships", value: "None")]
-        }
-        if memberships.count == 1 {
-            return [ExpandableSectionSummaryRow(label: "Collection", value: memberships[0].name)]
-        }
-        return [
-            ExpandableSectionSummaryRow(label: "Collections", value: "\(memberships.count)"),
-            ExpandableSectionSummaryRow(label: "Includes", value: memberships.prefix(2).map(\.name).joined(separator: ", ")),
-        ]
-    }
-
-    private func overviewAdditionalInfoSummary(for tree: Tree) -> [ExpandableSectionSummaryRow] {
-        var rows: [ExpandableSectionSummaryRow] = []
-        let acquired = overviewAcquiredLabel(for: tree)
-        if !acquired.isEmpty {
-            rows.append(ExpandableSectionSummaryRow(label: "Acquired", value: acquired))
-        }
-        let source = overviewSourceLabel(for: tree)
-        if !source.isEmpty, source != FaloDisplayValue.empty {
-            rows.append(ExpandableSectionSummaryRow(label: "Source", value: source))
-        }
-        return rows
-    }
-
-    private func overviewHealthCareSummary(for tree: Tree) -> [ExpandableSectionSummaryRow] {
-        var rows: [ExpandableSectionSummaryRow] = [
-            ExpandableSectionSummaryRow(label: "Health", value: tree.healthStatus.title),
-        ]
-        if let watered = overviewRelativeDateLabel(lastWateredAt(for: tree)) {
-            rows.append(ExpandableSectionSummaryRow(label: "Last Watered", value: watered))
-        }
-        rows.append(ExpandableSectionSummaryRow(label: "Placement", value: tree.placementStrategy.title))
-        return Array(rows.prefix(ExpandableSection<EmptyView>.maxSummaryRows))
-    }
-
-    private func overviewNextWorkSummary(for tree: Tree) -> [ExpandableSectionSummaryRow] {
-        let upcoming = taskService.pendingOccurrences(forTree: tree.id)
-            .sorted { $0.dueDate < $1.dueDate }
-        if upcoming.isEmpty {
-            return [ExpandableSectionSummaryRow(label: "Planned", value: "Nothing planned")]
-        }
-        var rows = [
-            ExpandableSectionSummaryRow(label: "Planned", value: "\(upcoming.count)"),
-        ]
-        if let first = upcoming.first {
-            rows.append(ExpandableSectionSummaryRow(label: "Next", value: first.title))
-            rows.append(
-                ExpandableSectionSummaryRow(
-                    label: "Due",
-                    value: first.dueDate.formatted(date: .abbreviated, time: .omitted)
-                )
-            )
-        }
-        return Array(rows.prefix(ExpandableSection<EmptyView>.maxSummaryRows))
-    }
-
-    private func overviewTimelineSummary(for tree: Tree) -> [ExpandableSectionSummaryRow] {
-        let events = timelineEvents(for: tree)
-        if events.isEmpty {
-            return [ExpandableSectionSummaryRow(label: "Activity", value: "None yet")]
-        }
-        var rows = [
-            ExpandableSectionSummaryRow(label: "Events", value: "\(events.count)"),
-        ]
-        if let latest = events.first {
-            rows.append(ExpandableSectionSummaryRow(label: "Latest", value: latest.headline))
-            rows.append(
-                ExpandableSectionSummaryRow(
-                    label: "When",
-                    value: latest.date.formatted(date: .abbreviated, time: .omitted)
-                )
-            )
-        }
-        return Array(rows.prefix(ExpandableSection<EmptyView>.maxSummaryRows))
     }
 
     private func locationDisplayName(for tree: Tree) -> String? {
@@ -1281,6 +1471,7 @@ struct TreeDetailView: View {
                             acquisitionMethodID: acquisitionMethodIDBinding,
                             acquisitionSourceName: acquisitionSourceNameBinding,
                             purchasePrice: purchasePriceBinding,
+                            currentValue: currentValueBinding,
                             acquisitionNotes: acquisitionNotesBinding,
                             disposalDate: disposalDateBinding,
                             disposalMethodID: disposalMethodIDBinding,
@@ -1512,9 +1703,12 @@ struct TreeDetailView: View {
             get: { isEditing ? (draft?.placementStrategy ?? tree.placementStrategy) : tree.placementStrategy },
             set: { newValue in
                 draft?.placementStrategy = newValue
-                if newValue == .alwaysOutdoors {
+                if newValue == .alwaysOutdoors || newValue == .alwaysIndoors {
                     draft?.winterCareCompletedSteps = WinterCareStep.allCases
                     draft?.springCareCompletedSteps = SpringCareStep.allCases
+                }
+                if newValue == .alwaysIndoors {
+                    draft?.winterLocationID = nil
                 }
                 syncDraftStandingLocation()
             }
@@ -1850,6 +2044,13 @@ struct TreeDetailView: View {
         )
     }
 
+    private var currentValueBinding: Binding<Decimal?> {
+        Binding(
+            get: { draft?.currentValue ?? tree?.currentValue },
+            set: { draft?.currentValue = $0 }
+        )
+    }
+
     private var acquisitionNotesBinding: Binding<String> {
         Binding(
             get: { draft?.acquisitionNotes ?? tree?.acquisitionNotes ?? "" },
@@ -1922,6 +2123,7 @@ struct TreeDetailView: View {
     /// Persist: drop gallery ids that are no longer in the image catalog (fixes green leaf placeholders).
     private func pruneOrphanGalleryIDsIfNeeded(for tree: Tree) {
         guard !isEditing else { return }
+        guard !LibraryCloudSyncEngine.isEnabled else { return }
         guard imageService.isCatalogReadyForOrphanPrune else { return }
         let kept = imageService.cataloguedIDs(in: tree.imageIDs)
         let primaryOK = tree.primaryImageID.map { imageService.isCatalogued($0) } ?? true
@@ -2328,7 +2530,7 @@ struct TreeDetailView: View {
     }
 
     private func importDroppedGalleryImages(_ sources: [ImageDropSource]) async {
-        guard allowsEditing else { return }
+        guard allowsFullEditing else { return }
         guard !sources.isEmpty else { return }
         // Overview drop can happen before Edit — same path as Add photo quick action.
         if !isEditing {

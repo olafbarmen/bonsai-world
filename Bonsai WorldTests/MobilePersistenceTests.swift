@@ -820,6 +820,58 @@ struct MobilePersistenceTests {
         #expect(second.transferredYamadoriTrees.map(\.id) == [moved.id])
     }
 
+    @Test func syncedTransferredTreeAppearsWithoutLocalFind() throws {
+        let (store, temp) = try makeTempStore(populated: false)
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let library = DemoLibrary(store: store)
+        let transferred = Tree(
+            botanicalName: "Pinus sylvestris",
+            bonsaiName: "PIN-SYL-2024-001",
+            locationID: CanonicalLocationID.altan,
+            sourceYamadoriID: UUID()
+        )
+        let nursery = Tree(
+            botanicalName: "Juniperus communis",
+            bonsaiName: "JUN-COM-2024-001",
+            locationID: CanonicalLocationID.altan,
+            sourceYamadoriID: UUID(),
+            yamadoriNursery: true
+        )
+        let garden = Tree(
+            botanicalName: "Acer palmatum",
+            bonsaiName: "ACE-PAL-2024-009",
+            locationID: CanonicalLocationID.altan
+        )
+        let former = Tree(
+            botanicalName: "Taxus baccata",
+            bonsaiName: "TAX-BAC-2020-001",
+            locationID: CanonicalLocationID.altan,
+            sourceYamadoriID: UUID(),
+            disposalMethodID: UUID()
+        )
+        let encoder = JSONEncoder()
+        let payloads = try [transferred, nursery, garden, former].map { tree in
+            LibraryCloudTreePayload(
+                treeID: tree.id,
+                modifiedAt: tree.modifiedDate,
+                deleted: false,
+                jsonData: try encoder.encode(tree)
+            )
+        }
+        library.applyCloudKitTreePayloads(payloads)
+
+        #expect(library.yamadoriFinds.isEmpty)
+        #expect(library.transferredYamadoriTrees.map(\.id) == [transferred.id])
+        #expect(library.yamadoriNurseryTrees.map(\.id) == [nursery.id])
+        #expect(Set(library.myTrees.map(\.id)) == Set([transferred.id, garden.id]))
+
+        let second = DemoLibrary(store: store)
+        #expect(second.yamadoriFinds.isEmpty)
+        #expect(second.transferredYamadoriTrees.map(\.id) == [transferred.id])
+        #expect(second.tree(id: transferred.id)?.sourceYamadoriID == transferred.sourceYamadoriID)
+    }
+
     @Test func soilMixAndAdvanceSeedStageSurviveRestart() throws {
         let (store, temp) = try makeTempStore()
         defer { try? FileManager.default.removeItem(at: temp) }

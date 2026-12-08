@@ -23,6 +23,10 @@ struct AddInventoryStockView: View {
     @State private var selectedImageID: UUID?
     @State private var errorMessage: String?
     @State private var newFertilizerDraft: FertilizerTypeDraft?
+    @State private var didRestoreFormDraft = false
+    @State private var draftSaveTask: Task<Void, Never>?
+
+    private var formDraftKey: String { "add-inventory-stock-\(kind.rawValue)" }
 
     private var catalogOptions: [(id: UUID, name: String)] {
         switch kind {
@@ -166,7 +170,10 @@ struct AddInventoryStockView: View {
             .navigationTitle(kind.addButtonTitle)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        clearFormDraft()
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") { save() }
@@ -187,13 +194,14 @@ struct AddInventoryStockView: View {
                 Text(errorMessage ?? "")
             }
             .onAppear {
-                if kind == .wire, draft.wireRollSize == nil {
-                    draft.wireRollSize = .grams100
+                if !didRestoreFormDraft {
+                    restoreFormDraftIfNeeded()
+                    didRestoreFormDraft = true
                 }
-                if kind == .fertilizer, draft.fertilizerQuantityUnit == nil {
-                    draft.fertilizerQuantityUnit = .kg
-                }
+                applyKindDefaultsIfNeeded()
             }
+            .onChange(of: draft) { _, _ in scheduleFormDraftSave() }
+            .saveWhenLibraryCloses { flushFormDraftNow() }
         }
         .frame(minWidth: 420, minHeight: 480)
     }
@@ -225,11 +233,81 @@ struct AddInventoryStockView: View {
     private func save() {
         do {
             let created = try inventoryStock.addItem(kind: kind, from: draft)
+            clearFormDraft()
             appState.selectedInventoryStockID = created.id
             appState.dismissInventoryStockEditor()
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func applyKindDefaultsIfNeeded() {
+        if kind == .wire, draft.wireRollSize == nil {
+            draft.wireRollSize = .grams100
+        }
+        if kind == .fertilizer, draft.fertilizerQuantityUnit == nil {
+            draft.fertilizerQuantityUnit = .kg
+        }
+    }
+
+    private func scheduleFormDraftSave() {
+        draftSaveTask?.cancel()
+        draftSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            FormDraftStore.save(makeFormDraftPayload(), key: formDraftKey)
+        }
+    }
+
+    private func flushFormDraftNow() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        FormDraftStore.save(makeFormDraftPayload(), key: formDraftKey)
+    }
+
+    private func clearFormDraft() {
+        draftSaveTask?.cancel()
+        FormDraftStore.clear(key: formDraftKey)
+    }
+
+    private func makeFormDraftPayload() -> AddInventoryStockFormDraftPayload {
+        AddInventoryStockFormDraftPayload(
+            catalogItemID: draft.catalogItemID,
+            name: draft.name,
+            brand: draft.brand,
+            supplier: draft.supplier,
+            notes: draft.notes,
+            quantity: draft.quantity,
+            minimumQuantity: draft.minimumQuantity,
+            wireRollSizeRaw: draft.wireRollSize?.rawValue,
+            fertilizerQuantityUnitRaw: draft.fertilizerQuantityUnit?.rawValue,
+            unitPrice: draft.unitPrice,
+            primaryImageID: draft.primaryImageID,
+            imageIDs: draft.imageIDs
+        )
+    }
+
+    private func restoreFormDraftIfNeeded() {
+        guard let saved = FormDraftStore.load(AddInventoryStockFormDraftPayload.self, key: formDraftKey) else {
+            return
+        }
+        draft.catalogItemID = saved.catalogItemID
+        draft.name = saved.name
+        draft.brand = saved.brand
+        draft.supplier = saved.supplier
+        draft.notes = saved.notes
+        draft.quantity = saved.quantity
+        draft.minimumQuantity = saved.minimumQuantity
+        if let raw = saved.wireRollSizeRaw {
+            draft.wireRollSize = InventoryWireRollSize(rawValue: raw)
+        }
+        if let raw = saved.fertilizerQuantityUnitRaw {
+            draft.fertilizerQuantityUnit = InventoryFertilizerQuantityUnit(rawValue: raw)
+        }
+        draft.unitPrice = saved.unitPrice
+        draft.primaryImageID = saved.primaryImageID
+        draft.imageIDs = saved.imageIDs
+        selectedImageID = saved.primaryImageID ?? saved.imageIDs.first
     }
 }

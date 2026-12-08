@@ -281,7 +281,7 @@ enum PotGuidelines {
                 heading: "Literati, forest and other pairings",
                 paragraphs: [
                     "Literati often benefits from a small, quiet pot, frequently round. Forest or group planting often uses a large, shallow oval or a slab.",
-                    "Avoid creating one fixed pot for every style. Teach the relationship, then look at the tree you have."
+                    "There is no fixed pot for each style. Compare how the container’s depth, shape and visual weight relate to this tree."
                 ],
                 bullets: [],
                 callouts: []
@@ -301,8 +301,8 @@ enum PotGuidelines {
                 id: "size",
                 heading: "Proportion without formula worship",
                 paragraphs: [
-                    "For many upright trees, a useful starting point is a pot width of about two thirds of the tree's height. For very short and wide trees, use about two thirds of the tree's spread instead.",
-                    "These are starting proportions, not targets. No formula can replace artistic judgement. A visually appropriate pot may not follow a mathematical formula exactly. Consider tree height, trunk thickness, canopy width, root base, visual mass and tree style."
+                    "A traditional starting rule compares pot length with tree height or canopy spread, sometimes using roughly two thirds. This is a design convention, not a horticultural standard or proven optimum; cascade, literati, broad canopies, unusual trunks and training trees often need different proportions.",
+                    "Choose a container that physically accommodates the root system, drainage and secure anchoring first. Then compare length, depth and visual weight with the tree from its intended viewing angle. A proportion formula cannot replace those functional checks or artistic judgement."
                 ],
                 bullets: [],
                 callouts: [
@@ -317,7 +317,7 @@ enum PotGuidelines {
                 id: "too-large-small",
                 heading: "Too large and too small",
                 paragraphs: [
-                    "A pot that is too large can make the tree look young and may retain too much moisture. A pot that is too small can restrict root development and make maintaining the tree more difficult."
+                    "A very large pot may change moisture behaviour and make the tree appear visually smaller, but it does not inevitably stay wet; substrate, climate and watering matter. A pot that is too small for the rootball can constrain roots, complicate watering and reduce stability. Size it for the current purpose and root condition, not appearance alone."
                 ],
                 bullets: [],
                 callouts: []
@@ -423,7 +423,7 @@ enum PotGuidelines {
                 id: "style",
                 heading: "Pot design and tree style",
                 paragraphs: [
-                    "Pot selection may relate to formal upright, informal upright, slanting, cascade, semi-cascade, literati, broom, multi-trunk and forest. Avoid creating one fixed pot for every style. Teach relationships, then look at this tree."
+                    "Pot selection may relate to formal upright, informal upright, slanting, cascade, semi-cascade, literati, broom, multi-trunk and forest. These pairings are traditions and design tendencies; choose for the actual rootball and composition rather than assigning one pot shape to a style name."
                 ],
                 bullets: [],
                 callouts: []
@@ -773,11 +773,22 @@ enum PotGuidelines {
                 callouts: []
             ),
             PotKnowledgeSection(
-                id: "matching-tool",
-                heading: "Future: Pot Matching Tool",
+                id: "selection-checklist",
+                heading: "A practical pot-selection check",
                 paragraphs: [
-                    "A future tool could take species, tree height, trunk thickness, style, development stage, pot dimensions, shape and colour, then help evaluate proportion, visual weight and possible pot styles.",
-                    "It should not claim that one pot is objectively correct. Use language such as strong match, possible match, worth comparing, or potential visual conflict. Photo-based comparison would be exploration — not automatic artistic judgement."
+                    "First check function: rootball fit, drainage, anchoring and stability. Then compare composition: pot length and depth, visual weight, shape, colour, finish and the tree’s intended front. Look at the pair from the same viewing height and distance, and compare more than one plausible option.",
+                    "A useful comparison can identify a strong match or a visual conflict, but it cannot prove one pot is objectively correct. A tree still in development may need a more functional container than its eventual display pot."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            PotKnowledgeSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Virginia Tech Extension, “The Art of Bonsai” — https://www.pubs.ext.vt.edu/426/426-601/426-601.html. This introductory guide discusses the relationship between pot, tree and display.",
+                    "Arnold Arboretum of Harvard University, “Bonsai & Penjing Collection Care” — https://arboretum.harvard.edu/plants/bonsai-penjing-collection-care/. Its potting and substrate practices describe one institutional collection, not a universal pot formula.",
+                    "Aesthetic pot matching is interpretive. Root room, drainage, stability, species and development stage create practical constraints; color, shape and form remain design decisions. Bonsai World presents the guidance in original wording. Reviewed 16 November 2026."
                 ],
                 bullets: [],
                 callouts: []

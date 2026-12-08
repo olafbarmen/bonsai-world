@@ -27,34 +27,24 @@ struct MobileLibraryManagementView: View {
 
     @State private var confirmReset = false
     @State private var confirmClearPhotos = false
-    @State private var confirmReplaceICloud = false
     @State private var isImportPickerPresented = false
     @State private var exportShareItem: MobileExportShareItem?
     @State private var importPreview: MobileImportPreviewItem?
     @State private var exportErrorMessage: String?
     @State private var importErrorMessage: String?
-    @State private var moveErrorMessage: String?
     @State private var libraryLocationHint: String?
-    @State private var iCloudAvailable = BonsaiWorldICloudLibrary.cachedLibraryRootURL() != nil
-    @State private var isMovingToICloud = false
     @State private var backupReminderInterval = MobileLibraryBackupReminder.interval
+    @State private var keepFullOriginals = LibraryCloudSyncEngine.keepFullOriginalsOnPhone
+    @State private var isSyncRefreshing = false
+    @State private var syncStatusLine = ""
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Preference") {
-                    Text(libraryLocationCaption)
+                LabeledContent("Library") {
+                    Text("This iPhone")
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
-                }
-                LabeledContent("This session") {
-                    Text(library.isUsingICloudDrive ? "iCloud" : "This iPhone")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(
-                            library.isUsingICloudDrive
-                                ? BonsaiWorldColors.textSecondary
-                                : BonsaiWorldColors.statusAttention
-                        )
                 }
                 Text(library.libraryStoreDiagnosticLine)
                     .font(FaloTypography.caption)
@@ -69,49 +59,57 @@ struct MobileLibraryManagementView: View {
                     }
                     .foregroundStyle(BonsaiWorldColors.accent)
                 }
-
-                Button {
-                    Task { await openSharedICloud() }
-                } label: {
-                    if isMovingToICloud {
-                        ProgressView()
-                    } else {
-                        Text("Open shared iCloud library")
-                    }
-                }
-                .foregroundStyle(
-                    iCloudAvailable && !isMovingToICloud
-                        ? BonsaiWorldColors.accent
-                        : BonsaiWorldColors.textTertiary
-                )
-                .disabled(!iCloudAvailable || isMovingToICloud)
-
-                if MobileLibraryStore.locationPreference != .iCloud {
-                    Button {
-                        Task { await prepareMoveToICloud() }
-                    } label: {
-                        Text("Upload this iPhone library to iCloud")
-                    }
-                    .foregroundStyle(
-                        iCloudAvailable && !isMovingToICloud
-                            ? BonsaiWorldColors.accent
-                            : BonsaiWorldColors.textTertiary
-                    )
-                    .disabled(!iCloudAvailable || isMovingToICloud)
-                }
-
-                if MobileLibraryStore.locationPreference != .local {
-                    Button("Keep library on this iPhone") {
-                        switchToLocal()
-                    }
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    .disabled(isMovingToICloud)
-                }
             } header: {
                 Text("Library location")
             } footer: {
-                Text("Open shared iCloud library reads the Mac library (does not upload this iPhone’s copy). Upload this iPhone library replaces iCloud and should only be used when the phone is the source of truth.")
+                Text("The library stays on this iPhone. Changes sync with Mac when both use the same iCloud account. Old iCloud Drive library folders are not used.")
                     .font(FaloTypography.caption)
+            }
+
+            Section {
+                Text(syncStatusLine.isEmpty ? library.cloudSyncStatusSummaryLine : syncStatusLine)
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(
+                        library.cloudSyncLastErrorDescription == nil
+                            ? BonsaiWorldColors.textSecondary
+                            : BonsaiWorldColors.statusCritical
+                    )
+                Button {
+                    Task {
+                        isSyncRefreshing = true
+                        await library.fetchCloudSyncNow()
+                        syncStatusLine = library.cloudSyncStatusSummaryLine
+                        isSyncRefreshing = false
+                    }
+                } label: {
+                    HStack {
+                        Text("Sync now")
+                        if isSyncRefreshing {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .foregroundStyle(BonsaiWorldColors.accent)
+                .disabled(isSyncRefreshing)
+            } header: {
+                Text("Sync")
+            }
+
+            Section {
+                Toggle("Keep full photos on this iPhone", isOn: $keepFullOriginals)
+                    .onChange(of: keepFullOriginals) { _, newValue in
+                        library.keepFullOriginalsOnPhone = newValue
+                    }
+            } header: {
+                Text("Photos on this iPhone")
+            } footer: {
+                Text(
+                    keepFullOriginals
+                        ? "Full photo files stay on this iPhone."
+                        : "Only thumbnails and previews stay on this iPhone. Full files sync from Mac when needed."
+                )
+                .font(FaloTypography.caption)
             }
 
             Section {
@@ -168,11 +166,10 @@ struct MobileLibraryManagementView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             backupReminderInterval = MobileLibraryBackupReminder.interval
-            switch await BonsaiWorldICloudLibrary.resolveLibraryRootURL() {
-            case .available: iCloudAvailable = true
-            case .unavailable: iCloudAvailable = false
-            case .timedOut: break
-            }
+            keepFullOriginals = LibraryCloudSyncEngine.keepFullOriginalsOnPhone
+            await library.refreshCloudSyncStatusCache()
+            syncStatusLine = library.cloudSyncStatusSummaryLine
+            MobileLibraryStore.migrateToLocalOnlyLibraryIfNeeded()
         }
         .sheet(item: $exportShareItem) { item in
             MobileShareSheet(items: [item.url]) {
@@ -224,26 +221,6 @@ struct MobileLibraryManagementView: View {
         } message: {
             Text(importErrorMessage ?? "")
         }
-        .alert("Could not move library", isPresented: Binding(
-            get: { moveErrorMessage != nil },
-            set: { if !$0 { moveErrorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { moveErrorMessage = nil }
-        } message: {
-            Text(moveErrorMessage ?? "")
-        }
-        .confirmationDialog(
-            "Replace the iCloud library?",
-            isPresented: $confirmReplaceICloud,
-            titleVisibility: .visible
-        ) {
-            Button("Replace iCloud Library", role: .destructive) {
-                Task { await performMoveToICloud() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("iCloud already has a library (for example from Mac). This replaces it with the library on this iPhone.")
-        }
         .confirmationDialog(
             "Clear all photos?",
             isPresented: $confirmClearPhotos,
@@ -266,87 +243,14 @@ struct MobileLibraryManagementView: View {
                 library.resetLibraryToEmpty()
                 libraryLocationHint = "Personal library emptied. Knowledge and reference data were kept."
             }
-            Button("Reset to iCloud") {
-                Task { await openSharedICloud() }
-            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Removes trees, pots, collections, yamadori, seeds, nursery, work, tasks, locations, gardens, and photos on this iPhone. Knowledge, Reference Data, and Pot Brands stay. Empty only changes this iPhone — not Mac’s iCloud library.")
-        }
-    }
-
-    private var libraryLocationCaption: String {
-        switch MobileLibraryStore.locationPreference {
-        case .iCloud:
-            return iCloudAvailable ? "iCloud Drive" : "iCloud (unavailable)"
-        case .local:
-            return "This iPhone"
-        case .undecided:
-            return "Not chosen"
+            Text("Removes trees, pots, collections, yamadori, seeds, nursery, work, tasks, locations, gardens, and photos on this iPhone. Knowledge, Reference Data, and Pot Brands stay.")
         }
     }
 
     private var libraryManagementFooter: String {
-        let locationLine: String
-        if MobileLibraryStore.locationPreference == .iCloud {
-            locationLine = "Shared with Mac via iCloud when both use the same Apple ID. Avoid editing on both at once."
-        } else {
-            locationLine = "Library stays on this iPhone until you move it to iCloud."
-        }
-        return "\(locationLine) Save backup writes Bonsai World Library yyyy-MM-dd.zip. Load backup lets you uncheck areas. Empty Personal keeps Reference Data and Pot Brands."
-    }
-
-    @MainActor
-    private func openSharedICloud() async {
-        guard !isMovingToICloud else { return }
-        isMovingToICloud = true
-        defer { isMovingToICloud = false }
-        switch await BonsaiWorldICloudLibrary.resolveLibraryRootURL() {
-        case .available:
-            iCloudAvailable = true
-        case .unavailable:
-            iCloudAvailable = false
-            moveErrorMessage = "iCloud Drive is not available on this iPhone."
-            return
-        case .timedOut:
-            break
-        }
-        do {
-            try await library.openSharedICloudLibrary(forceRedownloadTrees: true)
-            libraryLocationHint = "Opening iCloud (Mac library). Waiting for trees…"
-        } catch {
-            moveErrorMessage = error.localizedDescription
-        }
-    }
-
-    @MainActor
-    private func prepareMoveToICloud() async {
-        guard iCloudAvailable, !isMovingToICloud else { return }
-        isMovingToICloud = true
-        defer { isMovingToICloud = false }
-        if await DemoLibrary.iCloudPackageHasTrees() {
-            confirmReplaceICloud = true
-            return
-        }
-        await performMoveToICloud()
-    }
-
-    @MainActor
-    private func performMoveToICloud() async {
-        isMovingToICloud = true
-        defer { isMovingToICloud = false }
-        do {
-            try await library.moveLocalLibraryToICloud()
-            libraryLocationHint = "Library is on iCloud. Mac can open the same library with the same Apple ID."
-        } catch {
-            moveErrorMessage = error.localizedDescription
-        }
-    }
-
-    private func switchToLocal() {
-        MobileLibraryStore.locationPreference = .local
-        libraryLocationHint = "Opening the library on this iPhone…"
-        NotificationCenter.default.post(name: .bonsaiMobileLibraryLocationDidChange, object: nil)
+        "Save a backup writes Bonsai World Library yyyy-MM-dd.zip — same ZIP as Mac. Load backup lets you uncheck areas. Empty Personal keeps Reference Data and Pot Brands."
     }
 
     private func exportLibrary() {

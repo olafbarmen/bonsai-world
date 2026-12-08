@@ -36,56 +36,32 @@ struct SpeciesLibraryView: View {
             .padding(.horizontal, FaloSpacing.large)
             .padding(.vertical, FaloSpacing.medium)
 
-            List(selection: $appState.selectedSpeciesProfileID) {
-                ForEach(groupedProfiles, id: \.category) { group in
-                    Section {
-                        ForEach(Array(group.profiles.enumerated()), id: \.element.id) { index, profile in
-                            let isSelected = appState.selectedSpeciesProfileID == profile.id
-                            SpeciesLibraryRow(
-                                scientificName: profile.scientificName,
-                                commonName: profile.primaryCommonName,
-                                isSelected: isSelected
-                            )
-                            .tag(profile.id)
-                            .listRowInsets(
-                                EdgeInsets(
-                                    top: FaloSpacing.small,
-                                    leading: FaloSpacing.large,
-                                    bottom: FaloSpacing.small,
-                                    trailing: FaloSpacing.large
-                                )
-                            )
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(
-                                SpeciesLibraryRowBackground(
-                                    isSelected: isSelected,
-                                    isAlternate: BonsaiWorldTableZebra.isAlternate(at: index)
-                                )
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(groupedProfiles, id: \.category) { group in
+                        Text(group.category.title)
+                            .font(FaloCardTypography.sectionTitle)
+                            .tracking(FaloCardTypography.sectionTitleTracking)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, FaloSpacing.small)
+                            .padding(.top, FaloSpacing.small)
+                            .padding(.bottom, FaloSpacing.xSmall)
+
+                        ForEach(group.profiles) { profile in
+                            speciesRow(
+                                profile,
+                                showsDivider: profile.id != group.profiles.last?.id
                             )
                         }
-                    } header: {
-                        Text(group.category.title)
-                            .font(FaloTypography.caption)
-                            .foregroundStyle(BonsaiWorldColors.textSecondary)
-                            .textCase(.uppercase)
-                            .tracking(0.6)
                     }
                 }
+                .padding(.horizontal, FaloSpacing.small)
+                .padding(.top, FaloSpacing.small)
+                .padding(.bottom, FaloSpacing.small)
             }
-            .scrollContentBackground(.hidden)
-            .listStyle(.plain)
-            .tint(BonsaiWorldColors.accent)
-            .background(BonsaiWorldColors.canvas)
-            .clipShape(panelShape)
-            .overlay {
-                panelShape.strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
-            }
-            .shadow(
-                color: FaloShadow.color,
-                radius: FaloShadow.radius,
-                x: 0,
-                y: FaloShadow.y
-            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(BonsaiWorldColors.raisedSurface, in: panelShape)
             .overlay {
                 if flatProfiles.isEmpty {
                     ContentUnavailableView(
@@ -113,57 +89,46 @@ struct SpeciesLibraryView: View {
 
 // MARK: - Row
 
-private struct SpeciesLibraryRow: View {
-    let scientificName: String
-    let commonName: String
-    let isSelected: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-            Text(scientificName)
-                .font(FaloTypography.cardRowTitle)
-                .foregroundStyle(isSelected ? Color.white : BonsaiWorldColors.textPrimary)
-                .lineLimit(2)
-            Text(commonName)
-                .font(FaloTypography.caption)
-                .foregroundStyle(
-                    isSelected
-                        ? Color.white.opacity(0.82)
-                        : BonsaiWorldColors.textTertiary
-                )
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, FaloSpacing.xSmall)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-// MARK: - Row background (warm zebra + sage selection)
-
-/// Inside the raised panel: calm zebra bands; selected = World accent.
-private struct SpeciesLibraryRowBackground: View {
-    var isSelected: Bool
-    var isAlternate: Bool
-    @State private var isHovered = false
-
-    var body: some View {
-        ZStack {
-            zebraBase
-
-            if isSelected {
-                BonsaiWorldColors.accent
-            } else if isHovered {
-                BonsaiWorldColors.sidebarHover
+extension SpeciesLibraryView {
+    private func speciesRow(_ profile: SpeciesProfile, showsDivider: Bool) -> some View {
+        let selected = appState.selectedSpeciesProfileID == profile.id
+        return Button {
+            appState.selectedSpeciesProfileID = profile.id
+        } label: {
+            HStack(alignment: .top, spacing: FaloSpacing.small) {
+                Image(systemName: "leaf")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(selected ? BonsaiWorldColors.accent : BonsaiWorldColors.textSecondary)
+                    .frame(width: 18, height: 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.scientificName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        .lineLimit(2)
+                    Text(profile.primaryCommonName)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(FaloSpacing.small)
+            .background(
+                selected ? BonsaiWorldColors.accentSubtle : Color.clear,
+                in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+            )
+            .overlay(alignment: .bottom) {
+                if showsDivider {
+                    Rectangle()
+                        .fill(BonsaiWorldColors.border.opacity(0.55))
+                        .frame(height: 1)
+                        .padding(.leading, FaloSpacing.small)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
         }
-        .onHover { hovering in
-            isHovered = hovering
-        }
-    }
-
-    private var zebraBase: Color {
-        isAlternate ? BonsaiWorldColors.surface : BonsaiWorldColors.canvas
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(profile.scientificName), \(profile.primaryCommonName)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -20,7 +20,7 @@ struct SoilStockDetailView: View {
         return soilStock.item(id: id)
     }
 
-    private var isEditing: Bool { draft != nil }
+    private var isEditing: Bool { appState.soilStockDetailInteractionMode.isEditing }
 
     var body: some View {
         Group {
@@ -37,6 +37,12 @@ struct SoilStockDetailView: View {
         .onChange(of: appState.selectedSoilStockID) { _, _ in
             draft = nil
             selectedPhotoID = nil
+            appState.soilStockDetailInteractionMode = .viewing
+        }
+        .onChange(of: appState.pendingSoilStockQuickAction) { _, request in
+            guard let request else { return }
+            handle(request.command)
+            appState.clearPendingSoilStockQuickAction()
         }
         .alert("Could Not Update Stock", isPresented: Binding(
             get: { errorMessage != nil },
@@ -55,19 +61,6 @@ struct SoilStockDetailView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: FaloSpacing.medium) {
-                HStack {
-                    if isEditing {
-                        Button("Cancel") { draft = nil }
-                            .buttonStyle(.borderless)
-                        Spacer()
-                        Button("Save") { save() }
-                            .buttonStyle(.borderless)
-                    } else {
-                        Spacer()
-                        Button("Edit") { draft = item }
-                            .buttonStyle(.borderless)
-                    }
-                }
                 identity(name: name, item: displayed, liveItem: item)
                 inventory(displayed)
                 purchase(displayed)
@@ -280,11 +273,30 @@ struct SoilStockDetailView: View {
         selectedPhotoID = asset.id
     }
 
-    private func save() {
-        guard let draft else { return }
+    private func handle(_ command: StockDetailQuickActionCommand) {
+        switch command {
+        case .edit:
+            guard let item else { return }
+            beginEditing(item)
+        case .finish:
+            finishEditing()
+        }
+    }
+
+    private func beginEditing(_ item: SoilStockItem) {
+        draft = item
+        appState.soilStockDetailInteractionMode = .editing
+    }
+
+    private func finishEditing() {
+        guard let draft else {
+            appState.soilStockDetailInteractionMode = .viewing
+            return
+        }
         do {
             _ = try soilStock.updateItem(draft)
             self.draft = nil
+            appState.soilStockDetailInteractionMode = .viewing
         } catch {
             errorMessage = error.localizedDescription
         }

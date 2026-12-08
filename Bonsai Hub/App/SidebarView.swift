@@ -15,12 +15,16 @@ struct SidebarView: View {
     @Environment(TreeService.self) private var treeService
     @Environment(TaskService.self) private var taskService
     @Environment(PotService.self) private var potService
+    @Environment(DisplayTableService.self) private var displayTableService
     @Environment(YamadoriService.self) private var yamadoriService
     @Environment(SeedBatchService.self) private var seedBatchService
+    @Environment(NurseryPropagationService.self) private var nurseryPropagationService
+    @Environment(TreeProjectService.self) private var treeProjectService
     @Environment(UserProfileStore.self) private var profile
     @Environment(ImageService.self) private var imageService
     @Environment(GalleryService.self) private var galleryService
     @Environment(AppSettings.self) private var appSettings
+    @Environment(InventoryStockService.self) private var inventoryStockService
     @Environment(\.openWindow) private var openWindow
     /// Modules with a disclosure start expanded — same rule for every Workspace group.
     @State private var expandedModules: Set<AppModule> = Set(
@@ -156,6 +160,13 @@ struct SidebarView: View {
                     interactionMode: appState.potDetailInteractionMode,
                     status: appState.selectedPotID.flatMap { potService.getPot(id: $0)?.status }
                 ),
+                tablesContext: ContextQuickActionsCatalog.TablesContext(
+                    selectedDisplayTableID: appState.selectedDisplayTableID,
+                    interactionMode: appState.displayTableDetailInteractionMode,
+                    status: appState.selectedDisplayTableID.flatMap {
+                        displayTableService.getDisplayTable(id: $0)?.status
+                    }
+                ),
                 yamadoriContext: ContextQuickActionsCatalog.YamadoriContext(
                     selectedYamadoriID: appState.selectedYamadoriID,
                     selectedYamadoriFindID: appState.selectedYamadoriFindID,
@@ -164,10 +175,19 @@ struct SidebarView: View {
                         yamadoriService.getFind(id: $0)?.status
                     }
                 ),
-                fieldTreeContext: ContextQuickActionsCatalog.FieldTreeContext(
-                    selectedProjectID: appState.selectedFieldTreeProjectID,
-                    interactionMode: appState.fieldTreeDetailInteractionMode
-                ),
+                fieldTreeContext: {
+                    let project = appState.selectedFieldTreeProjectID.flatMap {
+                        nurseryPropagationService.project(id: $0)
+                    }
+                    return ContextQuickActionsCatalog.FieldTreeContext(
+                        selectedProjectID: project?.id,
+                        interactionMode: appState.fieldTreeDetailInteractionMode,
+                        isActive: project?.isActive ?? false,
+                        canTransfer: project.map {
+                            $0.stage.canCreateTree && $0.createdTreeIDs.count < max($0.quantity, 1)
+                        } ?? false
+                    )
+                }(),
                 vegetativeContext: {
                     let kind: NurseryPropagationKind? = switch appState.selectedSection {
                     case .nurseryCuttings: .cutting
@@ -176,10 +196,21 @@ struct SidebarView: View {
                     default: nil
                     }
                     guard let kind else { return .none }
+                    let projectID = appState.selectedNurseryPropagationProjectID(for: kind)
+                    let project = projectID.flatMap { nurseryPropagationService.project(id: $0) }
+                    let next = project.flatMap { Self.nextNurseryStage(for: $0) }
+                    let canAdvance = next.map { $0 != .completed } ?? false
                     return ContextQuickActionsCatalog.VegetativePropagationContext(
-                        selectedProjectID: appState.selectedNurseryPropagationProjectID(for: kind),
+                        selectedProjectID: project?.id,
                         interactionMode: appState.nurseryPropagationDetailInteractionMode,
-                        singularTitle: kind.singularTitle
+                        singularTitle: kind.singularTitle,
+                        isActive: project?.isActive ?? false,
+                        canAdvance: canAdvance,
+                        advanceTitle: next?.advanceActionTitle(for: kind) ?? "Advance",
+                        canTransfer: project.map {
+                            $0.stage.canCreateTree && $0.createdTreeIDs.count < max($0.quantity, 1)
+                        } ?? false,
+                        transferTitle: kind == .fieldTree ? "Generate Tree…" : "Transfer to Tree…"
                     )
                 }(),
                 seedsContext: {
@@ -195,7 +226,25 @@ struct SidebarView: View {
                         isEditing: appState.isEditingSeedBatch
                     )
                 }(),
-                mediaSelectedImageID: appState.selectedMediaImageID
+                projectsContext: {
+                    let project = appState.selectedProjectID.flatMap { treeProjectService.project(id: $0) }
+                    let linkCandidates = treeService.treesInCare.filter { tree in
+                        guard let project else { return false }
+                        return !project.treeIDs.contains(tree.id)
+                    }
+                    return ContextQuickActionsCatalog.ProjectsContext(
+                        selectedProjectID: project?.id,
+                        isActive: project?.status == .active,
+                        canMoveToTree: project?.canMoveToTree ?? false,
+                        canLinkTree: !(linkCandidates.isEmpty)
+                    )
+                }(),
+                mediaSelectedImageID: appState.selectedMediaImageID,
+                selectedInventoryStockID: appState.selectedInventoryStockID,
+                inventoryStockInteractionMode: appState.inventoryStockDetailInteractionMode,
+                selectedSoilStockID: appState.selectedSoilStockID,
+                selectedSoilMixID: appState.selectedSoilMixID,
+                soilStockInteractionMode: appState.soilStockDetailInteractionMode
             )
             // Search is cross-module; creates (Add Tree / Pot / Yamadori) come only from
             // sectionActions — never a separate global create block.
@@ -458,6 +507,8 @@ struct SidebarView: View {
             appState.presentCopyExistingTree()
         case GlobalQuickActionsCatalog.newPotID:
             appState.presentNewPot()
+        case GlobalQuickActionsCatalog.newDisplayTableID:
+            appState.presentNewDisplayTable()
         case GlobalQuickActionsCatalog.newYamadoriID:
             appState.presentNewYamadori()
         case GlobalQuickActionsCatalog.searchID:
@@ -601,6 +652,14 @@ struct SidebarView: View {
             appState.nurseryPropagationDetailInteractionMode = .viewing
         case ContextQuickActionsCatalog.addFieldTreeTaskID:
             appState.wantsAddFieldTreeTask = true
+        case ContextQuickActionsCatalog.nurseryAdvanceStageID:
+            appState.requestNurseryPropagationQuickAction(.advanceStage)
+        case ContextQuickActionsCatalog.nurseryTransferToTreeID:
+            appState.requestNurseryPropagationQuickAction(.transferToTree)
+        case ContextQuickActionsCatalog.nurseryMarkFailedID:
+            appState.requestNurseryPropagationQuickAction(.markFailed)
+        case ContextQuickActionsCatalog.nurseryDeleteID:
+            appState.requestNurseryPropagationQuickAction(.delete)
         case ContextQuickActionsCatalog.editPotID:
             appState.requestPotQuickAction(.editPot)
         case ContextQuickActionsCatalog.addPotImageID:
@@ -617,12 +676,36 @@ struct SidebarView: View {
             appState.requestPotQuickAction(.deletePot)
         case ContextQuickActionsCatalog.cancelPotEditID:
             appState.requestPotQuickAction(.cancel)
+        case ContextQuickActionsCatalog.editDisplayTableID:
+            appState.requestDisplayTableQuickAction(.editTable)
+        case ContextQuickActionsCatalog.addDisplayTableImageID:
+            appState.requestDisplayTableQuickAction(.addImage)
+        case ContextQuickActionsCatalog.markDisplayTableSoldID:
+            appState.requestDisplayTableQuickAction(.markSold)
+        case ContextQuickActionsCatalog.markDisplayTableBrokenID:
+            appState.requestDisplayTableQuickAction(.markBroken)
+        case ContextQuickActionsCatalog.markDisplayTableRetiredID:
+            appState.requestDisplayTableQuickAction(.markRetired)
+        case ContextQuickActionsCatalog.returnDisplayTableToAvailableID:
+            appState.requestDisplayTableQuickAction(.returnToAvailable)
+        case ContextQuickActionsCatalog.deleteDisplayTableID:
+            appState.requestDisplayTableQuickAction(.deleteTable)
+        case ContextQuickActionsCatalog.cancelDisplayTableEditID:
+            appState.requestDisplayTableQuickAction(.cancel)
         case ContextQuickActionsCatalog.addSoilID:
             appState.presentAddSoil()
         case ContextQuickActionsCatalog.newSoilMixID:
             appState.selectedSection = .inventorySoil
             appState.selectedSoilWorkspaceTab = .mixes
             appState.wantsNewSoilMix = true
+        case ContextQuickActionsCatalog.editSoilMixID:
+            appState.selectedSection = .inventorySoil
+            appState.selectedSoilWorkspaceTab = .mixes
+            appState.wantsEditSoilMix = true
+        case ContextQuickActionsCatalog.deleteSoilMixID:
+            appState.selectedSection = .inventorySoil
+            appState.selectedSoilWorkspaceTab = .mixes
+            appState.requestDeleteSoilMix()
         case ContextQuickActionsCatalog.startSoilStocktakeID:
             appState.presentSoilStocktake()
         case ContextQuickActionsCatalog.stockReportID:
@@ -643,6 +726,25 @@ struct SidebarView: View {
             if let kind = appState.selectedSection.flatMap(InventoryStockKind.kind(for:)) {
                 appState.presentAddInventoryStock(kind: kind)
             }
+        case ContextQuickActionsCatalog.editInventoryStockID:
+            appState.requestInventoryStockQuickAction(.edit)
+        case ContextQuickActionsCatalog.finishInventoryStockEditID:
+            appState.requestInventoryStockQuickAction(.finish)
+        case ContextQuickActionsCatalog.copyInventoryStockID:
+            guard let id = appState.selectedInventoryStockID else { return }
+            do {
+                let copy = try inventoryStockService.copyItem(id: id)
+                appState.selectInventoryStockForEdit(id: copy.id)
+                appState.requestInventoryStockQuickAction(.edit)
+            } catch {
+                // Selection may be stale; Copy stays disabled when nothing is selected.
+            }
+        case ContextQuickActionsCatalog.deleteInventoryStockID:
+            appState.requestDeleteInventoryStock()
+        case ContextQuickActionsCatalog.editSoilStockID:
+            appState.requestSoilStockQuickAction(.edit)
+        case ContextQuickActionsCatalog.finishSoilStockEditID:
+            appState.requestSoilStockQuickAction(.finish)
         case ContextQuickActionsCatalog.exportStockReportID:
             appState.wantsExportStockReport = true
         case ContextQuickActionsCatalog.newGardenID:
@@ -689,11 +791,27 @@ struct SidebarView: View {
             appState.requestYamadoriQuickAction(.advanceStatus)
         case ContextQuickActionsCatalog.markYamadoriCollectedID:
             appState.requestYamadoriQuickAction(.markCollected)
+        case ContextQuickActionsCatalog.newProjectID:
+            appState.presentNewProject()
+        case ContextQuickActionsCatalog.moveProjectToTreeID:
+            appState.requestProjectQuickAction(.moveToTree)
+        case ContextQuickActionsCatalog.changeProjectStyleID:
+            appState.requestProjectQuickAction(.changeStyle)
+        case ContextQuickActionsCatalog.linkProjectTreeID:
+            appState.requestProjectQuickAction(.linkTree)
+        case ContextQuickActionsCatalog.discardProjectID:
+            appState.requestProjectQuickAction(.discard)
+        case ContextQuickActionsCatalog.addProjectInspirationPhotoID:
+            appState.requestProjectQuickAction(.addInspirationPhoto)
+        case ContextQuickActionsCatalog.addProjectPhotoID:
+            appState.requestProjectQuickAction(.addProjectPhoto)
         case ContextQuickActionsCatalog.transferYamadoriToTreeID:
             // Yamadori Trees tab selects a Tree, not a Find — resolve the linked Find first.
             if appState.selectedYamadoriFindID == nil,
                let treeID = appState.selectedTreeID,
-               let find = yamadoriService.find(linkedToTreeID: treeID) {
+               let find = treeService.getTree(id: treeID)?.sourceYamadoriID
+                   .flatMap({ yamadoriService.getFind(id: $0) })
+                   ?? yamadoriService.find(linkedToTreeID: treeID) {
                 appState.selectedYamadoriFindID = find.id
                 appState.selectedYamadoriID = find.yamadoriID
             }
@@ -762,6 +880,18 @@ struct SidebarView: View {
         .tag(route)
         .listRowInsets(level.rowInsets)
         .listRowBackground(SidebarRowBackground(isSelected: isSelected))
+    }
+
+    /// Same next-stage path as NurseryPropagationDetailView (Context Tools advance label).
+    private static func nextNurseryStage(for project: NurseryPropagationProject) -> NurseryPropagationStage? {
+        let path = project.kind.mainPath
+        if project.kind == .cutting || project.kind == .airLayer, project.stage == .developing {
+            return .potted
+        }
+        guard let index = path.firstIndex(of: project.stage), index + 1 < path.count else {
+            return nil
+        }
+        return path[index + 1]
     }
 }
 

@@ -23,9 +23,22 @@ if [[ ! -e "$EXECUTABLE" ]]; then
   exit 1
 fi
 
-# Quit every "Bonsai Hub" process (Debug and TestFlight share the name).
-pkill -x "Bonsai Hub" 2>/dev/null || true
-sleep 0.7
+# Ask every running Bonsai Hub to quit so it can write, then wait.
+# Do not kill the process; a force quit skips that write.
+if pgrep -x "Bonsai Hub" >/dev/null 2>&1; then
+  echo "Asking Bonsai Hub to quit so it can save."
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    if ! pgrep -x "Bonsai Hub" >/dev/null 2>&1; then
+      break
+    fi
+    osascript -e 'tell application "Bonsai Hub" to quit' >/dev/null 2>&1 || true
+    sleep 0.5
+  done
+  if pgrep -x "Bonsai Hub" >/dev/null 2>&1; then
+    echo "error: Bonsai Hub is still open, so it was left running." >&2
+    exit 1
+  fi
+fi
 
 echo "Launching Debug app:"
 echo "  $APP"

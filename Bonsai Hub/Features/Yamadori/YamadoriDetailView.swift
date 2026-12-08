@@ -9,6 +9,8 @@ import MapKit
 import SwiftUI
 
 struct YamadoriDetailView: View {
+    /// Beside the Yamadori list, the first card lines up with the list top.
+    var embeddedBesideList: Bool = false
     private static let autoSaveDebounceMilliseconds: UInt64 = 600
     private static let savedIndicatorMilliseconds: UInt64 = 1200
 
@@ -16,6 +18,8 @@ struct YamadoriDetailView: View {
     @Environment(YamadoriService.self) private var yamadoriService
     @Environment(TreeService.self) private var treeService
     @Environment(ImageService.self) private var imageService
+    @Environment(ImageImportService.self) private var imageImportService
+    @Environment(ReferenceDataService.self) private var referenceData
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var draft: YamadoriTripDetailDraft?
@@ -25,6 +29,13 @@ struct YamadoriDetailView: View {
     @State private var savedIndicatorTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var confirmDelete = false
+    @State private var noteText = ""
+    @State private var planText = ""
+    @State private var participants: [String] = []
+    @State private var newParticipantName = ""
+    @State private var glanceTripID: UUID?
+    @State private var glanceSaveTask: Task<Void, Never>?
+    @State private var findFilter: YamadoriFindGlanceFilter = .all
 
     private var trip: Yamadori? {
         guard let id = appState.selectedYamadoriID else { return nil }
@@ -60,13 +71,26 @@ struct YamadoriDetailView: View {
             guard isEditing, newDraft != nil else { return }
             scheduleAutoSave()
         }
-        .onDisappear { flushAutoSaveIfNeeded() }
+        .onDisappear {
+            flushGlanceSave()
+            flushAutoSaveIfNeeded()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .inactive || phase == .background {
                 flushAutoSaveIfNeeded()
             }
         }
-        .onAppear { consumePendingQuickAction() }
+        .saveWhenLibraryCloses {
+            flushGlanceSave()
+            flushAutoSaveIfNeeded()
+        }
+        .onAppear {
+            loadGlanceFields()
+            consumePendingQuickAction()
+        }
+        .onChange(of: appState.selectedYamadoriID) { _, _ in
+            loadGlanceFields()
+        }
         .onChange(of: appState.pendingYamadoriQuickAction) { _, _ in
             consumePendingQuickAction()
         }
@@ -91,6 +115,8 @@ struct YamadoriDetailView: View {
     private func consumePendingQuickAction() {
         guard let request = appState.pendingYamadoriQuickAction,
               appState.selectedYamadoriFindID == nil else { return }
+        // Move to My Trees needs a Find / Yamadori Tree — don't swallow it here.
+        if request.command == .transferToTree { return }
         handle(request.command)
         appState.clearPendingYamadoriQuickAction()
     }
@@ -101,61 +127,226 @@ struct YamadoriDetailView: View {
             if isEditing {
                 TreeAutoSaveBanner(status: autoSaveStatus)
             }
-            FaloAdaptiveDesktopWorkspace(profile: .treeDetail) {
-                VStack(alignment: .leading, spacing: TreeDetailSpacing.cardGap) {
-                    TreeDetailCardColumns {
-                        YamadoriSiteMapCard(
-                            title: "Area Map",
-                            latitude: tripMapLatitudeBinding(for: trip),
-                            longitude: tripMapLongitudeBinding(for: trip),
-                            primaryTitle: displayName(for: trip),
-                            isEditing: isEditing,
-                            secondaryPins: findMapPins,
-                            focusedLatitudeDelta: 0.12,
-                            mapHeight: 220
-                        )
-                        identitySection(trip)
-                        wildSiteCard(trip)
-                    } column1: {
-                        findsSection
-                    } column2: {
-                        collectionPlanSection(trip)
-                        notesSection(trip)
+            FaloAdaptiveDesktopWorkspace(profile: workspaceProfile) {
+                VStack(alignment: .leading, spacing: FaloSpacing.large) {
+                    tripHero(trip)
+                    FaloEqualHeightRow(spacing: FaloSpacing.small, expandsToProposedWidth: true) {
+                        tripNoteCard
+                        participantsCard
+                        tripPhotosCard(trip)
                     }
+                    planNotesCard
+                    findsSection
+                    wildSiteCard(trip)
+                    collectionPlanSection(trip)
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
         .navigationTitle(displayName(for: trip))
     }
 
-    private func identitySection(_ trip: Yamadori) -> some View {
-        DetailCard(title: "Trip") {
-            if isEditing, let binding = draftBinding {
-                DetailEditableTextRow(label: "Display Name", text: binding.displayName)
-                VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                    Text("Trip Date")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
-                    DatePicker(
-                        "Trip Date",
-                        selection: Binding(
-                            get: { binding.wrappedValue.tripDate ?? .now },
-                            set: { binding.wrappedValue.tripDate = $0 }
-                        ),
-                        displayedComponents: .date
-                    )
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
+    private var workspaceProfile: FaloAdaptiveWorkspaceProfile {
+        var profile = FaloAdaptiveWorkspaceProfile.treeDetail
+        if embeddedBesideList {
+            profile.topInset = 0
+            profile.minimumContentWidth = 360
+        }
+        return profile
+    }
+
+    private func tripHero(_ trip: Yamadori) -> some View {
+        FaloEqualHeightRow(spacing: FaloSpacing.small, expandsToProposedWidth: true) {
+            glanceCard {
+                HStack(alignment: .top, spacing: FaloSpacing.medium) {
+                    tripHeroPhoto(trip)
+                    VStack(alignment: .leading, spacing: FaloSpacing.small) {
+                        if isEditing, let binding = draftBinding {
+                            DetailEditableTextRow(label: "Display Name", text: binding.displayName)
+                            DatePicker(
+                                "Trip Date",
+                                selection: Binding(
+                                    get: { binding.wrappedValue.tripDate ?? .now },
+                                    set: { binding.wrappedValue.tripDate = $0 }
+                                ),
+                                displayedComponents: .date
+                            )
+                            .labelsHidden()
+                            .datePickerStyle(.compact)
+                        } else {
+                            Text(displayName(for: trip))
+                                .font(.system(size: 28, weight: .semibold))
+                                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                                .lineLimit(2)
+                            Label(tripDateLabel(trip), systemImage: "calendar")
+                            if let place = placeLabel(trip) {
+                                Label(place, systemImage: "mappin.and.ellipse")
+                            }
+                        }
+                        HStack(spacing: FaloSpacing.small) {
+                            countChip(title: "\(collectedFinds.count) Collected", systemImage: "bell")
+                            countChip(title: "\(uncollectedFinds.count) Uncollected", systemImage: "leaf")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, FaloSpacing.xSmall)
-            } else {
-                DetailLabeledRow(label: "Display Name", value: trip.displayName)
-                DetailLabeledRow(
-                    label: "Trip Date",
-                    value: trip.tripDate.map { Self.dateFormatter.string(from: $0) } ?? ""
-                )
             }
-            DetailLabeledRow(label: "Finds", value: "\(tripFinds.count)")
+            YamadoriSiteMapCard(
+                title: "Area Map",
+                latitude: tripMapLatitudeBinding(for: trip),
+                longitude: tripMapLongitudeBinding(for: trip),
+                primaryTitle: displayName(for: trip),
+                isEditing: isEditing,
+                secondaryPins: findMapPins,
+                focusedLatitudeDelta: 0.12,
+                mapHeight: 148,
+                fillsAvailableHeight: true
+            )
+            .frame(minWidth: 180, idealWidth: 220)
+        }
+    }
+
+    private func tripHeroPhoto(_ trip: Yamadori) -> some View {
+        let shape = RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+        return Group {
+            if let imageID = trip.listImageID {
+                GalleryThumbnailImage(imageID: imageID, context: .galleryCard)
+            } else {
+                Image(systemName: "mountain.2")
+                    .font(.system(size: 28))
+                    .foregroundStyle(BonsaiWorldColors.textTertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(BonsaiWorldColors.raisedSurface)
+            }
+        }
+        .frame(width: 168, height: 126)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(BonsaiWorldColors.border, lineWidth: 1) }
+    }
+
+    private var tripNoteCard: some View {
+        DetailCard(title: "Trip note", fillsAvailableHeight: true) {
+            growingNote(noteField)
+        }
+    }
+
+    private var planNotesCard: some View {
+        DetailCard(title: "Plan Notes") {
+            growingNote(planField)
+        }
+    }
+
+    /// One line when empty. The box grows downward as the note gets longer.
+    private func growingNote(_ text: Binding<String>) -> some View {
+        TextField("", text: text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(FaloTypography.body)
+            .lineLimit(1...40)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var participantsCard: some View {
+        DetailCard(title: "Participants", fillsAvailableHeight: true) {
+            Text(participants.count == 1 ? "1 participant" : "\(participants.count) participants")
+                .font(FaloTypography.caption)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
+            if participants.isEmpty {
+                Text("No participants")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textTertiary)
+            } else {
+                ForEach(Array(participants.enumerated()), id: \.offset) { index, name in
+                    HStack(spacing: FaloSpacing.small) {
+                        Image(systemName: "person")
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        Text(name)
+                            .font(FaloTypography.body)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Button {
+                            participants.remove(at: index)
+                            commitGlanceFields()
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(BonsaiWorldColors.textTertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(name)")
+                    }
+                }
+            }
+            HStack(spacing: FaloSpacing.small) {
+                TextField("Name", text: $newParticipantName)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(addParticipant)
+                Button("Add", action: addParticipant)
+                    .disabled(newParticipantName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private func tripPhotosCard(_ trip: Yamadori) -> some View {
+        DetailCard(title: "Trip photos", fillsAvailableHeight: true) {
+            HStack {
+                Spacer(minLength: 0)
+                Button("Add photo") { addTripPhoto(to: trip) }
+                    .buttonStyle(.borderless)
+            }
+            if trip.imageIDs.isEmpty {
+                Text("No photos")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textTertiary)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: FaloSpacing.small) {
+                        ForEach(trip.imageIDs, id: \.self) { imageID in
+                            GalleryThumbnailImage(imageID: imageID, context: .galleryCard)
+                                .frame(width: 92, height: 68)
+                                .clipShape(RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous)
+                                        .strokeBorder(
+                                            imageID == trip.primaryImageID ? BonsaiWorldColors.accent : BonsaiWorldColors.border,
+                                            lineWidth: imageID == trip.primaryImageID ? 2 : 1
+                                        )
+                                }
+                                .contextMenu {
+                                    Button("Set as Primary") {
+                                        try? yamadoriService.setTripPrimaryPhoto(tripID: trip.id, imageID: imageID)
+                                    }
+                                    Button("Remove", role: .destructive) {
+                                        try? yamadoriService.removeTripPhoto(tripID: trip.id, imageID: imageID)
+                                    }
+                                }
+                        }
+                    }
+                }
+                .frame(height: 68)
+            }
+        }
+    }
+
+    private func countChip(title: String, systemImage: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+            Text(title)
+        }
+        .font(FaloTypography.caption.weight(.semibold))
+        .foregroundStyle(BonsaiWorldColors.accent)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(BonsaiWorldColors.accentSubtle, in: Capsule())
+    }
+
+    private func glanceCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.small) {
+            content()
+        }
+        .padding(FaloSpacing.medium)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                .fill(BonsaiWorldColors.surface)
         }
     }
 
@@ -217,43 +408,121 @@ struct YamadoriDetailView: View {
 
     private var findsSection: some View {
         DetailCard(title: "Finds") {
-            if tripFinds.isEmpty {
-                DetailLabeledRow(label: "Finds", value: "None yet")
+            HStack(spacing: FaloSpacing.small) {
+                findFilterChip(.all, count: tripFinds.count)
+                findFilterChip(.collected, count: collectedFinds.count)
+                findFilterChip(.uncollected, count: uncollectedFinds.count)
+                Spacer(minLength: FaloSpacing.small)
+                Button {
+                    addFind()
+                } label: {
+                    HStack(spacing: FaloSpacing.xSmall) {
+                        Text("Add Find")
+                        Image(systemName: "plus")
+                    }
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(BonsaiWorldColors.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isEditing)
+            }
+            let visible = filteredFinds
+            if visible.isEmpty {
+                Text(tripFinds.isEmpty ? "None yet" : "No finds")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
             } else {
-                ForEach(tripFinds) { find in
+                ForEach(visible) { find in
                     Button {
                         openFind(find)
                     } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(findDisplayName(find))
-                                    .font(FaloTypography.body)
-                                    .foregroundStyle(.primary)
-                                Text("\(find.yamadoriCode) · \(find.status.title)")
-                                    .font(FaloTypography.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
+                        findRow(find)
                     }
                     .buttonStyle(.plain)
                     .disabled(isEditing)
                     .contextMenu {
-                        Button("Open Find") {
-                            openFind(find)
-                        }
+                        Button("Open Find") { openFind(find) }
                         Button("Open Find Workspace") {
                             appState.openYamadoriFindInPlace(findID: find.id, tripID: find.yamadoriID)
                         }
                     }
                 }
             }
-            Button("Add Find") { addFind() }
-                .disabled(isEditing)
         }
+    }
+
+    private func findRow(_ find: YamadoriFind) -> some View {
+        HStack(alignment: .center, spacing: FaloSpacing.small) {
+            if let imageID = find.listImageID {
+                GalleryThumbnailImage(imageID: imageID, context: .galleryCard)
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous)
+                    .fill(BonsaiWorldColors.raisedSurface)
+                    .frame(width: 56, height: 56)
+                    .overlay {
+                        Image(systemName: "leaf")
+                            .foregroundStyle(BonsaiWorldColors.textTertiary)
+                    }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(find.yamadoriCode)
+                    .font(FaloTypography.body.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    .lineLimit(1)
+                Text(speciesLabel(find))
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if let trip, let place = placeLabel(trip) {
+                        Text(place).lineLimit(1)
+                        Text("·")
+                    }
+                    Text(findDateLabel(find)).lineLimit(1)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(BonsaiWorldColors.textTertiary)
+            }
+            Spacer(minLength: 4)
+            Text(find.status.title)
+                .font(FaloTypography.caption.weight(.semibold))
+                .foregroundStyle(BonsaiWorldColors.accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(BonsaiWorldColors.accentSubtle, in: Capsule())
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(BonsaiWorldColors.textTertiary)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+
+    private func findFilterChip(_ filter: YamadoriFindGlanceFilter, count: Int) -> some View {
+        let selected = findFilter == filter
+        return Button {
+            findFilter = filter
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: filter.systemImage)
+                Text(filter.title)
+                Text("\(count)")
+            }
+            .font(FaloTypography.caption.weight(.semibold))
+            .foregroundStyle(selected ? BonsaiWorldColors.accent : BonsaiWorldColors.textPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(selected ? BonsaiWorldColors.accentSubtle : BonsaiWorldColors.raisedSurface, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(BonsaiWorldColors.border, lineWidth: selected ? 0 : 1)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func collectionPlanSection(_ trip: Yamadori) -> some View {
@@ -262,12 +531,10 @@ struct YamadoriDetailView: View {
                 DetailEditableTextRow(label: "Window Notes", text: binding.collectionWindowNotes)
                 DetailEditableTextRow(label: "Preparation", text: binding.preparationNotes)
                 DetailEditableTextRow(label: "Equipment", text: binding.equipmentNotes)
-                DetailEditableTextRow(label: "Plan Notes", text: binding.collectionPlanNotes)
             } else {
                 DetailLabeledRow(label: "Window Notes", value: trip.collectionWindowNotes)
                 DetailLabeledRow(label: "Preparation", value: trip.preparationNotes)
                 DetailLabeledRow(label: "Equipment", value: trip.equipmentNotes)
-                DetailLabeledRow(label: "Plan Notes", value: trip.collectionPlanNotes)
             }
 
             checklistBlock(title: "Pre-Collection", items: trip.preCollectionChecklist, kit: false, tripID: trip.id)
@@ -297,16 +564,6 @@ struct YamadoriDetailView: View {
         }
     }
 
-    private func notesSection(_ trip: Yamadori) -> some View {
-        DetailCard(title: "Notes") {
-            if isEditing, let binding = draftBinding {
-                DetailEditableTextRow(label: "Notes", text: binding.notes)
-            } else {
-                DetailLabeledRow(label: "Notes", value: trip.notes)
-            }
-        }
-    }
-
     // MARK: - Edit / actions
 
     private var draftBinding: Binding<YamadoriTripDetailDraft>? {
@@ -318,7 +575,10 @@ struct YamadoriDetailView: View {
     }
 
     private func beginEditing(_ trip: Yamadori) {
-        let captured = YamadoriTripDetailDraft(from: trip)
+        var captured = YamadoriTripDetailDraft(from: trip)
+        captured.notes = noteText
+        captured.collectionPlanNotes = planText
+        captured.participants = participants
         draft = captured
         lastPersistedDraft = captured
         autoSaveStatus = .idle
@@ -473,6 +733,169 @@ struct YamadoriDetailView: View {
         appState.openYamadoriFindAtLastPosition(find: find, tree: tree)
     }
 
+    private var collectedFinds: [YamadoriFind] {
+        tripFinds.filter { $0.status == .collected }
+    }
+
+    private var uncollectedFinds: [YamadoriFind] {
+        tripFinds.filter(\.status.isUncollected)
+    }
+
+    private var filteredFinds: [YamadoriFind] {
+        switch findFilter {
+        case .all: tripFinds
+        case .collected: collectedFinds
+        case .uncollected: uncollectedFinds
+        }
+    }
+
+    private var noteField: Binding<String> {
+        Binding(
+            get: { noteText },
+            set: { newValue in
+                noteText = newValue
+                applyGlanceChange { $0.notes = newValue }
+            }
+        )
+    }
+
+    private var planField: Binding<String> {
+        Binding(
+            get: { planText },
+            set: { newValue in
+                planText = newValue
+                applyGlanceChange { $0.collectionPlanNotes = newValue }
+            }
+        )
+    }
+
+    private func loadGlanceFields() {
+        guard let trip else { return }
+        guard glanceTripID != trip.id else { return }
+        glanceSaveTask?.cancel()
+        glanceTripID = trip.id
+        noteText = trip.notes
+        planText = trip.collectionPlanNotes
+        participants = trip.participants
+        newParticipantName = ""
+        findFilter = .all
+    }
+
+    private func addParticipant() {
+        let name = newParticipantName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        participants.append(name)
+        newParticipantName = ""
+        commitGlanceFields()
+    }
+
+    private func commitGlanceFields() {
+        applyGlanceChange { draft in
+            draft.notes = noteText
+            draft.collectionPlanNotes = planText
+            draft.participants = participants
+        }
+    }
+
+    private func flushGlanceSave() {
+        glanceSaveTask?.cancel()
+        glanceSaveTask = nil
+        guard let trip, !isEditing else { return }
+        var next = YamadoriTripDetailDraft(from: trip)
+        next.notes = noteText
+        next.collectionPlanNotes = planText
+        next.participants = participants
+        guard next != YamadoriTripDetailDraft(from: trip) else { return }
+        let before = trip
+        do {
+            try yamadoriService.applyTripDraft(id: trip.id, draft: next)
+            if let after = yamadoriService.getYamadori(id: trip.id) {
+                appState.libraryUndo.noteYamadoriEdit(before: before, after: after)
+                appState.libraryUndo.closeYamadoriEdit(trip.id)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func applyGlanceChange(_ mutate: (inout YamadoriTripDetailDraft) -> Void) {
+        if isEditing, var current = draft {
+            mutate(&current)
+            draft = current
+            return
+        }
+        glanceSaveTask?.cancel()
+        glanceSaveTask = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: Self.autoSaveDebounceMilliseconds * 1_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let trip, !isEditing else { return }
+            var next = YamadoriTripDetailDraft(from: trip)
+            next.notes = noteText
+            next.collectionPlanNotes = planText
+            next.participants = participants
+            guard next != YamadoriTripDetailDraft(from: trip) else { return }
+            let before = trip
+            do {
+                try yamadoriService.applyTripDraft(id: trip.id, draft: next)
+                if let after = yamadoriService.getYamadori(id: trip.id) {
+                    appState.libraryUndo.noteYamadoriEdit(before: before, after: after)
+                    appState.libraryUndo.closeYamadoriEdit(trip.id)
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func addTripPhoto(to trip: Yamadori) {
+        Task { @MainActor in
+            do {
+                let assets = try await imageImportService.importGalleryImagesFromFinder()
+                for asset in assets {
+                    try yamadoriService.addTripPhoto(tripID: trip.id, imageID: asset.id)
+                }
+            } catch is CancellationError {
+                return
+            } catch ImageImportError.cancelled {
+                return
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func tripDateLabel(_ trip: Yamadori) -> String {
+        guard let date = trip.tripDate else { return FaloDisplayValue.empty }
+        return Self.dateFormatter.string(from: date)
+    }
+
+    private func placeLabel(_ trip: Yamadori) -> String? {
+        let location = trip.locationDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let region = trip.countryRegion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = [location, region].filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func speciesLabel(_ find: YamadoriFind) -> String {
+        let estimate = find.speciesEstimate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !estimate.isEmpty { return estimate }
+        let genus = find.genusID.flatMap { referenceData.genus(id: $0)?.name } ?? ""
+        let species = find.speciesID.flatMap { referenceData.species(id: $0)?.name } ?? ""
+        let botanical = [genus, species].filter { !$0.isEmpty }.joined(separator: " ")
+        if !botanical.isEmpty { return botanical }
+        let name = find.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? FaloDisplayValue.empty : name
+    }
+
+    private func findDateLabel(_ find: YamadoriFind) -> String {
+        let date = find.collectionDate ?? find.discoveryDate ?? trip?.tripDate
+        guard let date else { return FaloDisplayValue.empty }
+        return Self.dateFormatter.string(from: date)
+    }
+
     private func displayName(for trip: Yamadori) -> String {
         let trimmed = trip.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
@@ -510,6 +933,30 @@ struct YamadoriDetailView: View {
                 binding.wrappedValue = draft
             }
         )
+    }
+
+    private enum YamadoriFindGlanceFilter: String, CaseIterable, Identifiable {
+        case all
+        case collected
+        case uncollected
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .all: "All"
+            case .collected: "Collected"
+            case .uncollected: "Uncollected"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .all: "circle.grid.2x2"
+            case .collected: "bell"
+            case .uncollected: "leaf"
+            }
+        }
     }
 
     private static let dateFormatter: DateFormatter = {

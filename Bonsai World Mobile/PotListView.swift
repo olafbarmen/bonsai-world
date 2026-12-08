@@ -136,7 +136,7 @@ struct PotListView: View {
                         NavigationLink(value: MobileRoute.pot(pot.id)) {
                             potRow(pot)
                         }
-                        .listRowBackground(BonsaiWorldColors.surface)
+                        .mobileTreeListRow()
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button("Delete", role: .destructive) {
                                 potPendingDelete = pot.id
@@ -148,55 +148,25 @@ struct PotListView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(BonsaiWorldColors.canvas)
     }
 
     private func potRow(_ pot: Pot) -> some View {
-        HStack(alignment: .center, spacing: FaloSpacing.small) {
-            potThumbnail(pot)
-            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                Text(library.displayName(for: pot))
-                    .font(FaloTypography.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                HStack(spacing: FaloSpacing.small) {
-                    Text(pot.status.title)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textSecondary)
-                    if let treeID = pot.linkedTreeID ?? (pot.status == .reserved ? pot.reservedForTreeID : nil),
-                       let tree = library.tree(id: treeID)
-                    {
-                        Text(MobileTreePresentation.title(for: tree))
-                            .font(FaloTypography.caption)
-                            .foregroundStyle(BonsaiWorldColors.textTertiary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-        }
-        .padding(.vertical, FaloSpacing.xSmall)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func potThumbnail(_ pot: Pot) -> some View {
-        if let imageID = pot.listImageID {
-            MobileAssetImage(imageID: imageID)
-        } else {
-            Image(systemName: "shippingbox.fill")
-                .font(.title3)
-                .foregroundStyle(BonsaiWorldColors.textTertiary)
-                .frame(width: 72, height: 72)
-                .background(BonsaiWorldColors.surface)
-                .clipShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
-                        .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
-                }
-                .accessibilityLabel("No photo")
-        }
+        let treeName: String = {
+            guard let treeID = pot.linkedTreeID ?? (pot.status == .reserved ? pot.reservedForTreeID : nil),
+                  let tree = library.tree(id: treeID)
+            else { return "" }
+            return MobileTreePresentation.title(for: tree)
+        }()
+        return MobileBrowseCard(
+            title: library.displayName(for: pot),
+            subtitle: pot.status.title,
+            detail: treeName,
+            imageID: pot.listImageID,
+            placeholderSystemImage: "shippingbox.fill"
+        )
     }
 }
 

@@ -13,8 +13,10 @@ import Foundation
 enum TreePlacementStrategy: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     /// Moves between Home (summer) and Winter Locations by season.
     case seasonal
-    /// Stays at Home year-round — no Winter/Spring Care move reminders.
+    /// Stays outdoors. Empty Winter means Home only; a Winter place follows Season.
     case alwaysOutdoors
+    /// Stays at Home year-round. No Winter place.
+    case alwaysIndoors
 
     var id: Self { self }
 
@@ -22,6 +24,15 @@ enum TreePlacementStrategy: String, Codable, CaseIterable, Identifiable, Hashabl
         switch self {
         case .seasonal: "Seasonal — in / out by season"
         case .alwaysOutdoors: "Always outdoors"
+        case .alwaysIndoors: "Always indoors"
+        }
+    }
+
+    /// Home, Winter, and Season. Empty Winter on Always outdoors means one place.
+    var offersWinterPlace: Bool {
+        switch self {
+        case .seasonal, .alwaysOutdoors: true
+        case .alwaysIndoors: false
         }
     }
 }

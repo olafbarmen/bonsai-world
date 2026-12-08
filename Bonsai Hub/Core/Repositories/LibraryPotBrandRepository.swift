@@ -111,6 +111,11 @@ final class LibraryPotBrandRepository: PotBrandRepository {
     ///
     /// Overwrites any existing file. Creates the file (and parent folders) on first call.
     private func persistToDisk(_ file: LibraryPotBrandsFile) throws {
+        try LibraryCatalogDisk.refuseIfExistingUnreadable(
+            storage: storage,
+            relativePath: LibraryPackageLayout.potBrandsFileName,
+            as: LibraryPotBrandsFile.self
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601

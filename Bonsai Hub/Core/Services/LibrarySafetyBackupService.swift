@@ -25,6 +25,7 @@ enum LibrarySafetyBackupError: Error, LocalizedError, Sendable {
 enum LibrarySafetyBackupService {
     private static let folderName = "Bonsai World Safety Backups"
     private static let keepLast = 8
+    private static let lastDailyCatalogSnapshotKey = "bonsai.world.lastDailyCatalogSnapshotDay"
 
     /// Application Support folder for automatic ZIPs (not inside iCloud library).
     static func backupsDirectory(
@@ -72,6 +73,53 @@ enum LibrarySafetyBackupService {
 
         try? pruneOldBackups(in: dir, fileManager: fileManager)
         return destination
+    }
+
+    /// Once per calendar day: copies `Database/` catalogs next to safety ZIPs (P0).
+    /// Skips Originals so the snapshot stays small and fast.
+    @discardableResult
+    static func writeDailyCatalogSnapshotIfNeeded(
+        libraryRootURL: URL,
+        fileManager: FileManager = .default
+    ) throws -> URL? {
+        let day = Self.dayStamp()
+        if UserDefaults.standard.string(forKey: lastDailyCatalogSnapshotKey) == day {
+            return nil
+        }
+        guard fileManager.fileExists(atPath: libraryRootURL.path) else {
+            throw LibrarySafetyBackupError.libraryUnavailable
+        }
+        let database = libraryRootURL.appendingPathComponent(LibraryPackageLayout.database, isDirectory: true)
+        guard fileManager.fileExists(atPath: database.path) else {
+            throw LibrarySafetyBackupError.libraryUnavailable
+        }
+        let dir = try backupsDirectory(fileManager: fileManager)
+        let destination = dir.appendingPathComponent("daily-catalogs-\(day)", isDirectory: true)
+        if fileManager.fileExists(atPath: destination.path) {
+            try fileManager.removeItem(at: destination)
+        }
+        try fileManager.copyItem(at: database, to: destination)
+        let catalog = libraryRootURL.appendingPathComponent(
+            LibraryPackageLayout.imagesCatalogFileName,
+            isDirectory: false
+        )
+        if fileManager.fileExists(atPath: catalog.path) {
+            let imagesDir = destination.appendingPathComponent("Images", isDirectory: true)
+            try? fileManager.createDirectory(at: imagesDir, withIntermediateDirectories: true)
+            try? fileManager.copyItem(
+                at: catalog,
+                to: imagesDir.appendingPathComponent("Catalog.json", isDirectory: false)
+            )
+        }
+        UserDefaults.standard.set(day, forKey: lastDailyCatalogSnapshotKey)
+        return destination
+    }
+
+    private static func dayStamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd"
+        return formatter.string(from: Date())
     }
 
     private static func fileStamp() -> String {

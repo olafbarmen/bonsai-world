@@ -101,7 +101,9 @@ final class LibraryTreeRepository: TreeRepository {
         if inserted.createdDate == .distantPast {
             inserted.createdDate = .now
         }
-        inserted.modifiedDate = .now
+        if inserted.modifiedDate == .distantPast {
+            inserted.modifiedDate = .now
+        }
         trees.append(inserted)
 
         do {
@@ -137,7 +139,8 @@ final class LibraryTreeRepository: TreeRepository {
             updated.yamadoriNursery = existing.yamadoriNursery
         }
         updated.createdDate = existing.createdDate
-        updated.modifiedDate = .now
+        // Callers set `.now` for local edits; CloudKit keeps the remote stamp.
+        updated.modifiedDate = tree.modifiedDate
         trees[index] = updated
 
         do {
@@ -147,6 +150,60 @@ final class LibraryTreeRepository: TreeRepository {
         }
 
         return updated
+    }
+
+    /// CloudKit batch merge — one catalog write. Preserves each remote `modifiedDate`.
+    func applyCloudKitBatch(upserts: [Tree], deleteIDs: [UUID]) throws {
+        var trees = try treesForWrite()
+        var changed = false
+
+        if !deleteIDs.isEmpty {
+            let deleteSet = Set(deleteIDs)
+            let before = trees.count
+            trees.removeAll { deleteSet.contains($0.id) }
+            if trees.count != before {
+                changed = true
+            }
+        }
+
+        for remote in upserts {
+            if let index = trees.firstIndex(where: { $0.id == remote.id }) {
+                let existing = trees[index]
+                // Strict newer — equal stamps are already on disk (avoids rewrite storms).
+                guard remote.modifiedDate > existing.modifiedDate else { continue }
+
+                var updated = remote
+                updated.id = existing.id
+                if existing.yamadoriNursery, !remote.yamadoriNursery {
+                    updated.bonsaiName = remote.bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    updated.yamadoriNursery = false
+                } else {
+                    updated.bonsaiName = existing.bonsaiName
+                    updated.yamadoriNursery = existing.yamadoriNursery
+                }
+                updated.createdDate = existing.createdDate
+                trees[index] = updated
+                changed = true
+            } else {
+                var inserted = remote
+                if inserted.createdDate == .distantPast {
+                    inserted.createdDate = .now
+                }
+                if inserted.modifiedDate == .distantPast {
+                    inserted.modifiedDate = .now
+                }
+                trees.append(inserted)
+                changed = true
+            }
+        }
+
+        guard changed else { return }
+
+        do {
+            try persistAllTreesToDisk(trees, mergeWithDisk: false)
+        } catch let error as LibraryTreeRepositoryError {
+            throw TreeRepositoryError.invalidTree(error.localizedDescription)
+        }
     }
 
     /// Patches photo membership from the on-disk row — does not replace Season or other fields.
@@ -300,7 +357,9 @@ final class LibraryTreeRepository: TreeRepository {
             throw LibraryTreeRepositoryError.writeFailed(error.localizedDescription)
         }
 
-        // Compact ZIP heal payload — iPhone prefers this when Trees.json stays stale in CloudDocs.
+        // Drive ZIP / stamp / lease heal is retired when CloudKit record sync is on (P1).
+        guard !LibraryCloudSyncEngine.isEnabled else { return }
+
         do {
             let zipData = try LibraryTreesCatalogZip.makeArchive(treesJSON: data)
             try storage.savePackageFile(
@@ -322,10 +381,8 @@ final class LibraryTreeRepository: TreeRepository {
                 data: stampData
             )
         } catch {
-            // Trees already saved — stamp is advisory for iPhone sync detection.
             print("Bonsai World: could not write CatalogSyncStamp: \(error.localizedDescription)")
         }
-        // Counts on the lease — phone already downloads WriterLease for foreign-writer checks.
         storage.touchWriterLease(treeCount: stamp.treeCount, myTreesCount: stamp.myTreesCount)
     }
 }

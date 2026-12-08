@@ -88,6 +88,11 @@ final class LibraryInventoryStockRepository: InventoryStockRepository {
     }
 
     private func persist() throws {
+        try LibraryCatalogDisk.refuseIfExistingUnreadable(
+            storage: storage,
+            relativePath: LibraryPackageLayout.inventoryStockFileName,
+            as: LibraryInventoryStockFile.self
+        )
         let file = LibraryInventoryStockFile(items: items)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

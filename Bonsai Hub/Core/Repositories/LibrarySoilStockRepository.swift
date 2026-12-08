@@ -108,6 +108,15 @@ final class LibrarySoilStockRepository: SoilStockRepository {
     }
 
     private func persist() throws {
+        do {
+            try LibraryCatalogDisk.refuseIfExistingUnreadable(
+                storage: storage,
+                relativePath: LibraryPackageLayout.soilStockFileName,
+                as: LibrarySoilStockFile.self
+            )
+        } catch {
+            throw SoilStockRepositoryError.invalidItem(error.localizedDescription)
+        }
         let file = LibrarySoilStockFile(items: items, preferences: preferences)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

@@ -149,9 +149,12 @@ final class WinterCareService {
     func setPlacementStrategy(_ strategy: TreePlacementStrategy, for treeID: UUID, snapshot: WeatherSnapshot?) throws {
         guard var tree = treeService.getTree(id: treeID) else { return }
         tree.placementStrategy = strategy
-        if strategy == .alwaysOutdoors {
+        if strategy == .alwaysOutdoors || strategy == .alwaysIndoors {
             tree.winterCareCompletedSteps = WinterCareStep.allCases
             tree.springCareCompletedSteps = SpringCareStep.allCases
+        }
+        if strategy == .alwaysIndoors {
+            tree.winterLocationID = nil
         }
         tree.syncStandingLocationFromPlacement()
         tree.modifiedDate = .now

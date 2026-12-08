@@ -25,11 +25,14 @@ enum DashboardCollectionSummary {
 
     /// Tree Stage names counted as finished / mature trees.
     private static let finishedStageNames = [
-        "refinement", "exhibition", "ferdig bonsai", "finished bonsai", "finished",
+        "refinement", "developed bonsai", "exhibition",
+        "ferdig bonsai", "finished bonsai", "finished",
     ]
     /// Tree Stage names counted as development trees.
     static let developmentStageNames = [
-        "seedling", "cutting", "nursery stock", "pre-bonsai", "prebonsai",
+        "young plant", "pre-bonsai", "prebonsai",
+        "trunk development", "primary branch development",
+        "seedling", "cutting", "nursery stock",
         "in training", "under utvikling", "in development", "development",
     ]
     /// Acquisition Method name counted as Yamadori origin (Blueprint §4.4).

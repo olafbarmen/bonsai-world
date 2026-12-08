@@ -12,6 +12,8 @@ import SwiftUI
 /// A titled section container for Detail pages.
 struct DetailCard<Content: View>: View {
     let title: String
+    /// When a row sets one height for every box, the card fills that height.
+    var fillsAvailableHeight: Bool = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -24,7 +26,11 @@ struct DetailCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(FaloSpacing.medium)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: fillsAvailableHeight ? .infinity : nil,
+            alignment: .topLeading
+        )
         .background {
             // Level 1 — subtle surface separation (no shadow).
             RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)

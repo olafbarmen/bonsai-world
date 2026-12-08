@@ -94,58 +94,61 @@ enum LibraryEmptyPersonalService {
             )
         }
 
-        // Keep TreesCatalog.zip / stamp in lockstep so nothing “heals” the full catalog back.
-        do {
-            let zipData = try LibraryTreesCatalogZip.makeArchive(treesJSON: emptyTreesData)
-            try storage.savePackageFile(
-                relativePath: LibraryPackageLayout.treesCatalogZipFileName,
-                data: zipData,
-                allowEmptyOverwrite: true
-            )
-        } catch {
-            throw LibraryEmptyPersonalError.writeFailed(
-                "\(LibraryPackageLayout.treesCatalogZipFileName): \(error.localizedDescription)"
-            )
-        }
+        // Drive ZIP / stamp / lease heal is retired when CloudKit record sync is on (P1).
+        if !LibraryCloudSyncEngine.isEnabled {
+            do {
+                let zipData = try LibraryTreesCatalogZip.makeArchive(treesJSON: emptyTreesData)
+                try storage.savePackageFile(
+                    relativePath: LibraryPackageLayout.treesCatalogZipFileName,
+                    data: zipData,
+                    allowEmptyOverwrite: true
+                )
+            } catch {
+                throw LibraryEmptyPersonalError.writeFailed(
+                    "\(LibraryPackageLayout.treesCatalogZipFileName): \(error.localizedDescription)"
+                )
+            }
 
-        let stamp = LibraryCatalogSyncStamp.make(
-            from: [],
-            deviceName: Host.current().localizedName ?? "Mac"
-        )
-        do {
-            let stampData = try LibraryTreesCatalog.makeEncoder().encode(stamp)
-            try storage.savePackageFile(
-                relativePath: LibraryPackageLayout.catalogSyncStampFileName,
-                data: stampData,
-                allowEmptyOverwrite: true
+            let stamp = LibraryCatalogSyncStamp.make(
+                from: [],
+                deviceName: Host.current().localizedName ?? "Mac"
             )
-        } catch {
-            throw LibraryEmptyPersonalError.writeFailed(
-                "\(LibraryPackageLayout.catalogSyncStampFileName): \(error.localizedDescription)"
+            do {
+                let stampData = try LibraryTreesCatalog.makeEncoder().encode(stamp)
+                try storage.savePackageFile(
+                    relativePath: LibraryPackageLayout.catalogSyncStampFileName,
+                    data: stampData,
+                    allowEmptyOverwrite: true
+                )
+            } catch {
+                throw LibraryEmptyPersonalError.writeFailed(
+                    "\(LibraryPackageLayout.catalogSyncStampFileName): \(error.localizedDescription)"
+                )
+            }
+            let lease = LibraryWriterLease(
+                deviceName: Host.current().localizedName ?? "Mac",
+                treeCount: 0,
+                myTreesCount: 0
             )
-        }
-        // touchWriterLease never lowers counts — write an explicit empty lease instead.
-        let lease = LibraryWriterLease(
-            deviceName: Host.current().localizedName ?? "Mac",
-            treeCount: 0,
-            myTreesCount: 0
-        )
-        do {
-            let leaseData = try JSONEncoder().encode(lease)
-            try storage.savePackageFile(
-                relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath,
-                data: leaseData,
-                allowEmptyOverwrite: true
-            )
-        } catch {
-            throw LibraryEmptyPersonalError.writeFailed(
-                "\(BonsaiWorldICloudLibrary.writerLeaseRelativePath): \(error.localizedDescription)"
-            )
+            do {
+                let leaseData = try JSONEncoder().encode(lease)
+                try storage.savePackageFile(
+                    relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath,
+                    data: leaseData,
+                    allowEmptyOverwrite: true
+                )
+            } catch {
+                throw LibraryEmptyPersonalError.writeFailed(
+                    "\(BonsaiWorldICloudLibrary.writerLeaseRelativePath): \(error.localizedDescription)"
+                )
+            }
         }
 
         try save(LibraryCollectionsFile(), relativePath: LibraryPackageLayout.collectionsFileName)
         try save(LibraryPotsFile(), relativePath: LibraryPackageLayout.potsFileName)
+        try save(LibraryDisplayTablesFile(), relativePath: LibraryPackageLayout.displayTablesFileName)
         try save(LibraryYamadoriFile(), relativePath: LibraryPackageLayout.yamadoriFileName)
+        try save(LibraryProjectsFile(), relativePath: LibraryPackageLayout.projectsFileName)
         try save(LibrarySeedBatchesFile(), relativePath: LibraryPackageLayout.seedBatchesFileName)
         try save(
             LibraryNurseryPropagationFile(),

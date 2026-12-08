@@ -28,10 +28,7 @@ struct ShapingInProgressDashboardCard: View {
                         DashboardCardTapButton {
                             appState.showTreeShaping(treeID: tree.id)
                         } label: {
-                            DashboardMetricRow(
-                                title: tree.bonsaiName,
-                                compact: true
-                            )
+                            DashboardShapingTreeRow(tree: tree)
                         }
                     }
                 }
@@ -40,12 +37,51 @@ struct ShapingInProgressDashboardCard: View {
     }
 }
 
+/// Thumbnail + name — shared by Shaping popovers and the In Progress card.
+struct DashboardShapingTreeRow: View {
+    let tree: Tree
+
+    @Environment(ImageService.self) private var imageService
+
+    private let thumbWidth: CGFloat = 40
+    private let thumbHeight: CGFloat = 48
+
+    var body: some View {
+        HStack(alignment: .center, spacing: FaloSpacing.small) {
+            if tree.listImageID != nil {
+                TreeListThumbnail(
+                    imageID: tree.listImageID,
+                    imageService: imageService,
+                    width: thumbWidth,
+                    height: thumbHeight
+                )
+            } else {
+                RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous)
+                    .fill(BonsaiWorldColors.surface)
+                    .frame(width: thumbWidth, height: thumbHeight)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous)
+                            .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
+                    }
+                    .accessibilityHidden(true)
+            }
+
+            Text(tree.bonsaiName)
+                .font(FaloTypography.body)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, FaloSpacing.xSmall)
+    }
+}
+
 enum DashboardShapingTrees {
-    /// Trees in care with at least one Shaping field filled in.
+    /// Trees in care with shaping content: a filled field, or status other than Planned.
     static func matching(_ trees: [Tree]) -> [Tree] {
         trees
             .filter { tree in
-                tree.shaping?.areas.values.contains(where: \.hasFilledField) == true
+                tree.shaping?.areas.values.contains(where: \.hasContent) == true
             }
             .sorted { $0.bonsaiName.localizedStandardCompare($1.bonsaiName) == .orderedAscending }
     }

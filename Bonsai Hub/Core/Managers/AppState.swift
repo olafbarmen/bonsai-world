@@ -108,11 +108,24 @@ final class AppState {
     /// Pot create sheet: `nil` when dismissed.
     var potEditor: EditorMode?
 
+    /// Selected display table within Inventory → Tables.
+    var selectedDisplayTableID: UUID?
+    /// Tables detail View / Edit mode.
+    var displayTableDetailInteractionMode: TreeDetailInteractionMode = .viewing
+    /// One-shot Quick Action for Tables detail.
+    var pendingDisplayTableQuickAction: DisplayTableQuickActionRequest?
+    /// Table create sheet: `nil` when dismissed.
+    var displayTableEditor: EditorMode?
+
     /// Active tab inside Inventory → Soil (Overview · Stock · Mixes · Knowledge).
     var selectedSoilWorkspaceTab: SoilWorkspaceTab = .stock
 
     /// Selected soil stock line.
     var selectedSoilStockID: UUID?
+    /// Soil stock detail View / Edit — Context Tools Edit / Finish.
+    var soilStockDetailInteractionMode: TreeDetailInteractionMode = .viewing
+    /// One-shot Quick Action for Soil stock detail.
+    var pendingSoilStockQuickAction: StockDetailQuickActionRequest?
 
     /// Selected soil mix in Inventory → Soil → Mixes.
     var selectedSoilMixID: UUID?
@@ -125,6 +138,14 @@ final class AppState {
 
     /// Selected Wire / Tool / Chemical / Consumable stock line.
     var selectedInventoryStockID: UUID?
+    /// Inventory stock detail View / Edit — Context Tools Edit / Finish.
+    var inventoryStockDetailInteractionMode: TreeDetailInteractionMode = .viewing
+    /// One-shot Quick Action for Inventory stock detail.
+    var pendingInventoryStockQuickAction: StockDetailQuickActionRequest?
+    /// After Copy stock — detail should open in Edit for this id.
+    var pendingInventoryStockEditID: UUID?
+    /// Context Tools Delete — detail shows confirmation.
+    var wantsConfirmDeleteInventoryStock = false
 
     /// Add inventory stock sheet — kind when presented, nil when dismissed.
     var inventoryStockEditorKind: InventoryStockKind?
@@ -134,6 +155,10 @@ final class AppState {
 
     /// One-shot: open New Mix editor after switching to Mixes.
     var wantsNewSoilMix = false
+    /// One-shot: open Edit Mix for `selectedSoilMixID`.
+    var wantsEditSoilMix = false
+    /// Context Tools Delete Mix — detail shows confirmation.
+    var wantsConfirmDeleteSoilMix = false
 
     /// One-shot: open New Seed Batch sheet (Nursery → Seeds → Seed Work).
     var wantsNewSeedBatch = false
@@ -164,6 +189,15 @@ final class AppState {
     /// One-shot: Stock Report → Export Excel.
     var wantsExportStockReport = false
 
+    /// Selected Project in Projects workspace.
+    var selectedProjectID: UUID?
+
+    /// One-shot: open New Project sheet.
+    var wantsNewProject = false
+
+    /// One-shot Context Tools request for the active Project detail.
+    var pendingProjectQuickAction: ProjectQuickActionRequest?
+
     /// Selected Yamadori trip within Nursery → Yamadori (master/detail).
     var selectedYamadoriID: UUID?
 
@@ -193,6 +227,7 @@ final class AppState {
 
     /// One-shot Context Tools request for the active Seed Batch Detail.
     var pendingSeedBatchQuickAction: SeedBatchQuickActionRequest?
+    var pendingNurseryPropagationQuickAction: NurseryPropagationQuickActionRequest?
 
     /// Selected Nursery propagation project (Cuttings / Air Layers / Grafting / Field Tree).
     var selectedCuttingProjectID: UUID?
@@ -803,8 +838,12 @@ final class AppState {
     }
 
     /// Opens Media → Images filtered to one Tree’s photos.
-    func showTreeImages(treeID: UUID) {
+    /// When `imageID` is set, that photo is selected in the inspector.
+    func showTreeImages(treeID: UUID, imageID: UUID? = nil) {
         galleryFocusTreeID = treeID
+        if let imageID {
+            selectedMediaImageID = imageID
+        }
         selectSection(.mediaImages)
     }
 
@@ -819,6 +858,23 @@ final class AppState {
 
     func dismissPotEditor() {
         potEditor = nil
+    }
+
+    func presentNewDisplayTable() {
+        selectedSection = .inventoryTables
+        displayTableEditor = .create
+    }
+
+    func dismissDisplayTableEditor() {
+        displayTableEditor = nil
+    }
+
+    func requestDisplayTableQuickAction(_ command: DisplayTableQuickActionCommand) {
+        pendingDisplayTableQuickAction = DisplayTableQuickActionRequest(command: command)
+    }
+
+    func clearPendingDisplayTableQuickAction() {
+        pendingDisplayTableQuickAction = nil
     }
 
     func presentAddSoil() {
@@ -839,6 +895,14 @@ final class AppState {
 
     func clearPendingSeedBatchQuickAction() {
         pendingSeedBatchQuickAction = nil
+    }
+
+    func requestNurseryPropagationQuickAction(_ command: NurseryPropagationQuickActionCommand) {
+        pendingNurseryPropagationQuickAction = NurseryPropagationQuickActionRequest(command: command)
+    }
+
+    func clearPendingNurseryPropagationQuickAction() {
+        pendingNurseryPropagationQuickAction = nil
     }
 
     func presentNewNurseryPropagation(kind: NurseryPropagationKind) {
@@ -897,6 +961,43 @@ final class AppState {
         inventoryStockEditorKind = nil
     }
 
+    /// Select a stock line and open it in Edit (used after Copy).
+    func selectInventoryStockForEdit(id: UUID) {
+        selectedInventoryStockID = id
+        pendingInventoryStockEditID = id
+        inventoryStockDetailInteractionMode = .editing
+    }
+
+    func clearPendingInventoryStockEdit() {
+        pendingInventoryStockEditID = nil
+    }
+
+    func requestDeleteInventoryStock() {
+        guard selectedInventoryStockID != nil else { return }
+        wantsConfirmDeleteInventoryStock = true
+    }
+
+    func requestDeleteSoilMix() {
+        guard selectedSoilMixID != nil else { return }
+        wantsConfirmDeleteSoilMix = true
+    }
+
+    func requestInventoryStockQuickAction(_ command: StockDetailQuickActionCommand) {
+        pendingInventoryStockQuickAction = StockDetailQuickActionRequest(command: command)
+    }
+
+    func clearPendingInventoryStockQuickAction() {
+        pendingInventoryStockQuickAction = nil
+    }
+
+    func requestSoilStockQuickAction(_ command: StockDetailQuickActionCommand) {
+        pendingSoilStockQuickAction = StockDetailQuickActionRequest(command: command)
+    }
+
+    func clearPendingSoilStockQuickAction() {
+        pendingSoilStockQuickAction = nil
+    }
+
     func presentStockReport(focusing area: StockReportArea? = nil) {
         pendingStockReportArea = area
         selectedSection = .inventoryStockReport
@@ -926,6 +1027,19 @@ final class AppState {
 
     func clearPendingYamadoriQuickAction() {
         pendingYamadoriQuickAction = nil
+    }
+
+    func presentNewProject() {
+        selectedSection = .projectsList
+        wantsNewProject = true
+    }
+
+    func requestProjectQuickAction(_ command: ProjectQuickActionCommand) {
+        pendingProjectQuickAction = ProjectQuickActionRequest(command: command)
+    }
+
+    func clearPendingProjectQuickAction() {
+        pendingProjectQuickAction = nil
     }
 
     /// Opens a Find at its current home: Uncollected Findings, Yamadori Trees, or Transferred Trees.
@@ -1003,6 +1117,11 @@ final class AppState {
             potDetailInteractionMode = .viewing
             pendingPotQuickAction = nil
         }
+        if section != .inventoryTables {
+            selectedDisplayTableID = nil
+            displayTableDetailInteractionMode = .viewing
+            pendingDisplayTableQuickAction = nil
+        }
         if section != .nurseryYamadori {
             selectedYamadoriID = nil
             selectedYamadoriFindID = nil
@@ -1019,6 +1138,11 @@ final class AppState {
                 treeDetailInteractionMode = .viewing
                 pendingTreeQuickAction = nil
             }
+        }
+        if section != .projectsList {
+            selectedProjectID = nil
+            pendingProjectQuickAction = nil
+            wantsNewProject = false
         }
         if section != .nurserySeeds {
             selectedSeedWorkspaceTab = .seedWork
@@ -1040,20 +1164,27 @@ final class AppState {
             && section != .nurseryGrafting {
             nurseryPropagationDetailInteractionMode = .viewing
             openedNurseryProjectID = nil
+            pendingNurseryPropagationQuickAction = nil
         }
         if section != .nurseryFieldTree {
             selectedFieldTreeProjectID = nil
             fieldTreeDetailInteractionMode = .viewing
             wantsAddFieldTreeTask = false
+            pendingNurseryPropagationQuickAction = nil
         }
         if section != .inventorySoil {
             selectedSoilWorkspaceTab = .stock
             selectedSoilStockID = nil
             selectedSoilMixID = nil
+            soilStockDetailInteractionMode = .viewing
+            pendingSoilStockQuickAction = nil
         }
         if section.flatMap(InventoryStockKind.kind(for:)) == nil {
             selectedInventoryStockID = nil
             inventoryStockEditorKind = nil
+            inventoryStockDetailInteractionMode = .viewing
+            pendingInventoryStockQuickAction = nil
+            pendingInventoryStockEditID = nil
         }
         if section != .inventoryStockReport {
             pendingStockReportArea = nil

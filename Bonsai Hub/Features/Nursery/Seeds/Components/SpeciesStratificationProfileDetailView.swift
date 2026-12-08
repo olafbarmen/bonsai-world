@@ -50,6 +50,12 @@ struct SpeciesStratificationProfileDetailView: View {
                     .foregroundStyle(.tertiary)
             }
         }
+        .padding(FaloSpacing.medium)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                .fill(BonsaiWorldColors.surface)
+        }
     }
 
     private var summaryCard: some View {
@@ -204,5 +210,11 @@ struct SpeciesStratificationProfileDetailView: View {
             .padding(.top, FaloSpacing.xSmall)
         }
         .font(FaloTypography.caption.weight(.semibold))
+        .padding(FaloSpacing.medium)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                .fill(BonsaiWorldColors.surface)
+        }
     }
 }

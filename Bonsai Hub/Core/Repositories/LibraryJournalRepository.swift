@@ -104,6 +104,15 @@ final class LibraryJournalRepository: JournalRepository {
     }
 
     private func persistAll(_ records: [JournalEntry]) throws {
+        do {
+            try LibraryCatalogDisk.refuseIfExistingUnreadable(
+                storage: storage,
+                relativePath: LibraryPackageLayout.journalFileName,
+                as: LibraryJournalFile.self
+            )
+        } catch {
+            throw JournalRepositoryError.invalidEntry(error.localizedDescription)
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data: Data

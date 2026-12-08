@@ -28,6 +28,11 @@ struct BonsAIMobileHost: View {
         let known = tree.knownHistory.trimmingCharacters(in: .whitespacesAndNewlines)
         let notes = tree.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         let history = [known, notes].filter { !$0.isEmpty }.joined(separator: "\n")
+        let profile = BonsAIKnowledgeSupport.resolveProfile(
+            speciesID: tree.speciesID,
+            cultivarID: tree.cultivarID,
+            botanicalName: tree.botanicalName
+        )
         return BonsAIContext(tree: BonsAITreeContext(
             name: MobileTreePresentation.title(for: tree),
             species: BonsAIContextText.recorded(tree.botanicalName),
@@ -42,8 +47,17 @@ struct BonsAIMobileHost: View {
                 trunkDiameterMillimetres: tree.trunkDiameterMillimetres
             ),
             health: health,
+            placement: BonsAIContextText.placement(
+                strategy: tree.placementStrategy,
+                season: tree.seasonPlacement
+            ),
+            location: BonsAIContextText.recorded(library.locationName(for: tree.locationID) ?? ""),
+            lastRepot: BonsAIContextText.lastRepot(date: tree.lastRepottedDate),
             history: history,
-            workLog: workLog(for: tree.id)
+            workLog: workLog(for: tree.id),
+            speciesKnowledge: profile.map(BonsAIKnowledgeSupport.speciesDigest(for:)) ?? "",
+            speciesID: tree.speciesID,
+            cultivarID: tree.cultivarID
         ))
     }
 

@@ -17,6 +17,7 @@ struct MobileHomeView: View {
     @State private var isAddingTree = false
     @State private var isShowingNotes = false
     @State private var isTakingPhoto = false
+    @State private var showsShapingTrees = false
     @State private var weather = MobileWeatherService()
     @Bindable private var regional = MobileRegionalPreferences.shared
 
@@ -78,6 +79,9 @@ struct MobileHomeView: View {
             MobileTakePhotoSheet()
                 .environment(library)
         }
+        .sheet(isPresented: $showsShapingTrees) {
+            shapingTreesSheet
+        }
         .task { await refreshWeather() }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
@@ -107,11 +111,13 @@ struct MobileHomeView: View {
                 appendMobileRoute(.myTrees)
             }
             libraryStatTile(
-                title: "Development Trees",
-                value: developmentTreesCount,
-                systemImage: "leaf.arrow.circlepath",
+                title: "Pots",
+                value: library.orderedPots.count,
+                systemImage: "shippingbox",
                 green: 0.16
-            )
+            ) {
+                appendMobileRoute(.pots)
+            }
             libraryStatTile(
                 title: "Yamadori trees",
                 value: yamadoriTreesCount,
@@ -122,12 +128,60 @@ struct MobileHomeView: View {
             }
             libraryStatTile(
                 title: "Shaping",
-                value: shapingTreesCount,
+                value: shapingTrees.count,
                 systemImage: "pencil.and.outline",
                 green: 0.38
-            )
+            ) {
+                showsShapingTrees = true
+            }
         }
         .padding(.top, 52)
+    }
+
+    private var shapingTrees: [Tree] {
+        library.trees
+            .filter { tree in
+                tree.isInCare && tree.shaping?.areas.values.contains(where: \.hasContent) == true
+            }
+            .sorted { $0.bonsaiName.localizedStandardCompare($1.bonsaiName) == .orderedAscending }
+    }
+
+    private var shapingTreesSheet: some View {
+        NavigationStack {
+            Group {
+                if shapingTrees.isEmpty {
+                    ContentUnavailableView(
+                        "No filled fields",
+                        systemImage: "pencil.and.outline"
+                    )
+                } else {
+                    List(shapingTrees) { tree in
+                        Button {
+                            showsShapingTrees = false
+                            appendMobileRoute(.tree(tree.id))
+                        } label: {
+                            HStack(alignment: .center, spacing: FaloSpacing.small) {
+                                MobileTreeImage(tree: tree, style: .attentionRow)
+                                Text(MobileTreePresentation.title(for: tree))
+                                    .font(FaloTypography.body)
+                                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .accessibilityLabel(MobileTreePresentation.title(for: tree))
+                    }
+                }
+            }
+            .navigationTitle("Shaping")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { showsShapingTrees = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private func libraryStatTile(
@@ -140,7 +194,7 @@ struct MobileHomeView: View {
         let label = VStack(spacing: 2) {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
+                .symbolRenderingMode(systemImage == "shippingbox" ? .monochrome : .hierarchical)
                 .foregroundStyle(BonsaiWorldColors.accent)
             Text(value.formatted())
                 .font(FaloTypography.sectionHeading)
@@ -175,22 +229,6 @@ struct MobileHomeView: View {
         }
     }
 
-    private var developmentTreesCount: Int {
-        let names = [
-            "seedling", "cutting", "nursery stock", "pre-bonsai", "prebonsai",
-            "in training", "under utvikling", "in development", "development",
-        ]
-        let stageIDs = Set(
-            library.referenceCatalog.treeStages.filter { stage in
-                names.contains { $0.caseInsensitiveCompare(stage.name) == .orderedSame }
-            }.map(\.id)
-        )
-        return library.myTrees.filter { tree in
-            guard let id = tree.treeStageID else { return false }
-            return stageIDs.contains(id)
-        }.count
-    }
-
     private var yamadoriTreesCount: Int {
         let methodIDs = Set(
             library.referenceCatalog.acquisitionMethods.filter {
@@ -199,12 +237,6 @@ struct MobileHomeView: View {
         )
         return library.trees.filter { tree in
             tree.isInCare && tree.acquisitionMethodID.map { methodIDs.contains($0) } == true
-        }.count
-    }
-
-    private var shapingTreesCount: Int {
-        library.trees.filter { tree in
-            tree.isInCare && tree.shaping?.areas.values.contains(where: \.hasFilledField) == true
         }.count
     }
 
@@ -247,7 +279,7 @@ struct MobileHomeView: View {
 
     private var attentionSection: some View {
         let attention = library.treesNeedingAttention
-        let rows = homeAlerts
+        let rows = MobileHomeAlerts.rows(library: library, weather: weather)
         let collections = homeCollections
         return VStack(alignment: .leading, spacing: FaloSpacing.small) {
             EqualHeightBoxGrid(spacing: FaloSpacing.small) {
@@ -266,9 +298,16 @@ struct MobileHomeView: View {
         }
     }
 
-    private func alertsBox(_ rows: [HomeAlertRow]) -> some View {
+    private func alertsBox(_ rows: [MobileHomeAlertRow]) -> some View {
         equalBox(title: "Alerts") {
-            alertsCard(rows)
+            Button {
+                appendMobileRoute(.alerts)
+            } label: {
+                alertsCard(rows)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Alerts")
+            .accessibilityHint("Open the full alerts list")
         }
     }
 
@@ -347,7 +386,7 @@ struct MobileHomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func alertsCard(_ rows: [HomeAlertRow]) -> some View {
+    private func alertsCard(_ rows: [MobileHomeAlertRow]) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
             if rows.isEmpty {
                 Text("No active alerts")
@@ -355,32 +394,29 @@ struct MobileHomeView: View {
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
             } else {
                 ForEach(rows.prefix(4)) { row in
-                    Button {
-                        appendMobileRoute(row.route)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: row.systemImage)
-                                .font(FaloTypography.caption)
-                                .foregroundStyle(BonsaiWorldColors.accent)
-                                .frame(width: 14)
-                            Text(row.title)
-                                .font(FaloTypography.caption)
+                    HStack(spacing: 4) {
+                        Image(systemName: row.systemImage)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(MobileHomeAlerts.iconColor(for: row.systemImage))
+                            .frame(width: 14)
+                        Text(row.title)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textPrimary)
+                            .lineLimit(2)
+                        Spacer(minLength: 2)
+                        if let value = row.value {
+                            Text(value)
+                                .font(FaloCardTypography.sectionTitle)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
-                                .lineLimit(2)
-                            Spacer(minLength: 2)
-                            if let value = row.value {
-                                Text(value)
-                                    .font(FaloCardTypography.sectionTitle)
-                                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                                    .monospacedDigit()
-                            }
+                                .monospacedDigit()
                         }
                     }
-                    .buttonStyle(.plain)
                 }
-                viewAllButton {
-                    appendMobileRoute(.care)
-                }
+                Text("View All")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 2)
             }
         }
         .padding(FaloSpacing.small)
@@ -609,12 +645,22 @@ struct MobileHomeView: View {
         library.pendingTasks(due: .today).filter { $0.workTypeID == workTypeID }.count
     }
 
-    /// Mac sidebar Garden: Trees, Collections, Locations.
+    /// Garden doorways: Trees, Projects, Collections, Locations, then Gardens (Mac Projects after Trees).
     private var gardenDoorways: [(MobileRoute, String, String)] {
         [
             (.myTrees, "Trees", treeCountCaption),
+            (
+                .projects,
+                "Projects",
+                countCaption(
+                    library.orderedTreeProjects(status: .active).count,
+                    "Project",
+                    "Projects"
+                )
+            ),
             (.collections, "Collections", countCaption(library.collections.filter(\.isManual).count, "Collection", "Collections")),
-            (.locations, "Locations", countCaption(library.orderedLocations.count, "Location", "Locations"))
+            (.locations, "Locations", countCaption(library.orderedLocations.count, "Location", "Locations")),
+            (.gardens, "Gardens", countCaption(library.orderedGardens.count, "Garden", "Gardens"))
         ]
     }
 
@@ -866,6 +912,8 @@ struct MobileHomeView: View {
     private func refreshWeather() async {
         let garden = library.defaultGarden
         await weather.refreshIfNeeded(latitude: garden?.latitude, longitude: garden?.longitude)
+        library.refreshWeatherAlertsNotification(using: weather)
+        library.refreshCareNotifications()
     }
 
     private func weatherConditionTitle(_ condition: WeatherSkyCondition) -> String {
@@ -882,52 +930,6 @@ struct MobileHomeView: View {
         case .snow, .snowShowers: "Snow"
         case .thunderstorm: "Thunderstorm"
         }
-    }
-
-    private struct HomeAlertRow: Identifiable {
-        var id: String
-        var title: String
-        var value: String?
-        var systemImage: String
-        var route: MobileRoute
-    }
-
-    private var homeAlerts: [HomeAlertRow] {
-        var rows: [HomeAlertRow] = []
-        let overdue = library.pendingTasks(due: .overdue)
-        if !overdue.isEmpty {
-            rows.append(HomeAlertRow(id: "overdue", title: "Overdue", value: overdue.count.formatted(), systemImage: "exclamationmark.circle", route: .tasks))
-        }
-        let health = library.treesNeedingAttention.count
-        if health > 0 {
-            rows.append(HomeAlertRow(id: "health", title: "Health", value: health.formatted(), systemImage: TreeHealthStatus.needsAttention.systemImage, route: .carePage(.health)))
-        }
-        let repotting = overdue.filter { $0.workTypeID == CanonicalWorkTypeID.repotting }.count
-        if repotting > 0 {
-            rows.append(HomeAlertRow(id: "repotting", title: "Repotting overdue", value: repotting.formatted(), systemImage: "arrow.triangle.2.circlepath", route: .carePage(.repotting)))
-        }
-        let winter = library.treesNeedingWinterCareChecklist(snapshot: weather.snapshot).count
-        if winter > 0 {
-            rows.append(HomeAlertRow(id: "winter", title: "Winter Care", value: winter.formatted(), systemImage: "snowflake", route: .carePage(.winter)))
-        }
-        let spring = library.treesNeedingSpringCareChecklist().count
-        if spring > 0 {
-            rows.append(HomeAlertRow(id: "spring", title: "Spring Care", value: spring.formatted(), systemImage: "leaf", route: .carePage(.spring)))
-        }
-        let greenhouse = library.locationsNeedingGreenhouseSpringCheck().count
-        if greenhouse > 0 {
-            rows.append(HomeAlertRow(id: "greenhouse", title: "Greenhouse check", value: greenhouse.formatted(), systemImage: "thermometer.sun", route: .carePage(.spring)))
-        }
-        let placement = library.placementGapTrees().count
-        if placement > 0 {
-            rows.append(HomeAlertRow(id: "placement", title: "Placement gaps", value: placement.formatted(), systemImage: "mappin.and.ellipse", route: .carePage(.placement)))
-        }
-        if let snapshot = weather.snapshot {
-            for risk in WeatherRiskAssessment.todaysRisks(for: snapshot) {
-                rows.append(HomeAlertRow(id: "weather-\(risk)", title: risk, value: nil, systemImage: "exclamationmark.triangle", route: .locations))
-            }
-        }
-        return rows
     }
 
     private var homeCollections: [Collection] {

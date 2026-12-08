@@ -32,22 +32,54 @@ struct SpeciesProfileDetailView: View {
     @ViewBuilder
     private func content(for profile: SpeciesProfile) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: FaloSpacing.xxxLarge) {
+            VStack(alignment: .leading, spacing: FaloSpacing.large) {
                 header(profile)
 
-                quickReference(profile)
-
-                principle(profile)
-
-                ForEach(Array(profile.sections.enumerated()), id: \.element.id) { index, section in
-                    if index > 0 {
-                        Divider()
-                            .overlay(BonsaiWorldColors.borderSubtle)
+                VStack(spacing: FaloSpacing.small) {
+                    HandbookCollapseBox(
+                        title: "Quick Reference",
+                        excerpt: profile.summaryLine,
+                        systemImage: "leaf"
+                    ) {
+                        quickReference(profile)
                     }
-                    sectionBlock(section)
-                }
 
-                sources(profile)
+                    HandbookCollapseBox(
+                        title: "Important Species Principle",
+                        excerpt: profile.principleNote,
+                        systemImage: "leaf"
+                    ) {
+                        Text(profile.principleNote)
+                            .font(FaloTypography.body)
+                            .foregroundStyle(BonsaiWorldColors.textPrimary)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+
+                    ForEach(profile.sections) { section in
+                        HandbookCollapseBox(
+                            title: section.title,
+                            excerpt: section.paragraphs.first ?? section.bullets.first ?? "",
+                            systemImage: "leaf"
+                        ) {
+                            sectionBlock(section)
+                        }
+                    }
+
+                    HandbookCollapseBox(
+                        title: "Sources",
+                        excerpt: profile.sourcesNote,
+                        systemImage: "book.closed"
+                    ) {
+                        Text(profile.sourcesNote)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                }
             }
             .padding(.horizontal, FaloSpacing.xLarge)
             .padding(.vertical, FaloSpacing.xxLarge)
@@ -118,37 +150,19 @@ struct SpeciesProfileDetailView: View {
             ("Defoliation", t.defoliation),
         ]
 
-        return VStack(alignment: .leading, spacing: FaloSpacing.large) {
-            Text("Quick Reference")
-                .font(FaloTypography.sectionHeading)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        return ViewThatFits(in: .horizontal) {
+            quickReferenceTwoColumn(
+                leftTop: ("Bonsai characteristics", bonsaiRows),
+                leftBottom: ("Growth and development", growthRows),
+                rightTop: ("Climate and hardiness", climateRows),
+                rightBottom: ("Practical cultivation", practicalRows)
+            )
 
-            ViewThatFits(in: .horizontal) {
-                // Fill column 1 first (Bonsai → Growth), then column 2 (Climate → Practical).
-                quickReferenceTwoColumn(
-                    leftTop: ("Bonsai characteristics", bonsaiRows),
-                    leftBottom: ("Growth and development", growthRows),
-                    rightTop: ("Climate and hardiness", climateRows),
-                    rightBottom: ("Practical cultivation", practicalRows)
-                )
-
-                VStack(alignment: .leading, spacing: FaloSpacing.xLarge) {
-                    quickReferenceGroup(title: "Bonsai characteristics", rows: bonsaiRows)
-                    quickReferenceGroup(title: "Growth and development", rows: growthRows)
-                    quickReferenceGroup(title: "Climate and hardiness", rows: climateRows)
-                    quickReferenceGroup(title: "Practical cultivation", rows: practicalRows)
-                }
-            }
-            .padding(FaloSpacing.large)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
-                    .fill(BonsaiWorldColors.surface)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
-                    .strokeBorder(BonsaiWorldColors.borderSubtle, lineWidth: 1)
+            VStack(alignment: .leading, spacing: FaloSpacing.xLarge) {
+                quickReferenceGroup(title: "Bonsai characteristics", rows: bonsaiRows)
+                quickReferenceGroup(title: "Growth and development", rows: growthRows)
+                quickReferenceGroup(title: "Climate and hardiness", rows: climateRows)
+                quickReferenceGroup(title: "Practical cultivation", rows: practicalRows)
             }
         }
     }
@@ -207,42 +221,10 @@ struct SpeciesProfileDetailView: View {
 
     // MARK: - Principle
 
-    private func principle(_ profile: SpeciesProfile) -> some View {
-        let shape = RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
-
-        return VStack(alignment: .leading, spacing: FaloSpacing.small) {
-            Text("Important Species Principle")
-                .font(FaloTypography.sectionHeading)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-            Text(profile.principleNote)
-                .font(FaloTypography.body)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-        .padding(FaloSpacing.large)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            shape.fill(BonsaiWorldColors.accentSubtle)
-        }
-        .overlay {
-            shape.strokeBorder(BonsaiWorldColors.borderSubtle, lineWidth: 1)
-        }
-        .clipShape(shape)
-    }
-
-    // MARK: - Sections
-
     private func sectionBlock(_ section: SpeciesProfileSection) -> some View {
         let isTaxonomic = section.title.localizedCaseInsensitiveContains("Taxonomic")
 
         return VStack(alignment: .leading, spacing: FaloSpacing.medium) {
-            Text(section.title)
-                .font(FaloTypography.sectionHeading)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-
             ForEach(Array(section.paragraphs.enumerated()), id: \.offset) { _, paragraph in
                 Text(paragraph)
                     .font(FaloTypography.body)
@@ -279,20 +261,4 @@ struct SpeciesProfileDetailView: View {
         }
     }
 
-    private func sources(_ profile: SpeciesProfile) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.small) {
-            Divider()
-                .overlay(BonsaiWorldColors.borderSubtle)
-
-            Text("Sources")
-                .font(FaloTypography.sectionHeading)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-            Text(profile.sourcesNote)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textSecondary)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-    }
 }

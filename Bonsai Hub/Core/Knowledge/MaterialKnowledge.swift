@@ -37,7 +37,7 @@ enum MaterialKnowledge {
         "Finding, evaluating and selecting material — from seed and cutting to yamadori and finished bonsai."
 
     static let disclaimer =
-        "The cheapest material is not always the best value. The most expensive material is not always the best bonsai. Source legally and ethically. Never collect from public land, protected land, private property without permission, or protected habitats."
+        "The cheapest material is not always the best value. The most expensive material is not always the best bonsai. Before collecting, verify that the exact activity, species and location are allowed, and obtain the land manager’s permission where required."
 
     static let lessons: [MaterialKnowledgeLesson] = [
         overview,
@@ -356,8 +356,8 @@ enum MaterialKnowledge {
                 id: "ethical",
                 heading: "Respect the environment",
                 paragraphs: [
-                    "Never collect material where it damages natural habitats, protected environments or rare populations. Never collect without legal permission, and private landowner permission where required.",
-                    "Never collect from public land, protected land, private property without permission, or protected habitats."
+                    "Do not collect when removal would damage a habitat, protected site or vulnerable population. Confirm the applicable permission and rules before digging, cutting roots or transporting wild material; access rights and plant-gathering rules do not automatically settle whether whole-tree collection is allowed.",
+                    "Public land is not a single legal category: permits and rules differ between agencies and jurisdictions. Protected areas may have stricter site-specific rules. Record the authority or landholder who approved collection and any permit conditions."
                 ],
                 bullets: [],
                 callouts: [
@@ -884,11 +884,22 @@ enum MaterialKnowledge {
                 callouts: []
             ),
             MaterialKnowledgeSection(
-                id: "evaluator",
-                heading: "Future: Material Evaluator",
+                id: "evaluation-checklist",
+                heading: "A practical material assessment",
                 paragraphs: [
-                    "A future tool could let the user document species, source, trunk diameter, height, nebari and current development stage, then guide potential evaluation with questions: where is the strongest trunk line, which branches are useful, what is the likely future height, how many years of development remain.",
-                    "The goal is helping the user learn to evaluate. Not automatically rating trees."
+                    "Assess the tree in a consistent order: verify identity and provenance; inspect health and roots where possible; study the base, trunk line, taper and branch positions; then consider realistic design options and the work, time and risk each would require.",
+                    "Separate what you can see from what you are predicting. A hidden root system, uncertain species identification or unknown collection history should be recorded as uncertainty, not treated as a confirmed fact. No checklist can reliably predict a finished tree or a fixed number of development years."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            MaterialKnowledgeSection(
+                id: "ethical-sourcing",
+                heading: "Responsible sourcing and local rules",
+                paragraphs: [
+                    "Before collecting, importing, selling or transporting a plant, check the rules that apply to the exact place, species and activity. Permission from the landholder may be required, and protected species, protected areas, plant health rules, quarantine requirements and CITES controls can apply. Rules differ between countries and can change; this is general guidance, not legal advice.",
+                    "In Norway, do not assume that the general right to gather wild plants authorizes digging up and removing a tree for bonsai. Check the landowner or manager’s permission, conservation rules, species protections and any local restrictions before collecting. Start with the Norwegian Environment Agency’s guidance on gathering wild plants — https://www.miljodirektoratet.no/ansvarsomrader/friluftsliv/friluftsliv-og-allemannsretten/ofte-stilte-sporsmal-om-allemannsretten/ — and protected areas — https://www.miljodirektoratet.no/ansvarsomrader/vernet-natur/norges-verneomrader/. For plant imports, check Mattilsynet’s current requirements for plants and plant material — https://mattilsynet.no/import/import-og-innforsel-av-planter-med-mer/veileder-for-nye-importorer-av-planter-med-mer?kapittel=12-ofte-stilte-sprsml. For international trade in listed species, consult the official CITES FAQ — https://cites.org/eng/resources/faq.php — and the relevant national authority.",
+                    "Record the source, landholder permission where relevant, date and any permits or documents with the tree. Never treat a source location or another person’s past practice as proof that collection or trade is lawful. Reviewed 16 November 2026."
                 ],
                 bullets: [],
                 callouts: []

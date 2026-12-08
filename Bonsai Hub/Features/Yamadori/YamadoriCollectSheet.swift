@@ -75,7 +75,7 @@ struct YamadoriCollectSheet: View {
     private var treeStageID: UUID? {
         referenceData.treeStages.first {
             $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                .caseInsensitiveCompare(TreeStageFertilizerMapping.newlyCollectedYamadoriName) == .orderedSame
+                .caseInsensitiveCompare(TreeStageFertilizerMapping.defaultYamadoriTreeStageName) == .orderedSame
         }?.id
     }
 

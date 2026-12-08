@@ -516,6 +516,16 @@ enum ArtistryKnowledge {
                 callouts: []
             ),
             ArtistrySection(
+                id: "observation-exercise",
+                heading: "A short observation exercise",
+                paragraphs: [
+                    "Photograph the tree from its current front at eye level, then make a simple silhouette sketch or view the photograph in black and white. This reduces the pull of flower colour, foliage detail and pot decoration while you assess trunk line, visual mass, open spaces and direction.",
+                    "Write one sentence describing the tree’s strongest feature and one change that could weaken it. Compare that note after a few weeks without styling the tree. This trains observation and makes your design reasons easier to distinguish from first impressions."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            ArtistrySection(
                 id: "paths",
                 heading: "Beginner, intermediate and advanced",
                 paragraphs: [
@@ -586,6 +596,17 @@ enum ArtistryKnowledge {
                     "Pots & Containers — whether the pot supports proportion.",
                     "Media → Images — photographs as a design tool.",
                     "Garden → Trees — the tree you are actually evaluating."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            ArtistrySection(
+                id: "sources",
+                heading: "Sources and perspective",
+                paragraphs: [
+                    "Virginia Tech Extension, “The Art of Bonsai” — https://www.pubs.ext.vt.edu/426/426-601/426-601.html. This is an introductory overview of bonsai design and proportion.",
+                    "Omiya Bonsai Art Museum, Saitama, “Bonsai Display Rooms (Zashiki-kazari)” — https://www.mlit.go.jp/tagengo-db/common/001561836.pdf. The museum resource gives context for traditional Japanese display settings.",
+                    "Design language is interpretive, not a biological rulebook. These sources offer examples and context; artists, schools, regions and exhibition settings may use different visual conventions. Bonsai World phrases the exercises in original wording. Reviewed 16 November 2026."
                 ],
                 bullets: [],
                 callouts: []

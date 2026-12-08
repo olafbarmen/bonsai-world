@@ -628,6 +628,7 @@ enum HandbookSearch {
         for section in lesson.sections {
             parts.append(contentsOf: section.paragraphs)
             parts.append(contentsOf: section.bullets)
+            parts.append(contentsOf: section.figures.map(\.caption))
             parts.append(contentsOf: section.callouts.map(\.body))
         }
         return parts.joined(separator: " ")

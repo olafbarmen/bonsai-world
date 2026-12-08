@@ -33,8 +33,11 @@ struct MobileCareCalendarListView: View {
                         .lineLimit(2)
                 }
             }
+            .listRowBackground(BonsaiWorldColors.surface)
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(BonsaiWorldColors.canvas)
         .navigationTitle(CareCalendarKnowledge.pageTitle)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
@@ -128,6 +131,8 @@ struct MobileCareCalendarEntryView: View {
                     }
                     .padding(FaloSpacing.large)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .faloRaisedSurface()
+                    .padding(FaloSpacing.medium)
                 }
                 .background(BonsaiWorldColors.canvas)
                 .navigationTitle(entry.title)

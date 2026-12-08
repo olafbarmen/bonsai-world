@@ -242,8 +242,8 @@ enum DeadwoodKnowledge {
                 id: "health",
                 heading: "Design must respect biology",
                 paragraphs: [
-                    "Deadwood work must never be treated as purely visual. Living tissue supports the tree. Deadwood is not separate from the biological structure surrounding it.",
-                    "Before major work, consider tree health, tree strength, existing live structure, recent work and recovery needs. Do not perform unnecessary major work on a weak tree. Tree Health covers diagnosis and recovery. Advanced Techniques covers why stacking major work is a problem."
+                    "Deadwood work is not purely visual. In woody plants, xylem carries water and minerals upward, while phloem transports sugars; the cambium produces new xylem and phloem. Removing or girdling the living vascular connection can kill the section above it or compromise the whole tree.",
+                    "Before cutting, trace the living vein from foliage toward the roots and identify the boundary between live bark and dead wood. If the boundary is unclear, the tree is weak, or extensive live tissue would need to be cut, stop and get experienced, species-specific advice. Consider recent work and recovery needs before adding another stress."
                 ],
                 bullets: [],
                 callouts: [
@@ -411,7 +411,8 @@ enum DeadwoodKnowledge {
                 heading: "Protecting the dead structure",
                 paragraphs: [
                     "Deadwood may require maintenance depending on species, climate, exposure and the condition of the wood. Deadwood requires observation. Not automatic treatment.",
-                    "Specific preservation methods and products are not universal requirements. Species and local conditions may differ. This chapter does not name products."
+                    "Watch for softening or crumbling wood, expanding decay at the live/dead boundary, persistent moisture or fungal growth. These signs warrant reassessing drainage, exposure and tree health; they do not by themselves identify a pathogen. Do not carve into living tissue to remove decay without understanding the consequences.",
+                    "Preservatives and whitening treatments are not universal requirements. If a product is considered, check that it is intended for this use, protect living bark and roots, follow its label and safety data, and consider whether the appearance suits the tree. Species and local conditions differ."
                 ],
                 bullets: [],
                 callouts: []
@@ -442,7 +443,7 @@ enum DeadwoodKnowledge {
                 heading: "How deadwood changes the presentation",
                 paragraphs: [
                     "Deadwood may influence viewing angle, front selection, visual balance, pot choice and overall character. A dramatic deadwood feature may help determine the most effective front.",
-                    "Do not choose a front only because it displays the most deadwood. The complete composition must remain stronger. Design Guidelines: deadwood must be visible from the front if it is doing any work. Display & Presentation covers the composed tree."
+                    "Do not choose a front only because it displays the most deadwood. The complete composition must remain stronger. If deadwood is an intended feature, make its relationship to the living structure legible from the chosen view; it need not dominate the front. Display & Presentation covers the composed tree."
                 ],
                 bullets: [],
                 callouts: []
@@ -572,6 +573,17 @@ enum DeadwoodKnowledge {
                     "Tools & Equipment — carving equipment; power is not a shortcut to quality.",
                     "Display & Presentation — front, viewing angle and whether deadwood has become the subject.",
                     "Bonsai Material & Sourcing — yamadori recovery: existing deadwood may already tell the story. Do not improve it until recovery and character are understood.",
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            DeadwoodSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Omiya Bonsai Art Museum, Saitama, “Jin and Shari” — https://www.bonsai-art-museum.jp/en/jinshari/jinshari-9775/. The museum discusses deadwood techniques in historical and display context.",
+                    "Japan Ministry of Land, Infrastructure, Transport and Tourism, “Bonsai Techniques” — https://www.mlit.go.jp/kankocho/content/001473848.pdf. This describes jin and shari as techniques used to evoke weathering and damage in evergreen bonsai.",
+                    "Deadwood is both a design choice and a biological intervention. These sources do not establish that every species tolerates carving or that deadwood represents a real historical event on a particular tree. Check species response, living tissue, health and local safety requirements before work. Bonsai World uses original wording. Reviewed 16 November 2026."
                 ],
                 bullets: [],
                 callouts: []

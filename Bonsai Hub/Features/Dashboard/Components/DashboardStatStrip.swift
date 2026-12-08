@@ -10,6 +10,7 @@ import SwiftUI
 struct DashboardStatStrip: View {
     @Environment(TreeService.self) private var treeService
     @Environment(ReferenceDataService.self) private var referenceData
+    @Environment(PotService.self) private var potService
     @Environment(AppState.self) private var appState
     @Environment(\.faloAdaptiveContentWidth) private var contentWidth
     @State private var showsShapingTrees = false
@@ -27,14 +28,6 @@ struct DashboardStatStrip: View {
         DashboardShapingTrees.matching(treeService.treesInCare)
     }
 
-    /// Same set as Garden → Trees with Development filter (excludes Yamadori nursery).
-    private var developmentTreesCount: Int {
-        let stageIDs = DashboardCollectionSummary.developmentStageIDs(in: referenceData.treeStages)
-        return DashboardCollectionSummary.gardenTreesInCare(from: treeService.trees)
-            .filter { DashboardCollectionSummary.isDevelopmentTree($0, developmentStageIDs: stageIDs) }
-            .count
-    }
-
     var body: some View {
         let gap = DashboardSpacing.cardGap
         let tileWidth = FaloGridMetrics.columnWidth(columns: 4, in: contentWidth, gap: gap)
@@ -49,11 +42,11 @@ struct DashboardStatStrip: View {
             )
             .frame(width: tileWidth, alignment: .leading)
             FaloStatCard(
-                title: "Development Trees",
-                value: developmentTreesCount.formatted(.number),
-                subtitle: "Tree Stage",
-                systemImage: "leaf.arrow.circlepath",
-                action: { appState.openGardenTrees(filter: .developmentStage) }
+                title: "Pots",
+                value: potService.pots.count.formatted(.number),
+                subtitle: "Inventory",
+                systemImage: "shippingbox",
+                action: { appState.selectSection(.inventoryPots) }
             )
             .frame(width: tileWidth, alignment: .leading)
             FaloStatCard(
@@ -92,10 +85,7 @@ struct DashboardStatStrip: View {
                             showsShapingTrees = false
                             appState.showTreeShaping(treeID: tree.id)
                         } label: {
-                            Text(tree.bonsaiName)
-                                .font(FaloTypography.body)
-                                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            DashboardShapingTreeRow(tree: tree)
                         }
                         .buttonStyle(.plain)
                     }

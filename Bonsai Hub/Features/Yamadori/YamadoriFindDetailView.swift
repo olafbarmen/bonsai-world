@@ -9,6 +9,8 @@ import MapKit
 import SwiftUI
 
 struct YamadoriFindDetailView: View {
+    /// Beside the Yamadori list, the first card lines up with the list top.
+    var embeddedBesideList: Bool = false
     private static let autoSaveDebounceMilliseconds: UInt64 = 600
     private static let savedIndicatorMilliseconds: UInt64 = 1200
 
@@ -25,7 +27,7 @@ struct YamadoriFindDetailView: View {
     @State private var autoSaveStatus: TreeAutoSaveStatus = .idle
     @State private var autoSaveTask: Task<Void, Never>?
     @State private var savedIndicatorTask: Task<Void, Never>?
-    @State private var isTransferPresented = false
+    @State private var transferSheet: YamadoriTransferSheetRequest?
     @State private var isCollectPresented = false
     @State private var isDuplicatePresented = false
     @State private var isObservationPresented = false
@@ -68,20 +70,21 @@ struct YamadoriFindDetailView: View {
                 flushAutoSaveIfNeeded()
             }
         }
+        .saveWhenLibraryCloses { flushAutoSaveIfNeeded() }
         .onAppear { consumePendingQuickAction() }
         .onChange(of: appState.pendingYamadoriQuickAction) { _, _ in
             consumePendingQuickAction()
         }
-        .sheet(isPresented: $isTransferPresented) {
-            if let find {
-                YamadoriTransferSheet(findID: find.id) { tree in
-                    appState.selectedTreeID = tree.id
-                    appState.selectedSection = .nurseryYamadori
-                    appState.selectedYamadoriWorkspaceTab = .transferredTrees
-                }
-                .environment(yamadoriService)
-                .environment(referenceData)
+        .sheet(item: $transferSheet) { request in
+            YamadoriTransferSheet(findID: request.id, nurseryTreeID: request.nurseryTreeID) { tree in
+                appState.selectedTreeID = tree.id
+                appState.selectedSection = .nurseryYamadori
+                appState.selectedYamadoriWorkspaceTab = .transferredTrees
             }
+            .environment(appState)
+            .environment(yamadoriService)
+            .environment(treeService)
+            .environment(referenceData)
         }
         .sheet(isPresented: $isCollectPresented) {
             if let find {
@@ -141,9 +144,9 @@ struct YamadoriFindDetailView: View {
             if isEditing {
                 TreeAutoSaveBanner(status: autoSaveStatus)
             }
-            FaloAdaptiveDesktopWorkspace(profile: .treeDetail) {
+            FaloAdaptiveDesktopWorkspace(profile: workspaceProfile) {
                 VStack(alignment: .leading, spacing: TreeDetailSpacing.cardGap) {
-                    if !appState.isYamadoriFindWorkspaceWindow {
+                    if !embeddedBesideList, !appState.isYamadoriFindWorkspaceWindow {
                         Button("Back to Trip") {
                             let tripID = find.yamadoriID
                             // Persist lightly, then navigate on the next turn so Map/list
@@ -186,6 +189,14 @@ struct YamadoriFindDetailView: View {
             }
         }
         .navigationTitle(displayName(for: find))
+    }
+
+    private var workspaceProfile: FaloAdaptiveWorkspaceProfile {
+        var profile = FaloAdaptiveWorkspaceProfile.treeDetail
+        if embeddedBesideList {
+            profile.topInset = 0
+        }
+        return profile
     }
 
     private func identitySection(_ find: YamadoriFind) -> some View {
@@ -336,8 +347,9 @@ struct YamadoriFindDetailView: View {
                     value: find.transferDate.map { Self.dateFormatter.string(from: $0) } ?? ""
                 )
                 DetailLabeledRow(label: "Notes", value: find.transferNotes)
-            } else if find.status.canTransferToTree {
-                Button("Move to My Trees…") { isTransferPresented = true }
+            } else if find.status.canTransferToTree
+                || find.status == .transferred {
+                Button("Move to My Trees…") { beginTransfer(find) }
                     .buttonStyle(.borderless)
             } else if find.status.isUncollected {
                 Button("Mark Collected…") { isCollectPresented = true }
@@ -596,6 +608,25 @@ struct YamadoriFindDetailView: View {
         }
     }
 
+    private func beginTransfer(_ find: YamadoriFind) {
+        let nurseryTreeID = yamadoriService.nurseryTreeID(forFindID: find.id)
+        do {
+            let healed = try yamadoriService.healOrphanTreeLink(
+                id: find.id,
+                preferredNurseryTreeID: nurseryTreeID
+            )
+            guard healed.status.canTransferToTree else {
+                errorMessage = healed.status == .transferred
+                    ? YamadoriServiceError.alreadyTransferred.localizedDescription
+                    : YamadoriServiceError.notEstablishedForTransfer.localizedDescription
+                return
+            }
+            transferSheet = YamadoriTransferSheetRequest(id: healed.id, nurseryTreeID: nurseryTreeID)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func handle(_ command: YamadoriQuickActionCommand) {
         guard let find else { return }
         switch command {
@@ -618,7 +649,7 @@ struct YamadoriFindDetailView: View {
             flushAutoSaveIfNeeded()
             isDuplicatePresented = true
         case .transferToTree:
-            isTransferPresented = true
+            beginTransfer(find)
         case .abandon:
             confirmAbandon = true
         case .archive:

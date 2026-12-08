@@ -41,7 +41,42 @@ struct GardenProfileView: View {
 
     private func profileList(_ garden: Garden) -> some View {
         let locationsHere = library.locations(inGarden: garden.id)
+        let pins = gardenMapPins(garden: garden, locations: locationsHere)
         return List {
+            // Map hero first — same role as tree photos (view-only; Edit places the pin).
+            Section {
+                GardenProfileMap(pins: pins)
+                    .listRowInsets(EdgeInsets(
+                        top: FaloSpacing.small,
+                        leading: FaloSpacing.medium,
+                        bottom: FaloSpacing.small,
+                        trailing: FaloSpacing.medium
+                    ))
+                    .listRowBackground(BonsaiWorldColors.surface)
+
+                Text(
+                    pins.contains(where: { $0.kind == .garden })
+                        ? "Garden Position and Locations on the map."
+                        : "Edit to place Garden Position."
+                )
+                .font(FaloTypography.caption)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
+                .listRowBackground(BonsaiWorldColors.surface)
+
+                Button {
+                    isEditingGarden = true
+                } label: {
+                    Text("Edit Map")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .listRowBackground(BonsaiWorldColors.surface)
+                .accessibilityLabel("Edit Map")
+                .accessibilityHint("Place or move the Garden Position pin")
+            }
+
             Section {
                 VStack(alignment: .leading, spacing: FaloSpacing.small) {
                     Text(garden.name)
@@ -94,38 +129,6 @@ struct GardenProfileView: View {
                         profileLine(garden.country)
                     }
                 }
-            }
-
-            Section("Map") {
-                let pins = gardenMapPins(garden: garden, locations: locationsHere)
-                if pins.isEmpty {
-                    Text("No pin")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textSecondary)
-                        .listRowBackground(BonsaiWorldColors.surface)
-                } else {
-                    GardenProfileMap(pins: pins)
-                        .listRowInsets(EdgeInsets(
-                            top: FaloSpacing.small,
-                            leading: FaloSpacing.medium,
-                            bottom: FaloSpacing.small,
-                            trailing: FaloSpacing.medium
-                        ))
-                        .listRowBackground(BonsaiWorldColors.surface)
-                }
-
-                Button {
-                    isEditingGarden = true
-                } label: {
-                    Text("Edit Map")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.accent)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .listRowBackground(BonsaiWorldColors.surface)
-                .accessibilityLabel("Edit Map")
-                .accessibilityHint("Place or move the Garden Position pin")
             }
 
             Section("Locations") {
@@ -326,10 +329,14 @@ private struct GardenProfileMap: View {
             }
         }
         .mapStyle(.standard)
-        .frame(height: 220)
+        .frame(height: 260)
         .clipShape(RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous))
         .allowsHitTesting(false)
-        .accessibilityLabel("Garden map with \(pins.count) pins")
+        .accessibilityLabel(
+            pins.isEmpty
+                ? "Garden map with no pins yet"
+                : "Garden map with \(pins.count) pins"
+        )
     }
 
     private var region: MKCoordinateRegion {

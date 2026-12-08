@@ -22,6 +22,12 @@ struct EditLocationView: View {
     @State private var latitude: Double?
     @State private var longitude: Double?
     @State private var environmentSetting: LocationEnvironmentSetting?
+    @State private var shadeLevel: LocationShadeLevel?
+    @State private var windExposure: LocationWindExposure?
+    @State private var rainExposure: LocationRainExposure?
+    @State private var humidity: LocationHumidityLevel?
+    @State private var airFlow: LocationAirFlow?
+    @State private var winterProtection: LocationWinterProtection?
     @State private var didLoadDraft = false
 
     private var location: Location? { library.location(id: locationID) }
@@ -81,13 +87,13 @@ struct EditLocationView: View {
             }
 
             Section {
-                Picker("Setting", selection: $environmentSetting) {
-                    Text("Not Set").tag(Optional<LocationEnvironmentSetting>.none)
-                    ForEach(LocationEnvironmentSetting.allCases) { setting in
-                        Text(setting.title).tag(Optional(setting))
-                    }
-                }
-                .accessibilityLabel("Setting")
+                environmentPicker("Setting", selection: $environmentSetting)
+                environmentPicker("Shade Level", selection: $shadeLevel)
+                environmentPicker("Wind Exposure", selection: $windExposure)
+                environmentPicker("Rain Exposure", selection: $rainExposure)
+                environmentPicker("Humidity", selection: $humidity)
+                environmentPicker("Air Flow", selection: $airFlow)
+                environmentPicker("Winter Protection", selection: $winterProtection)
             } header: {
                 Text("Environment")
             } footer: {
@@ -128,6 +134,7 @@ struct EditLocationView: View {
         .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.light, for: .navigationBar)
+        .saveWhenLibraryCloses { commit() }
         .onAppear {
             guard !didLoadDraft, let location else { return }
             name = location.name
@@ -138,6 +145,12 @@ struct EditLocationView: View {
             latitude = location.latitude
             longitude = location.longitude
             environmentSetting = location.environment.setting
+            shadeLevel = location.environment.shadeLevel
+            windExposure = location.environment.windExposure
+            rainExposure = location.environment.rainExposure
+            humidity = location.environment.humidity
+            airFlow = location.environment.airFlow
+            winterProtection = location.environment.winterProtection
             didLoadDraft = true
         }
     }
@@ -156,7 +169,51 @@ struct EditLocationView: View {
         )
     }
 
+    private var editedEnvironment: LocationEnvironmentProfile {
+        var environment = location?.environment ?? .unset
+        environment.setting = environmentSetting
+        environment.shadeLevel = shadeLevel
+        environment.windExposure = windExposure
+        environment.rainExposure = rainExposure
+        environment.humidity = humidity
+        environment.airFlow = airFlow
+        environment.winterProtection = winterProtection
+        return environment
+    }
+
+    private func environmentPicker<Option: Identifiable & Hashable>(
+        _ label: String,
+        selection: Binding<Option?>
+    ) -> some View where Option.ID == Option, Option: CaseIterable, Option.AllCases: RandomAccessCollection {
+        Picker(label, selection: selection) {
+            Text("Not Set").tag(Optional<Option>.none)
+            ForEach(Array(Option.allCases)) { option in
+                Text(optionTitle(option)).tag(Optional(option))
+            }
+        }
+        .accessibilityLabel(label)
+    }
+
+    private func optionTitle<Option>(_ option: Option) -> String {
+        switch option {
+        case let value as LocationEnvironmentSetting: value.title
+        case let value as LocationShadeLevel: value.title
+        case let value as LocationWindExposure: value.title
+        case let value as LocationRainExposure: value.title
+        case let value as LocationHumidityLevel: value.title
+        case let value as LocationAirFlow: value.title
+        case let value as LocationWinterProtection: value.title
+        default: ""
+        }
+    }
+
     private func save() {
+        commit()
+        dismiss()
+    }
+
+    /// Writes the open location without leaving the screen, so a later Save does not add a second one.
+    private func commit() {
         let position: GeographicPosition? = {
             guard let latitude, let longitude else { return nil }
             return GeographicPosition(latitude: latitude, longitude: longitude)
@@ -169,9 +226,8 @@ struct EditLocationView: View {
             gardenID: gardenID,
             locationTypeID: locationTypeID,
             geographicPosition: position,
-            environmentSetting: environmentSetting
+            environment: editedEnvironment
         )
-        dismiss()
     }
 }
 

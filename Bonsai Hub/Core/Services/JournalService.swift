@@ -24,6 +24,9 @@ enum JournalServiceError: Error, LocalizedError, Sendable {
 final class JournalService {
     private var journalRepository: JournalRepository
 
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
+
     private(set) var entries: [JournalEntry] = []
     private(set) var revision: Int = 0
 
@@ -65,6 +68,7 @@ final class JournalService {
         try journalRepository.createEntry(entry)
         entries.append(entry)
         revision += 1
+        noteCloudKitChange(id: entry.id)
         return entry
     }
 
@@ -77,6 +81,7 @@ final class JournalService {
             entries[index] = saved
         }
         revision += 1
+        noteCloudKitChange(id: saved.id)
         return saved
     }
 
@@ -84,5 +89,35 @@ final class JournalService {
         try journalRepository.deleteEntry(id: id)
         entries.removeAll { $0.id == id }
         revision += 1
+        noteCloudKitChange(id: id, deleted: true)
+    }
+
+    /// Merges Journal entries from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.
+    func applyRemoteJournalEntries(upserts: [JournalEntry], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            entries = journalRepository.getAllEntries()
+            revision += 1
+        }
+        for id in deletedIDs where journalRepository.getEntry(id: id) != nil {
+            try? journalRepository.deleteEntry(id: id)
+        }
+        for remote in upserts {
+            if let local = journalRepository.getEntry(id: remote.id) {
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                _ = try? journalRepository.updateEntry(remote)
+            } else {
+                _ = try? journalRepository.createEntry(remote)
+            }
+        }
+    }
+
+    private func noteCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalJournalEntry(id: id, deleted: deleted)
     }
 }

@@ -39,12 +39,15 @@ struct MobileSpeciesLibraryView: View {
                                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                                 }
                             }
+                            .listRowBackground(BonsaiWorldColors.surface)
                         }
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(BonsaiWorldColors.canvas)
         .searchable(text: $searchText, prompt: "Search scientific or common name")
         .navigationTitle("Species Library")
         .navigationBarTitleDisplayMode(.inline)
@@ -62,43 +65,55 @@ struct MobileSpeciesProfileView: View {
         Group {
             if let profile {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: FaloSpacing.xLarge) {
+                    VStack(alignment: .leading, spacing: FaloSpacing.large) {
                         header(profile)
-                        quickReference(profile)
-                        principle(profile)
-                        ForEach(profile.sections) { section in
-                            VStack(alignment: .leading, spacing: FaloSpacing.small) {
-                                Text(section.title)
+
+                        VStack(spacing: FaloSpacing.small) {
+                            SpeciesCollapseBox(
+                                title: "Quick Reference",
+                                excerpt: profile.summaryLine,
+                                systemImage: "leaf"
+                            ) {
+                                quickReference(profile)
+                            }
+
+                            SpeciesCollapseBox(
+                                title: "Important Species Principle",
+                                excerpt: profile.principleNote,
+                                systemImage: "leaf"
+                            ) {
+                                Text(profile.principleNote)
                                     .font(FaloTypography.caption)
-                                    .fontWeight(.semibold)
                                     .foregroundStyle(BonsaiWorldColors.textPrimary)
-                                    .accessibilityAddTraits(.isHeader)
-                                ForEach(section.paragraphs, id: \.self) { paragraph in
-                                    Text(paragraph)
-                                        .font(FaloTypography.caption)
-                                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                                }
-                                ForEach(section.bullets, id: \.self) { bullet in
-                                    Text("· \(bullet)")
-                                        .font(FaloTypography.caption)
-                                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            ForEach(profile.sections) { section in
+                                SpeciesCollapseBox(
+                                    title: section.title,
+                                    excerpt: section.paragraphs.first ?? section.bullets.first ?? "",
+                                    systemImage: "leaf"
+                                ) {
+                                    sectionBody(section)
                                 }
                             }
-                        }
-                        VStack(alignment: .leading, spacing: FaloSpacing.small) {
-                            Text("Sources")
-                                .font(FaloTypography.caption)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                                .accessibilityAddTraits(.isHeader)
-                            Text(profile.sourcesNote)
-                                .font(FaloTypography.caption)
-                                .foregroundStyle(BonsaiWorldColors.textPrimary)
+
+                            SpeciesCollapseBox(
+                                title: "Sources",
+                                excerpt: profile.sourcesNote,
+                                systemImage: "book.closed"
+                            ) {
+                                Text(profile.sourcesNote)
+                                    .font(FaloTypography.caption)
+                                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                     .padding(FaloSpacing.large)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .background(BonsaiWorldColors.canvas)
                 .navigationTitle(profile.scientificName)
                 .navigationBarTitleDisplayMode(.inline)
             } else {
@@ -131,27 +146,28 @@ struct MobileSpeciesProfileView: View {
         }
     }
 
-    private func principle(_ profile: SpeciesProfile) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.small) {
-            Text("Important Species Principle")
-                .font(FaloTypography.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(profile.principleNote)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
+    private func sectionBody(_ section: SpeciesProfileSection) -> some View {
+        let isTaxonomic = section.title.localizedCaseInsensitiveContains("Taxonomic")
+        let color = isTaxonomic ? BonsaiWorldColors.textSecondary : BonsaiWorldColors.textPrimary
+        return VStack(alignment: .leading, spacing: FaloSpacing.small) {
+            ForEach(section.paragraphs, id: \.self) { paragraph in
+                Text(paragraph)
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(section.bullets, id: \.self) { bullet in
+                Text("· \(bullet)")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
     private func quickReference(_ profile: SpeciesProfile) -> some View {
         let traits = profile.traits
         return VStack(alignment: .leading, spacing: FaloSpacing.large) {
-            Text("Quick Reference")
-                .font(FaloTypography.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
             referenceGroup(
                 title: "Bonsai characteristics",
                 rows: [
@@ -191,9 +207,6 @@ struct MobileSpeciesProfileView: View {
                 ]
             )
         }
-        .padding(FaloSpacing.large)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BonsaiWorldColors.surface, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
     }
 
     private func referenceGroup(title: String, rows: [(String, String)]) -> some View {
@@ -213,6 +226,46 @@ struct MobileSpeciesProfileView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+}
+
+private struct SpeciesCollapseBox<Content: View>: View {
+    let title: String
+    var excerpt: String = ""
+    var systemImage: String = "leaf"
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        DisclosureGroup {
+            content()
+                .padding(.top, FaloSpacing.small)
+                .padding(.bottom, FaloSpacing.xSmall)
+        } label: {
+            HStack(alignment: .top, spacing: FaloSpacing.small) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    if !excerpt.isEmpty {
+                        Text(excerpt)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(FaloSpacing.medium)
+        .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
         }
     }
 }

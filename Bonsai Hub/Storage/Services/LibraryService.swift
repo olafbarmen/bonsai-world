@@ -35,22 +35,64 @@ final class LibraryService {
     // MARK: - Startup
 
     /// Resolves an existing valid library (last bookmark or default). Does **not** create one.
+    /// P0: never treat an empty shell (Library.json / folders but no Trees.json) as ready —
+    /// that was the silent Container fallback that looked like “No trees found”.
     func resolveLaunchLibrary() {
         if storage.restoreLastLibraryIfPossible() {
-            if (try? activateOpenedLibrary()) != nil {
+            if activateIfPersonalLibraryPresent() {
                 return
             }
         }
 
         storage.useDefaultInternalLibraryLocation()
         if storage.libraryPackageExists() {
-            if (try? activateOpenedLibrary()) != nil {
+            if activateIfPersonalLibraryPresent() {
                 return
             }
         }
 
         currentLibrary = nil
         isLibraryReady = false
+    }
+
+    /// Opens only when the package has a Trees catalog (or P0 marker from a known migrate).
+    @discardableResult
+    private func activateIfPersonalLibraryPresent() -> Bool {
+        guard storage.libraryPackageExists() else { return false }
+        let hasTrees = storage.treesCatalogFileExistsOnDisk()
+        let hasMarker = storage.packageFileExists(
+            relativePath: LibraryPackageLayout.libraryMigrationMarkerFileName
+        )
+        guard hasTrees || hasMarker else {
+            return false
+        }
+        guard (try? activateOpenedLibrary()) != nil else { return false }
+        ensureP0MigrationMarkerIfNeeded()
+        return true
+    }
+
+    /// Writes / refreshes the P0 local-first marker so P1 can detect old Drive builds.
+    private func ensureP0MigrationMarkerIfNeeded() {
+        if storage.packageFileExists(relativePath: LibraryPackageLayout.libraryMigrationMarkerFileName) {
+            return
+        }
+        let count: Int
+        if let data = try? storage.loadPackageFile(relativePath: LibraryPackageLayout.treesFileName),
+           let trees = try? LibraryTreesCatalog.decode(data) {
+            count = trees.count
+        } else {
+            count = 0
+        }
+        let marker = LibraryMigrationMarker.makeP0(
+            treeCount: count,
+            source: storage.libraryPackagePathDisplay
+        )
+        guard let encoded = try? JSONEncoder().encode(marker) else { return }
+        try? storage.savePackageFile(
+            relativePath: LibraryPackageLayout.libraryMigrationMarkerFileName,
+            data: encoded,
+            allowEmptyOverwrite: true
+        )
     }
 
     // MARK: - Create

@@ -1,6 +1,6 @@
 //
 //  SoilStockItem.swift
-//  Bonsai World
+//  BonsaiCore
 //
 //  Physical soil inventory line. Catalog identity lives in Settings
 //  (SoilComponent). This record is bag-based stock status only.

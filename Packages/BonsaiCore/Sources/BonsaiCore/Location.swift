@@ -28,6 +28,8 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
     var environment: LocationEnvironmentProfile
     /// Calendar year when the greenhouse spring heat / vent check was marked done (nil = not done).
     var greenhouseSpringCheckYear: Int?
+    /// Last local or synced edit — CloudKit last-write-wins. Older files decode as distantPast.
+    var modifiedDate: Date
 
     init(
         id: UUID = UUID(),
@@ -41,7 +43,8 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
         isSystemSeed: Bool = false,
         geographicPosition: GeographicPosition? = nil,
         environment: LocationEnvironmentProfile = .unset,
-        greenhouseSpringCheckYear: Int? = nil
+        greenhouseSpringCheckYear: Int? = nil,
+        modifiedDate: Date = .now
     ) {
         self.id = id
         self.name = name
@@ -55,6 +58,7 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
         self.geographicPosition = geographicPosition
         self.environment = environment
         self.greenhouseSpringCheckYear = greenhouseSpringCheckYear
+        self.modifiedDate = modifiedDate
     }
 
     var latitude: Double? { geographicPosition?.latitude }
@@ -63,6 +67,7 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, gardenID, locationTypeID, locationDescription, notes
         case sortOrder, isActive, isSystemSeed, geographicPosition, environment, greenhouseSpringCheckYear
+        case modifiedDate
     }
 
     init(from decoder: Decoder) throws {
@@ -79,6 +84,7 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
         geographicPosition = try container.decodeIfPresent(GeographicPosition.self, forKey: .geographicPosition)
         environment = try container.decodeIfPresent(LocationEnvironmentProfile.self, forKey: .environment) ?? .unset
         greenhouseSpringCheckYear = try container.decodeIfPresent(Int.self, forKey: .greenhouseSpringCheckYear)
+        modifiedDate = try container.decodeIfPresent(Date.self, forKey: .modifiedDate) ?? .distantPast
     }
 
     func encode(to encoder: Encoder) throws {
@@ -95,5 +101,6 @@ struct Location: Identifiable, Codable, Hashable, Sendable {
         try container.encodeIfPresent(geographicPosition, forKey: .geographicPosition)
         try container.encode(environment, forKey: .environment)
         try container.encodeIfPresent(greenhouseSpringCheckYear, forKey: .greenhouseSpringCheckYear)
+        try container.encode(modifiedDate, forKey: .modifiedDate)
     }
 }

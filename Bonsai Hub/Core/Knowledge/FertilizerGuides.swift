@@ -19,6 +19,12 @@ struct KnowledgeGuideMatrixRow: Identifiable, Hashable, Sendable {
     }
 }
 
+struct FertilizerGuideSource: Identifiable, Hashable, Sendable {
+    var title: String
+    var url: String
+    var id: String { url }
+}
+
 enum FertilizerGuides {
     static let chapterTitle = "Fertilizing"
 
@@ -26,7 +32,7 @@ enum FertilizerGuides {
 
     static let lookAtTheTree = "Then look at the tree. Is it actively growing? What is the species doing right now? What stage of the season are you in? Use the calendar as a guide, but let the tree's growth be the trigger."
 
-    static let startingPointsNote = "These are starting points. Adjust according to the tree's development, health and current growth."
+    static let startingPointsNote = "These are broad, relative starting points, not tested recipes or application rates. Species, cultivar, substrate, climate, product formulation, growth stage and tree health all matter. Check reliable species-specific guidance and follow the product label."
 
     static let rhythmNote = "Interval is rhythm for solid fertilizer, not a dose. Follow the product label for actual application rate and frequency."
 
@@ -52,46 +58,46 @@ enum FertilizerGuides {
             cells: ["Higher", "Low", "Moderate–low"]
         ),
         KnowledgeGuideMatrixRow(
-            leading: "Spring",
+            leading: "Growth resumes",
             cells: ["Start with active growth", "Wait for clear recovery", "Start with active growth"]
         ),
         KnowledgeGuideMatrixRow(
-            leading: "Summer",
+            leading: "Active growth",
             cells: ["Feed regularly", "Keep conservative", "Feed moderately"]
         ),
         KnowledgeGuideMatrixRow(
-            leading: "Late summer",
+            leading: "Growth slows",
             cells: ["Gradually reduce", "Keep light", "Reduce earlier"]
         ),
         KnowledgeGuideMatrixRow(
-            leading: "Fall",
+            leading: "Preparing for dormancy",
             cells: ["Reduce", "Keep light", "Keep low"]
         ),
         KnowledgeGuideMatrixRow(
-            leading: "Winter",
-            cells: ["Stop", "Stop", "Stop"]
+            leading: "Dormant or very slow growth",
+            cells: ["Usually pause", "Pause", "Usually pause"]
         ),
         KnowledgeGuideMatrixRow(
-            leading: "Solid fertilizer interval",
-            cells: ["4–6 weeks", "4–6 weeks", "4–6 weeks"]
+            leading: "Reapplication",
+            cells: ["Follow product label", "Follow product label", "Follow product label"]
         )
     ]
 
     static let glanceWhy = "A tree in development is fed to build trunk, branches and roots. A recovering tree is fed for stability, not extension. A refined tree is fed to keep internodes, needles and leaves in proportion."
 
     static let whenToFeedRows: [KnowledgeGuideMatrixRow] = [
-        KnowledgeGuideMatrixRow(leading: "Dormant", cells: ["Stop"]),
-        KnowledgeGuideMatrixRow(leading: "No visible growth", cells: ["Wait"]),
+        KnowledgeGuideMatrixRow(leading: "Dormant", cells: ["Usually pause; account for species"]),
+        KnowledgeGuideMatrixRow(leading: "No visible growth", cells: ["Check health and conditions first"]),
         KnowledgeGuideMatrixRow(leading: "Buds swelling", cells: ["Prepare to start"]),
         KnowledgeGuideMatrixRow(leading: "Buds opening", cells: ["Start according to stage"]),
         KnowledgeGuideMatrixRow(leading: "Active extension", cells: ["Feed according to stage"]),
         KnowledgeGuideMatrixRow(leading: "First flush hardened", cells: ["Adjust according to stage"]),
         KnowledgeGuideMatrixRow(leading: "Second flush developing", cells: ["Feed according to stage"]),
         KnowledgeGuideMatrixRow(leading: "After decandling", cells: ["Pause / Hold"]),
-        KnowledgeGuideMatrixRow(leading: "Preparing for dormancy", cells: ["Stop"])
+        KnowledgeGuideMatrixRow(leading: "Preparing for dormancy", cells: ["Reassess and often reduce"])
     ]
 
-    static let whenToFeedWhy = "April does not automatically mean fertilize. Start when buds swell, candles extend, needles or leaves emerge, or a recovering tree has already made healthy new growth. Stop well before dormancy. Do not fertilize in winter."
+    static let whenToFeedWhy = "A month or season is not a universal trigger. Use the species’ growth stage and the tree’s health. Many temperate outdoor trees need little or no feeding while dormant; tropical and subtropical trees may continue growing where conditions allow. Follow the fertilizer label and adapt to the tree."
 
     static let speciesColumnHeaders = [
         "Development",
@@ -214,9 +220,17 @@ enum FertilizerGuides {
     ]
 
     static let inDepthStopParagraphs: [String] = [
-        "As growth slows towards dormancy, reduce feeding. The last application should normally be finished well before the tree goes dormant.",
-        "Active growth → feed according to the tree’s needs. Slowing growth → reduce. Dormancy → stop. Do not continue normal feeding through winter."
+        "As active growth slows, reassess whether the tree is still using nutrients. For temperate deciduous trees, dormancy generally means little or no feeding. Evergreen, tropical and subtropical species may follow a different pattern when they remain actively growing.",
+        "Active growth → feed according to the tree’s needs and the product label. Slowing growth → reassess and often reduce. Dormancy or stress → pause unless species-specific guidance supports feeding."
     ]
+
+    static let sources: [FertilizerGuideSource] = [
+        FertilizerGuideSource(title: "Royal Horticultural Society — Bonsai: Growing Miniature Trees", url: "https://www.rhs.org.uk/plants/types/trees/bonsai"),
+        FertilizerGuideSource(title: "University of Minnesota Extension — Fertilizing and watering container plants", url: "https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/fertilizing-and-watering-container-plants"),
+        FertilizerGuideSource(title: "Bonsai Empire — Fertilizing Bonsai", url: "https://www.bonsaiempire.com/basics/bonsai-care/fertilizing")
+    ]
+
+    static let sourceLimits = "These references support general bonsai and container-plant principles. They do not validate a fixed feeding schedule or a universal species table. Product formulation, substrate, climate, growth stage and tree health change the result. Species rows are starting points for observation, not dosing instructions. Follow the product label."
 
     static let inDepthTypes: [FertilizerInDepthCard] = [
         FertilizerInDepthCard(

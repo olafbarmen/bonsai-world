@@ -23,6 +23,8 @@ import SwiftUI
 struct FaloAdaptiveWorkspaceProfile: Hashable, Sendable {
     var minimumContentWidth: CGFloat
     var pageInset: CGFloat
+    /// When set, replaces the top page inset. Side and bottom insets stay on ``pageInset``.
+    var topInset: CGFloat? = nil
     /// When true, content width stays at ``minimumContentWidth`` (cards do not grow with the window;
     /// horizontal scroll when the window is narrower).
     var locksContentToMinimumWidth: Bool = false
@@ -203,7 +205,7 @@ struct FaloAdaptiveDesktopWorkspace<Content: View>: View {
             .frame(width: contentWidth, alignment: .topLeading)
             .padding(.leading, leadingInset)
             .padding(.trailing, trailingInset)
-            .padding(.top, pageInset)
+            .padding(.top, profile.topInset ?? pageInset)
             .padding(.bottom, pageInset)
     }
 }

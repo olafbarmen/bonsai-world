@@ -89,6 +89,9 @@ struct Collection: Identifiable, Codable, Hashable, Sendable {
     /// Stored for a future high-temp watch slice — not evaluated yet.
     var heatWatchEnabled: Bool
 
+    /// Last local write. CloudKit last-write-wins stamp. Legacy records decode as `.distantPast`.
+    var modifiedDate: Date
+
     init(
         id: UUID = UUID(),
         name: String,
@@ -101,7 +104,8 @@ struct Collection: Identifiable, Codable, Hashable, Sendable {
         isCarePolicyCollection: Bool = false,
         wateringMode: WateringMode = .silent,
         autoTimesPerDay: Int = 1,
-        heatWatchEnabled: Bool = false
+        heatWatchEnabled: Bool = false,
+        modifiedDate: Date = .now
     ) {
         self.id = id
         self.name = name
@@ -115,11 +119,13 @@ struct Collection: Identifiable, Codable, Hashable, Sendable {
         self.wateringMode = wateringMode
         self.autoTimesPerDay = WateringMode.clampedTimes(autoTimesPerDay)
         self.heatWatchEnabled = heatWatchEnabled
+        self.modifiedDate = modifiedDate
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, description, type, color, icon, treeIDs, smartDefinition
         case isCarePolicyCollection, wateringMode, autoTimesPerDay, heatWatchEnabled
+        case modifiedDate
     }
 
     init(from decoder: Decoder) throws {
@@ -138,6 +144,7 @@ struct Collection: Identifiable, Codable, Hashable, Sendable {
             try container.decodeIfPresent(Int.self, forKey: .autoTimesPerDay) ?? 1
         )
         heatWatchEnabled = try container.decodeIfPresent(Bool.self, forKey: .heatWatchEnabled) ?? false
+        modifiedDate = try container.decodeIfPresent(Date.self, forKey: .modifiedDate) ?? .distantPast
     }
 
     func encode(to encoder: Encoder) throws {
@@ -156,6 +163,7 @@ struct Collection: Identifiable, Codable, Hashable, Sendable {
         try container.encode(wateringMode, forKey: .wateringMode)
         try container.encode(autoTimesPerDay, forKey: .autoTimesPerDay)
         try container.encode(heatWatchEnabled, forKey: .heatWatchEnabled)
+        try container.encode(modifiedDate, forKey: .modifiedDate)
     }
 }
 
@@ -168,4 +176,36 @@ extension Collection {
 
     var isManual: Bool { type == .manual }
     var isSmart: Bool { type == .smart }
+
+    /// Manual Collections and Favorite Trees carry real membership and sync via CloudKit.
+    /// Other system Smart Collections resolve membership locally and never sync.
+    var syncsViaCloudKit: Bool {
+        Self.syncsViaCloudKit(id: id, type: type)
+    }
+
+    static func syncsViaCloudKit(id: UUID, type: CollectionType) -> Bool {
+        if SystemSmartCollections.isFavoriteTrees(id) { return true }
+        if SystemSmartCollections.ids.contains(id) { return false }
+        return type == .manual
+    }
+
+    /// Resolves a CloudKit pull against the local record. Returns `nil` when local stays.
+    /// Last write wins on ``modifiedDate``. When both sides still carry the legacy
+    /// pre-sync stamp, membership is unioned so neither device's list is dropped.
+    static func cloudKitMerge(local: Collection, remote: Collection) -> Collection? {
+        let legacyStamp = Date(timeIntervalSince1970: 0)
+        if local.modifiedDate <= legacyStamp, remote.modifiedDate <= legacyStamp {
+            var merged = remote
+            merged.modifiedDate = local.modifiedDate
+            var seen = Set(remote.treeIDs)
+            for id in local.treeIDs where seen.insert(id).inserted {
+                merged.treeIDs.append(id)
+            }
+            return merged == local ? nil : merged
+        }
+        guard remote.modifiedDate >= local.modifiedDate else { return nil }
+        var comparable = remote
+        comparable.modifiedDate = local.modifiedDate
+        return comparable == local ? nil : remote
+    }
 }

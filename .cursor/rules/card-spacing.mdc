@@ -1,0 +1,15 @@
+---
+description: Card spacing shared by Trees, Yamadori, and the rest of the workspace
+alwaysApply: true
+---
+
+# Card spacing
+
+When a page is built from the same cards as Trees and Yamadori, use this rhythm. Do not invent a looser gap for a new module.
+
+- Stacked cards: `FaloSpacing.large` (16). Same as Dashboard `cardGap`.
+- Two cards side by side: `FaloSpacing.small` (8). Both cards in that row share one height. If one needs more room, give that height to both.
+- A card is as tall as its content. Do not leave empty space inside it, and do not stretch a card to fill a column.
+- Text, a species line, and a disclosure sit in a card. Use the same surface as the other fields on that page. Do not leave them loose between cards.
+- The gap between a list and its detail matches the list’s own leading inset (`FaloSpacing.medium`).
+- Inside a list box, the first row has the same inset as the sides (`FaloSpacing.small`), so the selection ring does not sit on the top edge.

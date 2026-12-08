@@ -323,6 +323,21 @@ enum CollectionManagementKnowledge {
                 ],
                 bullets: [],
                 callouts: []
+            ),
+            CollectionManagementSection(
+                id: "new-tree-isolation",
+                heading: "New tree intake and isolation",
+                paragraphs: [
+                    "When a new or recently collected tree arrives, keep it apart from the main collection when practical and inspect the foliage, trunk, soil surface, drainage holes and container for pests, eggs, disease signs and weeds. Use clean tools and avoid reusing loose soil or untreated containers between suspect plants.",
+                    "Isolation is a precaution, not a guarantee or a fixed number of days. The period depends on the source, season, symptoms and pests of concern. Recheck over time, document what you see, and seek local plant-health advice for an unknown or regulated pest. For imported plants, follow current inspection and reporting requirements; hobby quarantine does not replace border controls or phytosanitary rules. References: University of Minnesota Extension, Clean and disinfect gardening tools and containers — https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/how-to-clean-and-disinfect-gardening-tools-and-containers; Mattilsynet, Plant import guidance — https://mattilsynet.no/import/import-og-innforsel-av-planter-med-mer/veileder-for-nye-importorer-av-planter-med-mer?kapittel=12-ofte-stilte-sprsml."
+                ],
+                bullets: [
+                    "Record where and when the tree was acquired and any available plant-health documents.",
+                    "Inspect both the top growth and the root-zone surface without disturbing roots unnecessarily.",
+                    "Keep watering equipment and tools from carrying debris between an affected tree and healthy trees.",
+                    "If a serious or unfamiliar pest is suspected, avoid moving or propagating the plant until you have checked local guidance."
+                ],
+                callouts: []
             )
         ]
     )
@@ -554,6 +569,23 @@ enum CollectionManagementKnowledge {
                 ],
                 bullets: [],
                 callouts: []
+            ),
+            CollectionManagementSection(
+                id: "recording-principles",
+                heading: "A useful record stays factual",
+                paragraphs: [
+                    "Separate what you observed from what you think it means. Record the date, work performed, products or tools used, weather or growing conditions when relevant, and the tree’s response afterward.",
+                    "Use photographs to show change from a consistent angle when possible. Keep uncertain identifications or diagnoses marked as uncertain until confirmed.",
+                    "A record supports memory and planning; it does not confirm that a treatment worked or diagnose a problem. Review the tree itself before acting."
+                ],
+                bullets: [],
+                callouts: [
+                    CollectionManagementCallout(
+                        id: "record-facts",
+                        title: "Record facts first",
+                        body: "A dated observation is more useful than an unqualified conclusion."
+                    )
+                ]
             ),
             CollectionManagementSection(
                 id: "closing",

@@ -25,6 +25,7 @@ struct SeedStratificationView: View {
                 scarificationSection
                 mistakesSection
                 confidenceSection
+                sourcesSection
             }
             .padding(FaloSpacing.xLarge)
             .frame(maxWidth: 900, alignment: .leading)
@@ -49,6 +50,19 @@ struct SeedStratificationView: View {
 
     private var introductionSection: some View {
         proseCard(title: "Introduction", paragraphs: SeedStratificationKnowledge.introduction)
+    }
+
+    private var sourcesSection: some View {
+        DetailCard(title: "Sources and limits") {
+            VStack(alignment: .leading, spacing: FaloSpacing.small) {
+                Link("USDA Forest Service — Woody Plant Seed Manual", destination: URL(string: "https://www.fs.usda.gov/nsl/wpsm/")!)
+                Link("NC State Extension — Propagation", destination: URL(string: "https://content.ces.ncsu.edu/extension-gardener-handbook/13-propagation")!)
+                Link("University of Illinois Extension — Seed stratification", destination: URL(string: "https://extension.illinois.edu/blogs/good-growing/2022-01-27-seed-stratification-what-seeds-require-cold-treatment")!)
+                Text("These references explain general dormancy and propagation. Treatment varies by species and seed lot; the example temperature and duration ranges in this chapter are orientation only, not a treatment prescription. Species-specific recommendations need their own traceable source. Reviewed 16 November 2026.")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private var whatIsSection: some View {

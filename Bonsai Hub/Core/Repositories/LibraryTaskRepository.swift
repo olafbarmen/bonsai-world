@@ -130,6 +130,11 @@ final class LibraryTaskRepository: TaskRepository {
     ///
     /// Overwrites any existing file. Creates the file (and parent folders) on first call.
     private func persistAllTasksToDisk(_ tasks: [CareTask]) throws {
+        try LibraryCatalogDisk.refuseIfExistingUnreadable(
+            storage: storage,
+            relativePath: LibraryPackageLayout.tasksFileName,
+            as: LibraryTaskFile.self
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 

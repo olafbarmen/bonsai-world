@@ -19,6 +19,7 @@ enum AppModule: String, CaseIterable, Identifiable, Hashable, Sendable {
     case care
     case nursery
     case yamadori
+    case projects
     case inventory
     case media
     case knowledge
@@ -43,6 +44,7 @@ enum AppModule: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .care: "Care"
         case .nursery: "Nursery"
         case .yamadori: "Yamadori"
+        case .projects: "Projects"
         case .inventory: "Inventory"
         case .media: "Media"
         case .knowledge: "Knowledge"
@@ -65,6 +67,7 @@ enum AppModule: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .care: "drop"
         case .nursery: "leaf.circle"
         case .yamadori: "mountain.2"
+        case .projects: "rectangle.stack.badge.person.crop"
         case .inventory: "shippingbox"
         case .media: "photo.on.rectangle.angled"
         case .knowledge: "book"
@@ -88,7 +91,9 @@ enum AppModule: String, CaseIterable, Identifiable, Hashable, Sendable {
             .care,
             .nursery,
             .yamadori,
-            .inventory
+            .projects,
+            .inventory,
+            .economy
         ]
     }
 
@@ -148,6 +153,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     // Media
     case mediaImages
+    case mediaImageCollection
     case mediaDocuments
     case mediaNotes
     case mediaVideo
@@ -170,6 +176,9 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
     case nurseryGrafting
     case nurseryYamadori
     case nurseryFieldTree
+
+    // Projects — design / forest plans linked to Trees.
+    case projectsList
 
     // Care
     case careToday
@@ -199,6 +208,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     // Inventory
     case inventoryPots
+    case inventoryTables
     case inventorySoil
     case inventorySoilComponents
     case inventorySoilMixes
@@ -224,7 +234,9 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
     case knowledgeFAQ
     case knowledgeExternalLinks
 
-    // Economy (legacy — not in sidebar; routes retained)
+    // Economy
+    case economyOverview
+    // Legacy Economy catalog routes — retained, not in sidebar
     case economyPurchases
     case economySales
     case economyExpenses
@@ -258,14 +270,17 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
     /// Whether this route is listed in the sidebar today.
     var isShippedInNavigation: Bool {
         switch self {
-        case .mediaImages, .mediaVideo, .mediaDocuments:
+        case .mediaImages, .mediaImageCollection, .mediaVideo, .mediaDocuments:
             true
         case .mediaNotes, .mediaAudio:
             false
         case .inventorySoilComponents, .inventorySoilMixes:
             false
-        case .locationsGardens, .locationsMap:
+        case .locationsMap:
+            // Map stays inside Locations detail — not a Garden sidebar row.
             false
+        case .locationsGardens:
+            true
         case .workshopWork, .workshopCalendar, .workshopTasks:
             false
         case .economyPurchases, .economySales, .economyExpenses, .economyIncome,
@@ -338,6 +353,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .gardenCollections: "Collections"
 
         case .mediaImages: "Images"
+        case .mediaImageCollection: "Image Collection"
         case .mediaDocuments: "Documents"
         case .mediaNotes: "Notes"
         case .mediaVideo: "Videos"
@@ -357,6 +373,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .nurseryGrafting: "Grafting"
         case .nurseryYamadori: "Yamadori"
         case .nurseryFieldTree: "Field Tree"
+        case .projectsList: "Projects"
 
         case .careToday: "Today"
         case .careWatering: "Watering"
@@ -382,6 +399,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .designTimeline: "Timeline"
 
         case .inventoryPots: "Pots"
+        case .inventoryTables: "Tables"
         case .inventorySoil: "Soil"
         case .inventorySoilComponents: "Soil Components"
         case .inventorySoilMixes: "Soil Mixes"
@@ -406,6 +424,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .knowledgeFAQ: "FAQ"
         case .knowledgeExternalLinks: "External Links"
 
+        case .economyOverview: "Economy"
         case .economyPurchases: "Purchases"
         case .economySales: "Sales"
         case .economyExpenses: "Expenses"
@@ -433,25 +452,27 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .tasksOverdue, .tasksToday, .tasksThisWeek, .tasksThisMonth, .tasksThisYear, .tasksNextYear: .tasks
         case .gardenTrees, .gardenCollections,
              .locationsGardens, .locationsPlaces, .locationsMap: .garden
-        case .mediaImages, .mediaDocuments, .mediaNotes, .mediaVideo, .mediaAudio: .media
+        case .mediaImages, .mediaImageCollection, .mediaDocuments, .mediaNotes, .mediaVideo, .mediaAudio: .media
         case .workshopWork, .workshopCalendar, .workshopTasks: .workshop
         case .nurserySeeds, .nurseryCuttings, .nurseryAirLayers, .nurseryGrafting: .nursery
         case .nurseryYamadori: .yamadori
         case .nurseryFieldTree: .propagation
+        case .projectsList: .projects
         case .careToday, .careWatering, .careFertilizing, .careRepotting, .carePlacement,
              .careTreeHealth, .careSeasonal, .careWinter, .careSpring: .care
         case .shaping: .shaping
         case .designVision, .designStyle, .designFrontSelection, .designVirtual,
              .designBranchPlan, .designTrunkDevelopment, .designRamification,
              .designApex, .designDeadwood, .designTimeline: .shaping
-        case .inventoryPots, .inventorySoil, .inventorySoilComponents, .inventorySoilMixes,
+        case .inventoryPots, .inventoryTables, .inventorySoil, .inventorySoilComponents, .inventorySoilMixes,
              .inventoryFertilizers, .inventoryWire, .inventoryTools,
              .inventoryChemicals, .inventoryConsumables, .inventoryStockReport: .inventory
         case .knowledgeBonsAI, .knowledgeQuickGuides, .knowledgeHandbook, .knowledgeCareCalendar, .knowledgePotGuidelines,
              .knowledgeSpeciesLibrary, .knowledgeSoilGuides, .knowledgeFertilizerGuides,
              .knowledgeSeedStratification,
              .knowledgeVideos, .knowledgeCourses, .knowledgeFAQ, .knowledgeExternalLinks: .knowledge
-        case .economyPurchases, .economySales, .economyExpenses, .economyIncome,
+        case .economyOverview,
+             .economyPurchases, .economySales, .economyExpenses, .economyIncome,
              .economyTreeValue, .economyPotValue, .economyInventoryValue,
              .economyReports: .economy
         case .socialContacts, .socialLinks, .socialSharedTrees: .social
@@ -471,7 +492,8 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .tasks:
             [.tasksOverdue, .tasksToday, .tasksThisWeek, .tasksThisMonth, .tasksThisYear, .tasksNextYear]
         case .garden:
-            [.gardenTrees, .gardenCollections, .locationsPlaces]
+            // Same order as iPhone Home Garden doorways: Trees, Collections, Locations, Gardens.
+            [.gardenTrees, .gardenCollections, .locationsPlaces, .locationsGardens]
         case .shaping:
             [.shaping]
         case .care:
@@ -488,17 +510,19 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
             ]
         case .yamadori:
             [.nurseryYamadori]
+        case .projects:
+            [.projectsList]
         case .propagation:
             // Legacy — Field Tree projects may still open via Search (A3). Not in sidebar.
             [.nurseryFieldTree]
         case .inventory:
             [
-                .inventoryPots, .inventorySoil, .inventorySoilComponents, .inventorySoilMixes,
+                .inventoryPots, .inventoryTables, .inventorySoil, .inventorySoilComponents, .inventorySoilMixes,
                 .inventoryFertilizers, .inventoryWire, .inventoryTools,
                 .inventoryChemicals, .inventoryConsumables, .inventoryStockReport
             ]
         case .media:
-            [.mediaImages, .mediaVideo, .mediaDocuments, .mediaNotes, .mediaAudio]
+            [.mediaImages, .mediaImageCollection, .mediaVideo, .mediaDocuments, .mediaNotes, .mediaAudio]
         case .knowledge:
             [
                 .knowledgeBonsAI,
@@ -517,6 +541,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
             allRoutes(in: .shaping)
         case .economy:
             [
+                .economyOverview,
                 .economyPurchases, .economySales, .economyExpenses, .economyIncome,
                 .economyTreeValue, .economyPotValue, .economyInventoryValue, .economyReports
             ]

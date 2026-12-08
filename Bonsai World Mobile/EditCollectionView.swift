@@ -2,89 +2,121 @@
 //  EditCollectionView.swift
 //  Bonsai World
 //
-//  Field Collection edit — name and description. Save / Cancel.
-//  Commits through DemoLibrary on Save. No nested NavigationStack.
+//  Field Collection edit — name, description, Delete. Save / Cancel.
+//  Text lives on a class session so SwiftUI remounts cannot wipe typing.
+//  DemoLibrary poll is paused while this sheet is open.
 //
 
 import SwiftUI
+
+@Observable
+final class CollectionEditSession: Identifiable {
+    let id: UUID
+    var name: String
+    var collectionDescription: String
+
+    init(id: UUID, name: String, collectionDescription: String) {
+        self.id = id
+        self.name = name
+        self.collectionDescription = collectionDescription
+    }
+}
 
 struct EditCollectionView: View {
     @Environment(DemoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
 
-    let collectionID: UUID
-
-    @State private var name = ""
-    @State private var descriptionText = ""
-    @State private var didLoadDraft = false
-
-    private var collection: Collection? { library.collection(id: collectionID) }
+    @Bindable var session: CollectionEditSession
+    @State private var confirmDelete = false
 
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !session.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        Group {
-            if collection != nil {
-                editorForm
-            } else {
-                ContentUnavailableView("Collection not found", systemImage: "square.stack.3d.up")
-            }
-        }
-    }
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Collection Name", text: $session.name)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        .textInputAutocapitalization(.sentences)
+                        .accessibilityLabel("Collection Name")
 
-    private var editorForm: some View {
-        Form {
-            Section("Identity") {
-                TextField("Collection Name", text: $name)
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    .accessibilityLabel("Collection Name")
+                    TextField("Description", text: $session.collectionDescription, axis: .vertical)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        .lineLimit(2...6)
+                        .textInputAutocapitalization(.sentences)
+                        .accessibilityLabel("Description")
+                } header: {
+                    Text("Identity")
+                }
 
-                TextField("Description", text: $descriptionText, axis: .vertical)
+                Section {
+                    Button("Delete Collection", role: .destructive) {
+                        confirmDelete = true
+                    }
                     .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    .lineLimit(3...8)
-                    .accessibilityLabel("Description")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("Delete Collection")
+                    .accessibilityHint("Remove this collection grouping. Trees stay in the library.")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(BonsaiWorldColors.canvas)
+            .navigationTitle("Edit Collection")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .disabled(!canSave)
+                }
+            }
+            .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
+            .confirmationDialog(
+                "Delete this collection?",
+                isPresented: $confirmDelete,
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    library.deleteCollection(id: session.id)
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Trees stay in the library. Only this collection grouping is removed.")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(BonsaiWorldColors.canvas)
-        .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Edit Collection")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }
-                    .fontWeight(.semibold)
-                    .disabled(!canSave)
-            }
-        }
-        .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.light, for: .navigationBar)
-        .onAppear {
-            guard !didLoadDraft, let collection else { return }
-            name = collection.name
-            descriptionText = collection.description
-            didLoadDraft = true
-        }
+        .preferredColorScheme(.light)
+        .onAppear { library.beginFormEditing() }
+        .onDisappear { library.endFormEditing() }
     }
 
     private func save() {
-        library.updateCollection(id: collectionID, name: name, description: descriptionText)
+        library.updateCollection(
+            id: session.id,
+            name: session.name,
+            description: session.collectionDescription
+        )
         dismiss()
     }
 }
 
 #Preview {
-    NavigationStack {
-        EditCollectionView(collectionID: UUID())
-    }
+    EditCollectionView(
+        session: CollectionEditSession(
+            id: UUID(),
+            name: "Altan",
+            collectionDescription: "Evening group"
+        )
+    )
     .environment(DemoLibrary.preview)
 }

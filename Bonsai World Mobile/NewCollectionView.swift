@@ -3,6 +3,7 @@
 //  Bonsai World
 //
 //  Field New Collection — Identity only. Membership starts empty.
+//  Presented as a sheet (stable identity; not under MobileRoute remounts).
 //
 
 import SwiftUI
@@ -27,7 +28,7 @@ struct NewCollectionView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Identity") {
+                Section {
                     TextField("Collection Name", text: $name)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
@@ -36,8 +37,10 @@ struct NewCollectionView: View {
                     TextField("Description", text: $descriptionText, axis: .vertical)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
-                        .lineLimit(3...8)
+                        .lineLimit(2...6)
                         .accessibilityLabel("Description")
+                } header: {
+                    Text("Identity")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -58,6 +61,8 @@ struct NewCollectionView: View {
             .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.light, for: .navigationBar)
+            .onAppear { library.beginFormEditing() }
+            .onDisappear { library.endFormEditing() }
         }
     }
 

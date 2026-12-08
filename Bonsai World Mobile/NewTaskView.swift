@@ -61,41 +61,6 @@ struct NewTaskView: View {
         return true
     }
 
-    private var selectedTree: Tree? {
-        guard let treeID else { return nil }
-        return library.tree(id: treeID)
-    }
-
-    /// Bonsai name with number. Nickname never replaces it.
-    private func treeListTitle(_ tree: Tree) -> String {
-        let code = MobileTreePresentation.bonsaiNameLine(for: tree)
-        if !code.isEmpty { return code }
-        let botanical = MobileTreePresentation.botanicalLine(for: tree)
-        if !botanical.isEmpty { return botanical }
-        let nickname = tree.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        return nickname.isEmpty ? "Untitled Tree" : nickname
-    }
-
-    private var selectedTreeRow: some View {
-        HStack(spacing: FaloSpacing.medium) {
-            Text("Tree")
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-            Spacer(minLength: FaloSpacing.small)
-            if let tree = selectedTree {
-                MobileTreeImage(tree: tree, style: .list)
-                Text(treeListTitle(tree))
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    .lineLimit(1)
-            } else {
-                Text("Select Tree")
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-            }
-        }
-    }
-
     var body: some View {
         NavigationStack {
             Form {
@@ -110,9 +75,9 @@ struct NewTaskView: View {
                     }
 
                     NavigationLink {
-                        NewTaskTreePicker(treeID: $treeID)
+                        MobileSelectTreePicker(treeID: $treeID, navigationTitle: "Select Tree")
                     } label: {
-                        selectedTreeRow
+                        MobileSelectedTreeLinkLabel(title: "Tree", treeID: treeID)
                     }
 
                     Toggle("Repeats", isOn: $isRecurring)
@@ -314,78 +279,6 @@ struct NewTaskView: View {
             onCreated(task.id)
         }
         dismiss()
-    }
-}
-
-/// Tree choice for New Task. Same row as My Trees: photo and bonsai name with number.
-private struct NewTaskTreePicker: View {
-    @Environment(DemoLibrary.self) private var library
-    @Environment(\.dismiss) private var dismiss
-
-    @Binding var treeID: UUID?
-    @State private var searchText = ""
-
-    private var trees: [Tree] {
-        let needle = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matched = library.myTrees.filter { tree in
-            needle.isEmpty
-                || tree.botanicalName.localizedStandardContains(needle)
-                || tree.bonsaiName.localizedStandardContains(needle)
-                || tree.nickname.localizedStandardContains(needle)
-                || tree.notes.localizedStandardContains(needle)
-        }
-        return matched.sorted { lhs, rhs in
-            let order = sortKey(lhs).localizedStandardCompare(sortKey(rhs))
-            if order != .orderedSame { return order == .orderedAscending }
-            return MobileTreePresentation.bonsaiNameLine(for: lhs)
-                .localizedStandardCompare(MobileTreePresentation.bonsaiNameLine(for: rhs))
-                == .orderedAscending
-        }
-    }
-
-    private func sortKey(_ tree: Tree) -> String {
-        let botanical = MobileTreePresentation.botanicalLine(for: tree)
-        return botanical.isEmpty ? MobileTreePresentation.title(for: tree) : botanical
-    }
-
-    var body: some View {
-        List {
-            if library.myTrees.isEmpty {
-                ContentUnavailableView {
-                    Label("No trees", systemImage: "leaf")
-                }
-                .listRowBackground(Color.clear)
-            } else if trees.isEmpty {
-                Text("No trees")
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-                    .listRowBackground(BonsaiWorldColors.surface)
-            } else {
-                ForEach(trees) { tree in
-                    Button {
-                        treeID = tree.id
-                        dismiss()
-                    } label: {
-                        HStack(alignment: .center, spacing: FaloSpacing.small) {
-                            TreeRowView(tree: tree)
-                            if tree.id == treeID {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(BonsaiWorldColors.accent)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    .listRowBackground(BonsaiWorldColors.surface)
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(BonsaiWorldColors.canvas)
-        .navigationTitle("Select Tree")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, prompt: "Search")
     }
 }
 

@@ -35,6 +35,10 @@ struct AddWorkSheet: View {
     @State private var errorMessage: String?
     @State private var newFertilizerDraft: FertilizerTypeDraft?
     @State private var wireCheckPrompt: WireCheckPrompt?
+    @State private var draftSaveTask: Task<Void, Never>?
+    @State private var didRestoreFormDraft = false
+
+    private var formDraftKey: String { "add-work-\(treeID.uuidString)" }
 
     init(
         treeID: UUID,
@@ -146,7 +150,10 @@ struct AddWorkSheet: View {
 
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button("Cancel") {
+                    clearFormDraft()
+                    dismiss()
+                }
                     .keyboardShortcut(.cancelAction)
                 Button("Save Work") { save() }
                     .keyboardShortcut(.defaultAction)
@@ -163,10 +170,22 @@ struct AddWorkSheet: View {
             }
         }
         .onAppear {
+            if !didRestoreFormDraft {
+                restoreFormDraftIfNeeded()
+                didRestoreFormDraft = true
+            }
             guard !didLoadSoil else { return }
-            soilMixID = treeService.getTree(id: treeID)?.soilMixID
+            if soilMixID == nil {
+                soilMixID = treeService.getTree(id: treeID)?.soilMixID
+            }
             didLoadSoil = true
         }
+        .onChange(of: notes) { _, _ in scheduleFormDraftSave() }
+        .onChange(of: workTypeID) { _, _ in scheduleFormDraftSave() }
+        .onChange(of: performedAt) { _, _ in scheduleFormDraftSave() }
+        .onChange(of: fertilizerTypeID) { _, _ in scheduleFormDraftSave() }
+        .onChange(of: soilMixID) { _, _ in scheduleFormDraftSave() }
+        .saveWhenLibraryCloses { flushFormDraftNow() }
         .sheet(item: $wireCheckPrompt) { prompt in
             WireCheckReminderSheet(
                 treeID: prompt.treeID,
@@ -192,6 +211,7 @@ struct AddWorkSheet: View {
             if isRepotting {
                 applyRepotToTree()
             }
+            clearFormDraft()
             onSave(record)
             if isWiringWork {
                 wireCheckPrompt = WireCheckPrompt(treeID: treeID, wiredOn: performedAt)
@@ -201,6 +221,47 @@ struct AddWorkSheet: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func scheduleFormDraftSave() {
+        draftSaveTask?.cancel()
+        draftSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            FormDraftStore.save(makeFormDraftPayload(), key: formDraftKey)
+        }
+    }
+
+    private func flushFormDraftNow() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        FormDraftStore.save(makeFormDraftPayload(), key: formDraftKey)
+    }
+
+    private func makeFormDraftPayload() -> AddWorkFormDraftPayload {
+        AddWorkFormDraftPayload(
+            workTypeID: workTypeID,
+            performedAt: performedAt,
+            notes: notes,
+            fertilizerTypeID: fertilizerTypeID,
+            soilMixID: soilMixID
+        )
+    }
+
+    private func clearFormDraft() {
+        draftSaveTask?.cancel()
+        FormDraftStore.clear(key: formDraftKey)
+    }
+
+    private func restoreFormDraftIfNeeded() {
+        guard let draft = FormDraftStore.load(AddWorkFormDraftPayload.self, key: formDraftKey) else {
+            return
+        }
+        if workTypeID == nil { workTypeID = draft.workTypeID }
+        performedAt = draft.performedAt
+        notes = draft.notes
+        if fertilizerTypeID == nil { fertilizerTypeID = draft.fertilizerTypeID }
+        soilMixID = draft.soilMixID ?? soilMixID
     }
 
     /// Writes the tree's soil mix and last-repotted date, then moves the spring schedule.

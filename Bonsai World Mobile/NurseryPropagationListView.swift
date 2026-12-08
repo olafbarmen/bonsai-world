@@ -105,24 +105,22 @@ struct NurseryPropagationListView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(BonsaiWorldColors.canvas)
     }
 
     private func projectLink(_ project: NurseryPropagationProject) -> some View {
         NavigationLink(value: MobileRoute.nurseryPropagationProject(project.id)) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(project.botanicalName)
-                    .font(FaloTypography.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                Text("\(project.quantity) · \(project.stage.title(for: project.kind)) · \(project.projectCode)")
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-            }
+            MobileBrowseCard(
+                title: project.botanicalName.isEmpty ? project.projectCode : project.botanicalName,
+                subtitle: project.projectCode,
+                detail: "\(project.stage.title(for: project.kind)) · Quantity \(project.quantity)",
+                imageID: project.imageIDs.last,
+                placeholderSystemImage: project.kind.systemImage
+            )
         }
-        .listRowBackground(BonsaiWorldColors.surface)
+        .mobileTreeListRow()
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Delete", role: .destructive) {
                 projectPendingDelete = project.id

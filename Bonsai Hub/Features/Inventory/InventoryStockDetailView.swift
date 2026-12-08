@@ -26,7 +26,7 @@ struct InventoryStockDetailView: View {
         return item
     }
 
-    private var isEditing: Bool { draft != nil }
+    private var isEditing: Bool { appState.inventoryStockDetailInteractionMode.isEditing }
 
     var body: some View {
         Group {
@@ -42,9 +42,22 @@ struct InventoryStockDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(BonsaiWorldColors.canvas)
+        .onAppear {
+            consumePendingEdit()
+        }
         .onChange(of: appState.selectedInventoryStockID) { _, _ in
             draft = nil
             selectedPhotoID = nil
+            appState.inventoryStockDetailInteractionMode = .viewing
+            consumePendingEdit()
+        }
+        .onChange(of: appState.pendingInventoryStockEditID) { _, _ in
+            consumePendingEdit()
+        }
+        .onChange(of: appState.pendingInventoryStockQuickAction) { _, request in
+            guard let request else { return }
+            handle(request.command)
+            appState.clearPendingInventoryStockQuickAction()
         }
         .alert("Could Not Update Stock", isPresented: Binding(
             get: { errorMessage != nil },
@@ -54,28 +67,57 @@ struct InventoryStockDetailView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+        .confirmationDialog(
+            "Delete stock line?",
+            isPresented: Binding(
+                get: { appState.wantsConfirmDeleteInventoryStock },
+                set: { appState.wantsConfirmDeleteInventoryStock = $0 }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                confirmDelete()
+            }
+            Button("Cancel", role: .cancel) {
+                appState.wantsConfirmDeleteInventoryStock = false
+            }
+        } message: {
+            Text("Removes this line from inventory. Photos stay in the library.")
+        }
+    }
+
+    private var catalogTypeOptions: [(id: UUID, name: String)] {
+        switch kind {
+        case .wire:
+            return referenceData.wire.filter(\.isActive).sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }.map { ($0.id, $0.name) }
+        case .tool:
+            return referenceData.tools.filter(\.isActive).sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }.map { ($0.id, $0.name) }
+        case .chemical:
+            return referenceData.chemicals.filter(\.isActive).sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }.map { ($0.id, $0.name) }
+        case .fertilizer:
+            return referenceData.fertilizerTypes.filter(\.isActive).sorted {
+                $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+            }.map { ($0.id, $0.displayName) }
+        case .consumable:
+            return referenceData.consumables.filter(\.isActive).sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }.map { ($0.id, $0.name) }
+        }
     }
 
     @ViewBuilder
     private func content(for item: InventoryStockItem) -> some View {
-        let title = InventoryStockPresentation.title(for: item, referenceData: referenceData)
         let displayed = draft ?? item
+        let title = InventoryStockPresentation.title(for: displayed, referenceData: referenceData)
 
         ScrollView {
             VStack(alignment: .leading, spacing: FaloSpacing.medium) {
-                HStack {
-                    if isEditing {
-                        Button("Cancel") { draft = nil }
-                            .buttonStyle(.borderless)
-                        Spacer()
-                        Button("Save") { save() }
-                            .buttonStyle(.borderless)
-                    } else {
-                        Spacer()
-                        Button("Edit") { draft = item }
-                            .buttonStyle(.borderless)
-                    }
-                }
                 identity(title: title, item: displayed, liveItem: item)
                 inventory(displayed)
             }
@@ -105,9 +147,18 @@ struct InventoryStockDetailView: View {
                 }
             )
 
-            DetailLabeledRow(label: kind.usesCatalog ? "Type" : "Name", value: title)
             if isEditing, var draft {
-                if !kind.usesCatalog {
+                if kind.usesCatalog {
+                    Picker("Type", selection: Binding(
+                        get: { draft.catalogItemID },
+                        set: { draft.catalogItemID = $0; self.draft = draft }
+                    )) {
+                        Text("Select from catalog").tag(Optional<UUID>.none)
+                        ForEach(catalogTypeOptions, id: \.id) { option in
+                            Text(option.name).tag(Optional(option.id))
+                        }
+                    }
+                } else {
                     TextField("Name", text: Binding(
                         get: { draft.name },
                         set: { draft.name = $0; self.draft = draft }
@@ -127,6 +178,7 @@ struct InventoryStockDetailView: View {
                 ), axis: .vertical)
                 .lineLimit(2...5)
             } else {
+                DetailLabeledRow(label: kind.usesCatalog ? "Type" : "Name", value: title)
                 DetailLabeledRow(label: "Brand", value: item.brand)
                 DetailLabeledRow(label: "Supplier", value: item.supplier)
                 DetailLabeledRow(label: "Notes", value: item.notes)
@@ -139,56 +191,85 @@ struct InventoryStockDetailView: View {
         DetailCard(title: "Inventory") {
             if isEditing, var draft {
                 if kind == .wire {
-                    Picker("Roll size", selection: Binding(
-                        get: { draft.wireRollSize },
-                        set: { draft.wireRollSize = $0; self.draft = draft }
-                    )) {
-                        ForEach(InventoryWireRollSize.allCases) { size in
-                            Text(size.title).tag(Optional(size))
+                    inventoryLabeledPicker("Roll size") {
+                        Picker("Roll size", selection: Binding(
+                            get: { draft.wireRollSize },
+                            set: { draft.wireRollSize = $0; self.draft = draft }
+                        )) {
+                            ForEach(InventoryWireRollSize.allCases) { size in
+                                Text(size.title).tag(Optional(size))
+                            }
                         }
+                        .labelsHidden()
                     }
-                    TextField("Rolls", value: Binding(
-                        get: { draft.quantity },
-                        set: { draft.quantity = $0; self.draft = draft }
-                    ), format: .number)
-                    TextField("Minimum rolls", value: Binding(
-                        get: { draft.minimumQuantity },
-                        set: { draft.minimumQuantity = $0; self.draft = draft }
-                    ), format: .number)
+                    DetailEditableNumberRow(
+                        label: "Rolls",
+                        value: Binding(
+                            get: { draft.quantity },
+                            set: { draft.quantity = $0; self.draft = draft }
+                        ),
+                        help: "How many rolls you have of this size"
+                    )
+                    DetailEditableNumberRow(
+                        label: "Minimum rolls",
+                        value: Binding(
+                            get: { draft.minimumQuantity },
+                            set: { draft.minimumQuantity = $0; self.draft = draft }
+                        ),
+                        help: "Low-stock warning when rolls fall below this"
+                    )
                 } else if kind == .fertilizer {
-                    Picker("Unit", selection: Binding(
-                        get: { draft.fertilizerQuantityUnit },
-                        set: { draft.fertilizerQuantityUnit = $0; self.draft = draft }
-                    )) {
-                        ForEach(InventoryFertilizerQuantityUnit.allCases) { unit in
-                            Text(unit.title).tag(Optional(unit))
+                    inventoryLabeledPicker("Unit") {
+                        Picker("Unit", selection: Binding(
+                            get: { draft.fertilizerQuantityUnit },
+                            set: { draft.fertilizerQuantityUnit = $0; self.draft = draft }
+                        )) {
+                            ForEach(InventoryFertilizerQuantityUnit.allCases) { unit in
+                                Text(unit.title).tag(Optional(unit))
+                            }
                         }
+                        .labelsHidden()
                     }
-                    TextField("Quantity", value: Binding(
-                        get: { draft.quantity },
-                        set: { draft.quantity = $0; self.draft = draft }
-                    ), format: .number)
-                    TextField("Minimum quantity", value: Binding(
-                        get: { draft.minimumQuantity },
-                        set: { draft.minimumQuantity = $0; self.draft = draft }
-                    ), format: .number)
+                    DetailEditableNumberRow(
+                        label: "Quantity",
+                        value: Binding(
+                            get: { draft.quantity },
+                            set: { draft.quantity = $0; self.draft = draft }
+                        ),
+                        help: "Total amount you have in the unit above (e.g. 5 for a 5 kg bag)"
+                    )
+                    DetailEditableNumberRow(
+                        label: "Minimum quantity",
+                        value: Binding(
+                            get: { draft.minimumQuantity },
+                            set: { draft.minimumQuantity = $0; self.draft = draft }
+                        ),
+                        help: "Low-stock warning when quantity falls below this"
+                    )
                 } else {
-                    TextField("Quantity", value: Binding(
-                        get: { draft.quantity },
-                        set: { draft.quantity = $0; self.draft = draft }
-                    ), format: .number)
-                    TextField("Minimum quantity", value: Binding(
-                        get: { draft.minimumQuantity },
-                        set: { draft.minimumQuantity = $0; self.draft = draft }
-                    ), format: .number)
+                    DetailEditableNumberRow(
+                        label: "Quantity",
+                        value: Binding(
+                            get: { draft.quantity },
+                            set: { draft.quantity = $0; self.draft = draft }
+                        )
+                    )
+                    DetailEditableNumberRow(
+                        label: "Minimum quantity",
+                        value: Binding(
+                            get: { draft.minimumQuantity },
+                            set: { draft.minimumQuantity = $0; self.draft = draft }
+                        ),
+                        help: "Low-stock warning when quantity falls below this"
+                    )
                 }
-                TextField(
-                    "\(draft.resolvedUnitPriceFieldLabel) (\(appSettings.currency.code))",
+                DetailEditableNumberRow(
+                    label: "\(draft.resolvedUnitPriceFieldLabel) (\(appSettings.currency.code))",
                     value: Binding(
                         get: { draft.unitPrice ?? 0 },
                         set: { draft.unitPrice = $0 == 0 ? nil : $0; self.draft = draft }
                     ),
-                    format: .number
+                    help: "Optional unit price for stock value"
                 )
             } else if kind == .wire {
                 DetailLabeledRow(label: "Roll size", value: item.wireRollSize?.title ?? "")
@@ -275,12 +356,73 @@ struct InventoryStockDetailView: View {
         selectedPhotoID = asset.id
     }
 
-    private func save() {
-        guard let draft else { return }
+    private func inventoryLabeledPicker<Content: View>(
+        _ label: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+            Text(label)
+                .font(FaloCardTypography.fieldLabel)
+                .foregroundStyle(.secondary)
+            content()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
+
+    private func consumePendingEdit() {
+        guard let pending = appState.pendingInventoryStockEditID,
+              let item,
+              item.id == pending
+        else { return }
+        beginEditing(item)
+        appState.clearPendingInventoryStockEdit()
+    }
+
+    private func handle(_ command: StockDetailQuickActionCommand) {
+        switch command {
+        case .edit:
+            guard let item else { return }
+            beginEditing(item)
+        case .finish:
+            finishEditing()
+        }
+    }
+
+    private func beginEditing(_ item: InventoryStockItem) {
+        draft = item
+        appState.inventoryStockDetailInteractionMode = .editing
+    }
+
+    private func finishEditing() {
+        guard let draft else {
+            appState.inventoryStockDetailInteractionMode = .viewing
+            return
+        }
         do {
             _ = try inventoryStock.updateItem(draft)
             self.draft = nil
+            appState.inventoryStockDetailInteractionMode = .viewing
         } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func confirmDelete() {
+        guard let id = appState.selectedInventoryStockID else {
+            appState.wantsConfirmDeleteInventoryStock = false
+            return
+        }
+        do {
+            try inventoryStock.deleteItem(id: id)
+            draft = nil
+            selectedPhotoID = nil
+            appState.selectedInventoryStockID = nil
+            appState.pendingInventoryStockEditID = nil
+            appState.inventoryStockDetailInteractionMode = .viewing
+            appState.wantsConfirmDeleteInventoryStock = false
+        } catch {
+            appState.wantsConfirmDeleteInventoryStock = false
             errorMessage = error.localizedDescription
         }
     }

@@ -112,6 +112,8 @@ struct TreeListView: View {
     @State private var listPopulation: TreeListPopulation = .myTrees
     /// Filters the visible table (bonsai name, botanical name, nickname).
     @State private var searchText = ""
+    /// Column + Genus AND filters (toolbar Filter menu).
+    @State private var columnFilters = TreeListColumnFilters()
 
     private enum TreeListPopulation: Hashable {
         case myTrees
@@ -124,6 +126,24 @@ struct TreeListView: View {
 
     private var hasActiveSearch: Bool {
         !trimmedSearch.isEmpty
+    }
+
+    private var hasActiveColumnFilters: Bool {
+        columnFilters.isActive
+    }
+
+    private var hasActiveListRefinement: Bool {
+        hasActiveSearch || hasActiveColumnFilters
+    }
+
+    private var listRefinementEmptyMessage: String {
+        if hasActiveSearch, hasActiveColumnFilters {
+            return "Nothing matches this search and filter."
+        }
+        if hasActiveSearch {
+            return "Nothing matches “\(trimmedSearch)”."
+        }
+        return "Nothing matches this filter."
     }
 
     var body: some View {
@@ -170,29 +190,367 @@ struct TreeListView: View {
         .padding(.horizontal, FaloSpacing.small)
     }
 
-    /// Same rhythm as Species Library — lupp + plain field above the table.
+    /// Same rhythm as Species Library — lupp + plain field above the table, Filter beside Search.
     private var listSearchField: some View {
-        HStack(spacing: FaloSpacing.small) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(BonsaiWorldColors.textTertiary)
-                .accessibilityHidden(true)
-            TextField("Search", text: $searchText)
-                .textFieldStyle(.plain)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Search")
-            if hasActiveSearch {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(BonsaiWorldColors.textTertiary)
+        VStack(alignment: .leading, spacing: FaloSpacing.small) {
+            HStack(spacing: FaloSpacing.small) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(BonsaiWorldColors.textTertiary)
+                    .accessibilityHidden(true)
+                TextField("Search", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    .accessibilityLabel("Search")
+                if hasActiveSearch {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(BonsaiWorldColors.textTertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+
+                listFilterMenu
+            }
+
+            if hasActiveColumnFilters {
+                columnFilterChipBar
             }
         }
         .padding(.horizontal, FaloSpacing.xLarge)
         .padding(.bottom, FaloSpacing.medium)
+    }
+
+    private var listFilterMenu: some View {
+        Menu {
+            columnFilterMenus
+            Divider()
+            Button("Clear Filters") {
+                columnFilters.clear()
+            }
+            .disabled(!hasActiveColumnFilters)
+        } label: {
+            Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Filter")
+        .help("Filter by Genus and list columns")
+    }
+
+    @ViewBuilder
+    private var columnFilterMenus: some View {
+        filterIDMenu(
+            title: "Genus",
+            selection: $columnFilters.genusID,
+            options: filterGenusOptions
+        )
+        filterStringMenu(
+            title: "Botanical Name",
+            selection: $columnFilters.botanicalName,
+            options: filterBotanicalNameOptions
+        )
+        if scope == .yamadoriNursery || scope == .yamadoriTransferred {
+            filterStringMenu(
+                title: "Trip",
+                selection: $columnFilters.tripName,
+                options: filterTripNameOptions
+            )
+        }
+        filterIntMenu(
+            title: "Age",
+            selection: $columnFilters.ageYears,
+            options: filterAgeOptions,
+            label: { "\($0)" }
+        )
+        filterIDMenu(
+            title: "Style",
+            selection: $columnFilters.styleID,
+            options: filterStyleOptions
+        )
+        filterIDMenu(
+            title: "Tree Stage",
+            selection: $columnFilters.treeStageID,
+            options: filterTreeStageOptions
+        )
+        filterIDMenu(
+            title: "Location",
+            selection: $columnFilters.locationID,
+            options: filterLocationOptions
+        )
+        filterStringMenu(
+            title: "Pot",
+            selection: $columnFilters.potName,
+            options: filterPotNameOptions
+        )
+        filterIntMenu(
+            title: "Acquisition",
+            selection: $columnFilters.acquisitionYear,
+            options: filterAcquisitionYearOptions,
+            label: { "\($0)" }
+        )
+        filterIntMenu(
+            title: "Last Repot",
+            selection: $columnFilters.lastRepotYear,
+            options: filterLastRepotYearOptions,
+            label: { "\($0)" }
+        )
+    }
+
+    private var columnFilterChipBar: some View {
+        FilterChipBar {
+            if let genusID = columnFilters.genusID,
+               let name = referenceData.genus(id: genusID)?.name {
+                FilterChip(title: "Genus: \(name)", isSelected: true) {
+                    columnFilters.genusID = nil
+                }
+            }
+            if let botanicalName = columnFilters.botanicalName {
+                FilterChip(title: "Botanical Name: \(botanicalName)", isSelected: true) {
+                    columnFilters.botanicalName = nil
+                }
+            }
+            if let tripName = columnFilters.tripName {
+                FilterChip(title: "Trip: \(tripName)", isSelected: true) {
+                    columnFilters.tripName = nil
+                }
+            }
+            if let ageYears = columnFilters.ageYears {
+                FilterChip(title: "Age: \(ageYears)", isSelected: true) {
+                    columnFilters.ageYears = nil
+                }
+            }
+            if let styleID = columnFilters.styleID,
+               let name = referenceData.style(id: styleID)?.name {
+                FilterChip(title: "Style: \(name)", isSelected: true) {
+                    columnFilters.styleID = nil
+                }
+            }
+            if let treeStageID = columnFilters.treeStageID,
+               let name = referenceData.treeStage(id: treeStageID)?.name {
+                FilterChip(title: "Tree Stage: \(name)", isSelected: true) {
+                    columnFilters.treeStageID = nil
+                }
+            }
+            if let locationID = columnFilters.locationID,
+               let name = referenceData.location(id: locationID)?.name {
+                FilterChip(title: "Location: \(name)", isSelected: true) {
+                    columnFilters.locationID = nil
+                }
+            }
+            if let potName = columnFilters.potName {
+                FilterChip(title: "Pot: \(potName)", isSelected: true) {
+                    columnFilters.potName = nil
+                }
+            }
+            if let year = columnFilters.acquisitionYear {
+                FilterChip(title: "Acquisition: \(year)", isSelected: true) {
+                    columnFilters.acquisitionYear = nil
+                }
+            }
+            if let year = columnFilters.lastRepotYear {
+                FilterChip(title: "Last Repot: \(year)", isSelected: true) {
+                    columnFilters.lastRepotYear = nil
+                }
+            }
+        }
+        .padding(.horizontal, -FaloSpacing.small)
+    }
+
+    private func filterIDMenu(
+        title: String,
+        selection: Binding<UUID?>,
+        options: [(id: UUID, name: String)]
+    ) -> some View {
+        Menu(title) {
+            Button {
+                selection.wrappedValue = nil
+            } label: {
+                filterChoiceLabel("Any", isSelected: selection.wrappedValue == nil)
+            }
+            if !options.isEmpty {
+                Divider()
+                ForEach(options, id: \.id) { option in
+                    Button {
+                        selection.wrappedValue = option.id
+                    } label: {
+                        filterChoiceLabel(option.name, isSelected: selection.wrappedValue == option.id)
+                    }
+                }
+            }
+        }
+    }
+
+    private func filterStringMenu(
+        title: String,
+        selection: Binding<String?>,
+        options: [String]
+    ) -> some View {
+        Menu(title) {
+            Button {
+                selection.wrappedValue = nil
+            } label: {
+                filterChoiceLabel("Any", isSelected: selection.wrappedValue == nil)
+            }
+            if !options.isEmpty {
+                Divider()
+                ForEach(options, id: \.self) { option in
+                    Button {
+                        selection.wrappedValue = option
+                    } label: {
+                        filterChoiceLabel(option, isSelected: selection.wrappedValue == option)
+                    }
+                }
+            }
+        }
+    }
+
+    private func filterIntMenu(
+        title: String,
+        selection: Binding<Int?>,
+        options: [Int],
+        label: @escaping (Int) -> String
+    ) -> some View {
+        Menu(title) {
+            Button {
+                selection.wrappedValue = nil
+            } label: {
+                filterChoiceLabel("Any", isSelected: selection.wrappedValue == nil)
+            }
+            if !options.isEmpty {
+                Divider()
+                ForEach(options, id: \.self) { option in
+                    Button {
+                        selection.wrappedValue = option
+                    } label: {
+                        filterChoiceLabel(label(option), isSelected: selection.wrappedValue == option)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func filterChoiceLabel(_ title: String, isSelected: Bool) -> some View {
+        if isSelected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
+    }
+
+    /// Trees in the active population before Search / column filters — option lists stay stable.
+    private var filterSourceTrees: [Tree] {
+        if canShowFormerPopulation, listPopulation == .formerTrees {
+            return scopedFormerTrees
+        }
+        return scopedInCareTrees
+    }
+
+    private var filterGenusOptions: [(id: UUID, name: String)] {
+        uniqueNamedOptions(ids: filterSourceTrees.compactMap(\.genusID)) { id in
+            referenceData.genus(id: id)?.name
+        }
+    }
+
+    private var filterBotanicalNameOptions: [String] {
+        Array(
+            Set(
+                filterSourceTrees
+                    .map { $0.botanicalName.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+            )
+        )
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private var filterTripNameOptions: [String] {
+        Array(
+            Set(
+                filterSourceTrees
+                    .map { listTripTitle(for: $0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty && $0 != FaloDisplayValue.empty }
+            )
+        )
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private var filterAgeOptions: [Int] {
+        Array(Set(filterSourceTrees.compactMap { $0.ageInWholeYears() })).sorted()
+    }
+
+    private var filterStyleOptions: [(id: UUID, name: String)] {
+        uniqueNamedOptions(ids: filterSourceTrees.compactMap(\.styleID)) { id in
+            referenceData.style(id: id)?.name
+        }
+    }
+
+    private var filterTreeStageOptions: [(id: UUID, name: String)] {
+        uniqueNamedOptions(ids: filterSourceTrees.compactMap(\.treeStageID)) { id in
+            referenceData.treeStage(id: id)?.name
+        }
+    }
+
+    private var filterLocationOptions: [(id: UUID, name: String)] {
+        uniqueNamedOptions(ids: filterSourceTrees.map(\.locationID)) { id in
+            referenceData.location(id: id)?.name
+        }
+    }
+
+    private var filterPotNameOptions: [String] {
+        Array(
+            Set(
+                filterSourceTrees.compactMap { tree -> String? in
+                    let name = TreeListRow.resolvePotName(
+                        tree: tree,
+                        referenceData: referenceData,
+                        potService: potService
+                    )
+                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return (trimmed.isEmpty || trimmed == FaloDisplayValue.empty) ? nil : trimmed
+                }
+            )
+        )
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private var filterAcquisitionYearOptions: [Int] {
+        Array(
+            Set(
+                filterSourceTrees.compactMap { tree -> Int? in
+                    tree.acquisitionDate.map { Calendar.current.component(.year, from: $0) }
+                }
+            )
+        )
+        .sorted(by: >)
+    }
+
+    private var filterLastRepotYearOptions: [Int] {
+        Array(
+            Set(
+                filterSourceTrees.compactMap { tree -> Int? in
+                    TreeListRow.resolveLastRepotDate(tree: tree, workService: workService)
+                        .map { Calendar.current.component(.year, from: $0) }
+                }
+            )
+        )
+        .sorted(by: >)
+    }
+
+    private func uniqueNamedOptions(
+        ids: [UUID],
+        name: (UUID) -> String?
+    ) -> [(id: UUID, name: String)] {
+        var seen = Set<UUID>()
+        var options: [(id: UUID, name: String)] = []
+        for id in ids where seen.insert(id).inserted {
+            let trimmed = name(id)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !trimmed.isEmpty else { continue }
+            options.append((id, trimmed))
+        }
+        return options.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// Same chrome as Tree Detail Overview/Shaping (label + fixed-width segments).
@@ -259,8 +617,8 @@ struct TreeListView: View {
                     subtitle: scope.formerSectionSubtitle,
                     rows: sortedFormerRows,
                     selection: $formerSelection,
-                    emptyMessage: hasActiveSearch
-                        ? "Nothing matches “\(trimmedSearch)”."
+                    emptyMessage: hasActiveListRefinement
+                        ? listRefinementEmptyMessage
                         : "No former trees yet."
                 )
             } else {
@@ -269,8 +627,8 @@ struct TreeListView: View {
                     subtitle: nil,
                     rows: sortedInCareRows,
                     selection: $inCareSelection,
-                    emptyMessage: hasActiveSearch
-                        ? "Nothing matches “\(trimmedSearch)”."
+                    emptyMessage: hasActiveListRefinement
+                        ? listRefinementEmptyMessage
                         : (appState.selectedSection == .shaping
                             ? "Open an existing tree and use Create Task in its Shaping box."
                             : scope.emptyInCareMessage)
@@ -404,6 +762,9 @@ struct TreeListView: View {
             }
         }
         if !tree.isInCare {
+            Button("Edit Disposal") {
+                performTreeQuickAction(.editTree, treeID: tree.id)
+            }
             Button("Return to My Trees") {
                 performTreeQuickAction(.returnToCare, treeID: tree.id)
             }
@@ -668,6 +1029,7 @@ struct TreeListView: View {
                     tripName: listTripTitle(for: $0)
                 )
             }
+            .filter(rowMatchesColumnFilters)
     }
 
     private var formerRows: [TreeListRow] {
@@ -683,6 +1045,17 @@ struct TreeListView: View {
                     tripName: listTripTitle(for: $0)
                 )
             }
+            .filter(rowMatchesColumnFilters)
+    }
+
+    private func rowMatchesColumnFilters(_ row: TreeListRow) -> Bool {
+        TreeListColumnFilterMatching.matches(
+            tree: row.tree,
+            tripName: row.tripName,
+            potName: row.potName,
+            lastRepotDate: row.lastRepotDate,
+            filters: columnFilters
+        )
     }
 
     private func treeMatchesSearch(_ tree: Tree) -> Bool {
@@ -811,6 +1184,7 @@ private struct TreeListRow: Identifiable, Sendable {
     let ageYears: Int
     let ageLabel: String
     let acquisitionYear: Int
+    let lastRepotDate: Date?
     let lastRepotLabel: String
 
     var id: Tree.ID { tree.id }
@@ -850,7 +1224,10 @@ private struct TreeListRow: Identifiable, Sendable {
         } else {
             acquisitionYear = Int.max
         }
-        if let date = workService.lastCompletedRepottingDate(for: tree.id) {
+        // Last known on the tree is enough for this column — Plan next is only for the Task.
+        let resolvedLastRepot = Self.resolveLastRepotDate(tree: tree, workService: workService)
+        lastRepotDate = resolvedLastRepot
+        if let date = resolvedLastRepot {
             lastRepotLabel = date.formatted(date: .abbreviated, time: .omitted)
         } else {
             lastRepotLabel = FaloDisplayValue.empty
@@ -858,7 +1235,23 @@ private struct TreeListRow: Identifiable, Sendable {
     }
 
     @MainActor
-    private static func resolvePotName(
+    static func resolveLastRepotDate(tree: Tree, workService: WorkService) -> Date? {
+        let fromTree = tree.lastRepottedDate
+        let fromWork = workService.lastCompletedRepottingDate(for: tree.id)
+        switch (fromTree, fromWork) {
+        case let (treeDate?, workDate?):
+            return max(treeDate, workDate)
+        case let (treeDate?, nil):
+            return treeDate
+        case let (nil, workDate?):
+            return workDate
+        case (nil, nil):
+            return nil
+        }
+    }
+
+    @MainActor
+    static func resolvePotName(
         tree: Tree,
         referenceData: ReferenceDataService,
         potService: PotService

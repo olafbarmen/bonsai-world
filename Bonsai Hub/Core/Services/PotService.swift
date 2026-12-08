@@ -28,6 +28,9 @@ final class PotService {
     /// Observable snapshot of all pots. Refreshed after every mutating call.
     private(set) var pots: [Pot]
 
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
+
     init(repository: any PotRepository, treeService: TreeService) {
         self.repository = repository
         self.treeService = treeService
@@ -89,14 +92,17 @@ final class PotService {
             potTypeID: draft.potTypeID,
             brandID: draft.brandID,
             makerID: draft.makerID,
+            countryOrigin: draft.countryOrigin.trimmingCharacters(in: .whitespacesAndNewlines),
             material: draft.material.trimmingCharacters(in: .whitespacesAndNewlines),
             glaze: draft.glaze.trimmingCharacters(in: .whitespacesAndNewlines),
+            color: draft.color.trimmingCharacters(in: .whitespacesAndNewlines),
             shape: draft.shape.trimmingCharacters(in: .whitespacesAndNewlines),
             lengthMillimetres: draft.lengthMillimetres,
             widthMillimetres: draft.widthMillimetres,
             heightMillimetres: draft.heightMillimetres,
             diameterMillimetres: draft.diameterMillimetres,
             condition: draft.condition.trimmingCharacters(in: .whitespacesAndNewlines),
+            frostResistance: draft.frostResistance,
             purchaseDate: draft.purchaseDate,
             purchasePrice: draft.purchasePrice,
             purchaseSellerName: draft.purchaseSellerName.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -113,6 +119,7 @@ final class PotService {
     func createPot(_ pot: Pot) throws -> Pot {
         let created = try repository.createPot(pot)
         reload()
+        noteCloudKitChange(id: created.id)
         return created
     }
 
@@ -131,6 +138,7 @@ final class PotService {
         updated.modifiedDate = .now
         let saved = try repository.updatePot(updated)
         reload()
+        noteCloudKitChange(id: saved.id)
         return saved
     }
 
@@ -146,6 +154,7 @@ final class PotService {
         pot.brandID = draft.brandID
         pot.makerID = draft.makerID
         pot.generationPeriod = draft.generationPeriod.trimmingCharacters(in: .whitespacesAndNewlines)
+        pot.countryOrigin = draft.countryOrigin.trimmingCharacters(in: .whitespacesAndNewlines)
         pot.madeYear = draft.madeYear
         pot.estimatedFromYear = draft.estimatedFromYear
         pot.estimatedToYear = draft.estimatedToYear
@@ -153,14 +162,17 @@ final class PotService {
         pot.datingNotes = draft.datingNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         pot.material = draft.material.trimmingCharacters(in: .whitespacesAndNewlines)
         pot.glaze = draft.glaze.trimmingCharacters(in: .whitespacesAndNewlines)
+        pot.color = draft.color.trimmingCharacters(in: .whitespacesAndNewlines)
         pot.shape = draft.shape.trimmingCharacters(in: .whitespacesAndNewlines)
         pot.lengthMillimetres = draft.lengthMillimetres
         pot.widthMillimetres = draft.widthMillimetres
         pot.heightMillimetres = draft.heightMillimetres
         pot.diameterMillimetres = draft.diameterMillimetres
         pot.condition = draft.condition.trimmingCharacters(in: .whitespacesAndNewlines)
+        pot.frostResistance = draft.frostResistance
         pot.purchaseDate = draft.purchaseDate
         pot.purchasePrice = draft.purchasePrice
+        pot.currentValue = draft.currentValue
         pot.purchaseSellerName = draft.purchaseSellerName.trimmingCharacters(in: .whitespacesAndNewlines)
         pot.purchaseNotes = draft.purchaseNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         pot.notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -182,6 +194,56 @@ final class PotService {
         }
         try repository.deletePot(id: id)
         reload()
+        noteCloudKitChange(id: id, deleted: true)
+    }
+
+    /// Merges Pots from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.
+    func applyRemotePots(upserts: [Pot], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            reload()
+        }
+        let obsolete = LibraryCloudKitSchema.obsoletePotIDs
+        for id in Set(deletedIDs).union(obsolete) where repository.getPot(id: id) != nil {
+            try? repository.deletePot(id: id)
+        }
+        for remote in upserts where !obsolete.contains(remote.id) {
+            if let local = repository.getPot(id: remote.id) {
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                _ = try? repository.updatePot(remote)
+            } else {
+                _ = try? repository.createPot(remote)
+            }
+        }
+    }
+
+    private func noteCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalPot(id: id, deleted: deleted)
+    }
+
+    /// Bumps `modifiedDate` on every local pot so a one-shot CloudKit resync re-uploads them all
+    /// (including pots that never left this Mac). Does not enqueue — the sync engine bulk-enqueues after.
+    func bumpAllModifiedDatesForCloudResync() {
+        let now = Date.now
+        var changed = false
+        for pot in pots {
+            var updated = pot
+            updated.modifiedDate = now
+            do {
+                _ = try repository.updatePot(updated)
+                changed = true
+            } catch {
+                continue
+            }
+        }
+        if changed {
+            reload()
+        }
     }
 
     // MARK: - Tree relationship

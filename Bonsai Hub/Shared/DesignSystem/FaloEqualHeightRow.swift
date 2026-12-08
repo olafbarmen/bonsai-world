@@ -11,10 +11,12 @@ import SwiftUI
 /// Lays out children in a row at the tallest child’s height.
 struct FaloEqualHeightRow<Content: View>: View {
     var spacing: CGFloat
+    /// Shares leftover width across the row so the boxes fill the pane.
+    var expandsToProposedWidth: Bool = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        FaloEqualHeightRowLayout(spacing: spacing) {
+        FaloEqualHeightRowLayout(spacing: spacing, expandsToProposedWidth: expandsToProposedWidth) {
             content()
         }
     }
@@ -22,6 +24,7 @@ struct FaloEqualHeightRow<Content: View>: View {
 
 private struct FaloEqualHeightRowLayout: Layout {
     var spacing: CGFloat
+    var expandsToProposedWidth: Bool = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
         guard !subviews.isEmpty else { return .zero }
@@ -77,6 +80,10 @@ private struct FaloEqualHeightRowLayout: Layout {
         // only if they fit; otherwise scale them down so later columns stay on-screen.
         if proposedWidth.isFinite, proposedWidth > spacingTotal {
             let available = proposedWidth - spacingTotal
+            if expandsToProposedWidth, idealsTotal > 0, idealsTotal < available {
+                let extra = (available - idealsTotal) / count
+                return ideals.map { $0 + extra }
+            }
             if idealsTotal > 0, idealsTotal <= available + 0.5 {
                 return ideals
             }

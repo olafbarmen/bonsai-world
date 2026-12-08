@@ -1129,6 +1129,23 @@ enum PruningKnowledge {
                 callouts: []
             ),
             PruningKnowledgeSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Royal Horticultural Society, “Bonsai: Growing Miniature Trees” — https://www.rhs.org.uk/plants/types/trees/bonsai. The guide emphasises that pruning varies by species and describes timing under UK conditions.",
+                    "Arnold Arboretum of Harvard University, “Bonsai & Penjing Collection Care” — https://arboretum.harvard.edu/plants/bonsai-penjing-collection-care/. This describes one collection’s maintenance procedures in Massachusetts; its timing and pruning amounts are not universal rules.",
+                    "Bonsai World presents the chapter in original wording. Pruning response depends on species, health, growth stage, climate and the purpose of the cut. General timing examples do not replace species-specific guidance or an assessment of the individual tree. Reviewed 16 November 2026."
+                ],
+                bullets: [],
+                callouts: [
+                    PruningKnowledgeCallout(
+                        id: "sources-limit",
+                        title: "Pruning is species-specific",
+                        body: "Treat dates and pruning amounts as local examples. Check how the species responds and avoid stacking major work on a stressed tree."
+                    )
+                ]
+            ),
+            PruningKnowledgeSection(
                 id: "philosophy",
                 heading: "Bonsai World philosophy",
                 paragraphs: [

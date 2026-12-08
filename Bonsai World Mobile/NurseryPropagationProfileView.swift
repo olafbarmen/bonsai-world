@@ -5,10 +5,13 @@
 //  Field Cutting / Air Layer detail — Mac NurseryPropagationDetailView fields.
 //
 
+import PhotosUI
 import SwiftUI
+import UIKit
 
 struct NurseryPropagationProfileView: View {
     @Environment(DemoLibrary.self) private var library
+    @Environment(\.dismiss) private var dismiss
 
     let projectID: UUID
 
@@ -23,8 +26,14 @@ struct NurseryPropagationProfileView: View {
     @State private var airLayerSeparationDate = Date()
     @State private var airLayerSeparationNotes = ""
     @State private var confirmFail = false
+    @State private var confirmDelete = false
     @State private var confirmAdvance = false
     @State private var isShowingTransfer = false
+    @State private var isShowingAddPhotoOptions = false
+    @State private var isPhotoPickerPresented = false
+    @State private var isShowingCamera = false
+    @State private var photoPickerItem: PhotosPickerItem?
+    @State private var confirmRemovePhoto = false
 
     private var project: NurseryPropagationProject? {
         library.nurseryPropagationProject(id: projectID)
@@ -80,6 +89,36 @@ struct NurseryPropagationProfileView: View {
                 Text(next.advanceActionTitle(for: project.kind))
             }
         }
+        .confirmationDialog("Add Photo", isPresented: $isShowingAddPhotoOptions, titleVisibility: .visible) {
+            if MobilePhotoImport.isCameraAvailable {
+                Button("Take Photo") { isShowingCamera = true }
+            }
+            Button("Choose from Photos") { isPhotoPickerPresented = true }
+            Button("Cancel", role: .cancel) {}
+        }
+        .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoPickerItem, matching: .images)
+        .onChange(of: photoPickerItem) { _, newItem in
+            guard let newItem else { return }
+            Task { await importPickedItem(newItem) }
+        }
+        .fullScreenCover(isPresented: $isShowingCamera) {
+            MobileCameraPicker(
+                onImage: { image in
+                    isShowingCamera = false
+                    importCameraImage(image)
+                },
+                onCancel: { isShowingCamera = false }
+            )
+            .ignoresSafeArea()
+        }
+        .confirmationDialog("Remove this photo?", isPresented: $confirmRemovePhoto, titleVisibility: .visible) {
+            Button("Remove Photo", role: .destructive) {
+                if let imageID = project?.imageIDs.last {
+                    library.removePhoto(fromNurseryProject: projectID, imageID: imageID)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .confirmationDialog(
             "Mark failed?",
             isPresented: $confirmFail,
@@ -91,11 +130,25 @@ struct NurseryPropagationProfileView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .confirmationDialog(
+            "Delete this \(project?.kind.singularTitle.lowercased() ?? "project")?",
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                library.deleteNurseryPropagationProject(id: projectID)
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes this project and linked nursery tasks. This cannot be undone.")
+        }
     }
 
     @ViewBuilder
     private func formContent(_ project: NurseryPropagationProject) -> some View {
         Form {
+            heroSection(project)
             Section("Identity") {
                 LabeledContent("Project code", value: project.projectCode)
                 TextField("Botanical name", text: $botanicalName)
@@ -207,6 +260,11 @@ struct NurseryPropagationProfileView: View {
                     }
                     .font(FaloTypography.caption)
                 }
+                Button("Delete \(project.kind.singularTitle)", role: .destructive) {
+                    confirmDelete = true
+                }
+                .font(FaloTypography.caption)
+                .accessibilityLabel("Delete \(project.kind.singularTitle)")
             }
 
             if !project.orderedEvents.isEmpty {
@@ -239,6 +297,76 @@ struct NurseryPropagationProfileView: View {
         .sheet(isPresented: $isShowingTransfer) {
             TransferNurseryPropagationToTreeSheet(projectID: projectID)
         }
+    }
+
+    private func heroSection(_ project: NurseryPropagationProject) -> some View {
+        let imageID = project.imageIDs.last
+        return Section {
+            HStack(alignment: .top, spacing: FaloSpacing.medium) {
+                Group {
+                    if let imageID {
+                        MobileAssetImage(imageID: imageID)
+                    } else {
+                        Image(systemName: project.kind.systemImage)
+                            .font(.system(size: 28))
+                            .foregroundStyle(BonsaiWorldColors.textTertiary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(BonsaiWorldColors.canvas)
+                    }
+                }
+                .frame(width: 112, height: 140)
+                .clipShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+                VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                    Text(project.botanicalName.isEmpty ? project.projectCode : project.botanicalName)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    if !project.commonName.isEmpty {
+                        Text(project.commonName)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    }
+                    Text("\(project.projectCode) · \(project.stage.title(for: project.kind)) · Quantity \(project.quantity)")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    Button("Add Photo") { isShowingAddPhotoOptions = true }
+                        .font(FaloTypography.caption)
+                        .accessibilityLabel("Add Photo")
+                    if imageID != nil {
+                        Button("Remove Photo", role: .destructive) {
+                            confirmRemovePhoto = true
+                        }
+                        .font(FaloTypography.caption)
+                        .accessibilityLabel("Remove Photo")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, FaloSpacing.small)
+        }
+        .listRowBackground(BonsaiWorldColors.raisedSurface)
+    }
+
+    private func importPickedItem(_ item: PhotosPickerItem) async {
+        photoPickerItem = nil
+        guard let jpeg = await MobilePhotoImport.jpeg(from: item) else { return }
+        _ = library.addPhoto(
+            toNurseryProject: projectID,
+            jpegData: jpeg.data,
+            width: jpeg.width,
+            height: jpeg.height,
+            fileName: jpeg.fileName
+        )
+    }
+
+    private func importCameraImage(_ image: UIImage) {
+        guard let jpeg = MobilePhotoImport.jpeg(from: image, fileName: "camera.jpg") else { return }
+        _ = library.addPhoto(
+            toNurseryProject: projectID,
+            jpegData: jpeg.data,
+            width: jpeg.width,
+            height: jpeg.height,
+            fileName: jpeg.fileName
+        )
     }
 
     private func hydrate() {

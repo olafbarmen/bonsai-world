@@ -66,6 +66,7 @@ enum MobileLibraryBackupValidation {
             "Work.json",
             "SeedBatches.json",
             "NurseryPropagationProjects.json",
+            "Projects.json",
             "ReferenceCatalog.json",
             "BotanicalCatalog.json",
             "SoilMixes.json",

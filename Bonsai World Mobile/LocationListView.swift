@@ -57,7 +57,9 @@ struct LocationListView: View {
     private var locationList: some View {
         List {
             ForEach(library.orderedLocations) { location in
-                NavigationLink(value: MobileRoute.location(location.id)) {
+                NavigationLink {
+                    LocationProfileView(locationID: location.id)
+                } label: {
                     locationRow(location)
                 }
                 .listRowBackground(BonsaiWorldColors.surface)

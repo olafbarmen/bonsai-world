@@ -13,6 +13,22 @@ struct TreeWorkspaceView: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
+        Group {
+            if appState.selectedSection == .shaping {
+                shapingSplit
+            } else {
+                TreeBrowseGlance()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .faloWorkspaceCanvas()
+        // Shaping keeps a workspace title. My Trees carries its own title in the glance.
+        .modifier(TreeWorkspaceNavigationTitleModifier(
+            title: appState.selectedSection == .shaping ? "Shaping" : nil
+        ))
+    }
+
+    private var shapingSplit: some View {
         VSplitView {
             TreeListView(embedded: true)
                 .frame(minHeight: 120, idealHeight: 240)
@@ -23,13 +39,6 @@ struct TreeWorkspaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .faloWorkspaceCanvas()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .faloWorkspaceCanvas()
-        // Garden Trees: "Trees" sits on the My Trees / Former Trees row (same as
-        // "Tree Detail" on Overview / Shaping). Shaping keeps a workspace title.
-        .modifier(TreeWorkspaceNavigationTitleModifier(
-            title: appState.selectedSection == .shaping ? "Shaping" : nil
-        ))
     }
 
     @ViewBuilder

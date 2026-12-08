@@ -12,9 +12,13 @@
 	<array>
 		<string>iCloud.no.olafbarmen.BonsaiWorld</string>
 	</array>
+	<!-- Production matches TestFlight iPhone. Use Development only when creating new BW* schema. -->
+	<key>com.apple.developer.icloud-container-environment</key>
+	<string>Production</string>
 	<key>com.apple.developer.icloud-services</key>
 	<array>
 		<string>CloudDocuments</string>
+		<string>CloudKit</string>
 	</array>
 	<key>com.apple.developer.ubiquity-container-identifiers</key>
 	<array>

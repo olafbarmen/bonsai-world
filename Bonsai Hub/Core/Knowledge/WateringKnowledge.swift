@@ -671,6 +671,26 @@ enum WateringKnowledge {
                 callouts: []
             ),
             WateringKnowledgeSection(
+                id: "sources-and-limits",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "This chapter combines established bonsai care guidance with general container-plant principles. The sources below support observation-based watering and the need to account for container, substrate and growing conditions; they do not define one schedule for every bonsai.",
+                    "Royal Horticultural Society, “Bonsai: Growing Miniature Trees” — https://www.rhs.org.uk/plants/types/trees/bonsai",
+                    "Arnold Arboretum of Harvard University, “Bonsai & Penjing Collection Care” — https://arboretum.harvard.edu/plants/bonsai-penjing-collection-care/",
+                    "Bonsai Empire, “Watering Bonsai” — https://www.bonsaiempire.com/basics/bonsai-care/watering",
+                    "General container-crop research helps explain water movement through growing media, but nursery containers and production systems are not identical to shallow bonsai pots. Apply those principles cautiously and check the tree itself.",
+                    "Bonsai World presents this material in original wording. Species, root condition, substrate, pot, climate and weather can change the correct decision. Review date: 16 November 2026."
+                ],
+                bullets: [],
+                callouts: [
+                    WateringKnowledgeCallout(
+                        id: "sources-limit",
+                        title: "Use sources as guidance",
+                        body: "A source can explain the principle. Your tree and its root environment determine the action."
+                    )
+                ]
+            ),
+            WateringKnowledgeSection(
                 id: "connections",
                 heading: "Connections to other Bonsai World knowledge",
                 paragraphs: [

@@ -75,6 +75,11 @@ final class LibrarySoilMixRepository {
     }
 
     private func persistToDisk(_ file: LibrarySoilMixesFile) throws {
+        try LibraryCatalogDisk.refuseIfExistingUnreadable(
+            storage: storage,
+            relativePath: LibraryPackageLayout.soilMixesFileName,
+            as: LibrarySoilMixesFile.self
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601

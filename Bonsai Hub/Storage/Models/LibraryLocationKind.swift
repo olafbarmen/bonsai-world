@@ -27,10 +27,10 @@ enum LibraryLocationKind: String, Codable, CaseIterable, Sendable, Identifiable 
         [.internalSSD, .externalSSD, .customFolder]
     }
 
-    /// Phase 1 local + iCloud Drive when the ubiquity container is available.
+    /// Phase 1 local kinds. iCloud Drive as live root is retired when CloudKit record sync is on (P1).
     static var selectable: [LibraryLocationKind] {
         var kinds = phase1Selectable
-        if BonsaiWorldICloudLibrary.isAvailable {
+        if BonsaiWorldICloudLibrary.isAvailable, !LibraryCloudSyncEngine.isEnabled {
             kinds.append(.iCloudDrive)
         }
         return kinds

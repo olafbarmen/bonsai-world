@@ -2,8 +2,8 @@
 //  BonsaiWorldMobileApp.swift
 //  Bonsai World
 //
-//  iPhone + iPad entry. Local or iCloud library via DemoLibrary → MobileLibraryStore.
-//  No CloudKit merge; ZIP remains the safety net.
+//  iPhone + iPad entry. Working library is always on this device;
+//  CloudKit syncs records when the same iCloud account is signed in.
 //
 
 import SwiftUI
@@ -47,11 +47,12 @@ struct BonsaiWorldMobileApp: App {
         let segmentAttributes: [NSAttributedString.Key: Any] = [.font: caption]
         segmented.setTitleTextAttributes(segmentAttributes, for: .normal)
         segmented.setTitleTextAttributes(segmentAttributes, for: .selected)
+
+        MobileLibraryStore.migrateToLocalOnlyLibraryIfNeeded()
     }
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var library: DemoLibrary?
-    @State private var needsLibraryChoice = MobileLibraryStore.locationPreference == .undecided
     @State private var isBackupReminderPresented = false
     @State private var didOfferBackupReminderThisSession = false
     @State private var isLibraryManagementPresented = false
@@ -69,38 +70,6 @@ struct BonsaiWorldMobileApp: App {
                             // onChange(scenePhase) skips the initial .active — pull shared catalog now.
                             library.pullSharedLibraryFromCloud(forceReload: true)
                             presentBackupReminderIfNeeded(using: library)
-                        }
-                        .overlay {
-                            if library.isOpeningICloudLibrary {
-                                ZStack {
-                                    BonsaiWorldColors.canvas
-                                    VStack(spacing: FaloSpacing.medium) {
-                                        ProgressView("Opening iCloud library")
-                                        Text("Bonsai World can share one library with the Mac app through iCloud when you use the same Apple ID.")
-                                            .font(FaloTypography.caption)
-                                            .foregroundStyle(BonsaiWorldColors.textSecondary)
-                                            .multilineTextAlignment(.center)
-                                            .padding(.horizontal, FaloSpacing.large)
-                                        Button {
-                                            MobileLibraryStore.locationPreference = .local
-                                            NotificationCenter.default.post(
-                                                name: .bonsaiMobileLibraryLocationDidChange,
-                                                object: nil
-                                            )
-                                        } label: {
-                                            Label("Keep library on this iPhone", systemImage: "iphone")
-                                                .font(FaloTypography.caption)
-                                                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                                                .frame(maxWidth: .infinity, minHeight: 44)
-                                        }
-                                        .padding(.horizontal, FaloSpacing.large)
-                                    }
-                                }
-                                .ignoresSafeArea()
-                                .task {
-                                    await retryICloudLibraryIfStalled()
-                                }
-                            }
                         }
                         .sheet(isPresented: Binding(
                             get: { library.needsCatalogAdoptionChoice },
@@ -157,23 +126,22 @@ struct BonsaiWorldMobileApp: App {
                             }
                         }
                         .onChange(of: scenePhase) { _, phase in
+                            if phase == .background {
+                                LibraryCloseSave.flush()
+                                self.library?.saveBeforeLeaving()
+                                return
+                            }
                             guard phase == .active else { return }
                             Task { @MainActor in
-                                await attachICloudStoreIfNeeded()
-                                // Always force a Trees.json pull when returning to the app on iCloud.
                                 self.library?.pullSharedLibraryFromCloud(forceReload: true)
                                 self.library?.retryMissingImages()
+                                await self.library?.fetchCloudKitChangesNow()
                                 if let library = self.library {
+                                    library.refreshCareNotifications()
                                     presentBackupReminderIfNeeded(using: library)
                                 }
                             }
                         }
-                } else if needsLibraryChoice {
-                    MobileICloudLibraryPrompt { preference in
-                        MobileLibraryStore.locationPreference = preference
-                        needsLibraryChoice = false
-                    }
-                    .font(FaloTypography.caption)
                 } else {
                     ProgressView()
                         .task {
@@ -189,63 +157,8 @@ struct BonsaiWorldMobileApp: App {
     private func presentBackupReminderIfNeeded(using library: DemoLibrary) {
         guard !didOfferBackupReminderThisSession else { return }
         guard !library.needsCatalogAdoptionChoice else { return }
-        guard !library.isOpeningICloudLibrary else { return }
         guard MobileLibraryBackupReminder.isDue else { return }
         didOfferBackupReminderThisSession = true
         isBackupReminderPresented = true
-    }
-
-    /// Keep CloudDocs registered and retry the real container until Trees.json is listed.
-    /// Device never falls back to On This iPhone here — that left testers on a stale 94-tree local copy
-    /// while Mac had already written Winter to iCloud.
-    @MainActor
-    private func retryICloudLibraryIfStalled() async {
-        while library?.isOpeningICloudLibrary == true {
-            #if targetEnvironment(simulator)
-            let seconds: UInt64 = 2
-            #else
-            let seconds: UInt64 = 5
-            #endif
-            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
-            guard library?.isOpeningICloudLibrary == true else { return }
-
-            _ = await BonsaiWorldICloudLibrary.resolveLibraryRootURL(timeout: 30)
-
-            if let iCloud = await MobileLibraryStore.iCloudDrive() {
-                iCloud.requestFreshTreesDownload()
-                let currentPath = library?.iCloudLibraryRootPath
-                let newPath = iCloud.rootURL.standardizedFileURL.path
-                if currentPath != newPath || iCloud.treesFileState() == .ready {
-                    library = DemoLibrary(store: iCloud)
-                    continue
-                }
-            }
-            #if targetEnvironment(simulator)
-            if library?.isOpeningICloudLibrary == true,
-               await MobileLibraryStore.iCloudDrive() == nil {
-                library = DemoLibrary(store: .applicationSupport())
-                return
-            }
-            #endif
-            library?.pullSharedLibraryFromCloud()
-        }
-    }
-
-    @MainActor
-    private func attachICloudStoreIfNeeded() async {
-        guard MobileLibraryStore.locationPreference == .iCloud else { return }
-        guard let iCloud = await MobileLibraryStore.iCloudDrive() else { return }
-        if library?.isUsingICloudDrive == true,
-           library?.iCloudLibraryRootPath == iCloud.rootURL.standardizedFileURL.path,
-           library?.isOpeningICloudLibrary != true {
-            return
-        }
-        if library?.isOpeningICloudLibrary == true, iCloud.treesFileState() != .ready,
-           library?.iCloudLibraryRootPath == iCloud.rootURL.standardizedFileURL.path {
-            iCloud.requestFreshTreesDownload()
-            library?.pullSharedLibraryFromCloud()
-            return
-        }
-        library = DemoLibrary(store: iCloud)
     }
 }

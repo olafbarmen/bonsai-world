@@ -104,41 +104,87 @@ struct FertilizerGuidesView: View {
         .bonsaiWorkspaceNavigationTitle("Fertilizer Guides")
     }
 
-    private var sidebar: some View {
-        List(selection: $selection) {
-            Section {
-                ForEach(FertilizerGuides.stageIntents, id: \.stage) { intent in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(intent.stage)
-                            .font(FaloCardTypography.fieldValue)
-                        Text(intent.action)
-                            .font(FaloTypography.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                    .padding(.vertical, FaloSpacing.xSmall)
-                    .tag(FertilizerGuideSidebarItem.stage(intent.stage))
-                    .accessibilityLabel("\(intent.stage), \(intent.action)")
-                }
-            } header: {
-                Text("Before you fertilize")
-            }
+    private var sidebarRows: [FertilizerGuideSidebarItem] {
+        FertilizerGuides.stageIntents.map { .stage($0.stage) }
+            + FertilizerGuideTopic.sidebarTopics.map { .topic($0) }
+    }
 
-            Section {
-                ForEach(FertilizerGuideTopic.sidebarTopics) { topic in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(topic.title)
-                            .font(FaloCardTypography.fieldValue)
-                        Text(topic.caption)
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.small) {
+            Text("Fertilizer Guides")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                .padding(.horizontal, FaloSpacing.medium)
+                .padding(.top, FaloSpacing.medium)
+
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(sidebarRows) { item in
+                        sidebarRow(item, showsDivider: item.id != sidebarRows.last?.id)
+                    }
+                }
+                .padding(.horizontal, FaloSpacing.small)
+                .padding(.top, FaloSpacing.small)
+                .padding(.bottom, FaloSpacing.small)
+            }
+            .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
+            .padding(.horizontal, FaloSpacing.medium)
+            .padding(.bottom, FaloSpacing.medium)
+        }
+    }
+
+    private func sidebarRow(_ item: FertilizerGuideSidebarItem, showsDivider: Bool) -> some View {
+        let selected = selection == item
+        let title: String
+        let caption: String
+        switch item {
+        case .stage(let name):
+            title = name
+            caption = FertilizerGuides.stageIntents.first { $0.stage == name }?.action ?? ""
+        case .topic(let topic):
+            title = topic.title
+            caption = topic.caption
+        }
+        return Button {
+            selection = item
+        } label: {
+            HStack(alignment: .top, spacing: FaloSpacing.small) {
+                Image(systemName: "leaf.circle")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(selected ? BonsaiWorldColors.accent : BonsaiWorldColors.textSecondary)
+                    .frame(width: 18, height: 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        .lineLimit(2)
+                    if !caption.isEmpty {
+                        Text(caption)
                             .font(FaloTypography.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
                             .lineLimit(2)
                     }
-                    .padding(.vertical, FaloSpacing.xSmall)
-                    .tag(FertilizerGuideSidebarItem.topic(topic))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(FaloSpacing.small)
+            .background(
+                selected ? BonsaiWorldColors.accentSubtle : Color.clear,
+                in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+            )
+            .overlay(alignment: .bottom) {
+                if showsDivider {
+                    Rectangle()
+                        .fill(BonsaiWorldColors.border.opacity(0.55))
+                        .frame(height: 1)
+                        .padding(.leading, FaloSpacing.small)
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(caption.isEmpty ? title : "\(title), \(caption)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var detailPane: some View {
@@ -171,21 +217,25 @@ struct FertilizerGuidesView: View {
         let columnIndex = FertilizerGuides.glanceColumnHeaders.firstIndex(of: stage)
 
         return ScrollView {
-            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
-                DetailCard(title: stage) {
-                    if let intent {
-                        Text(intent.action)
-                            .font(FaloCardTypography.fieldLabel)
-                            .foregroundStyle(.secondary)
-                            .padding(.bottom, FaloSpacing.xSmall)
-                    }
-                    if let card {
+            VStack(alignment: .leading, spacing: FaloSpacing.small) {
+                Text(stage)
+                    .font(FaloTypography.greeting)
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                if let intent {
+                    Text(intent.action)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                }
+
+                if let card {
+                    HandbookCollapseBox(title: stage, excerpt: card.lead ?? intent?.action ?? "", systemImage: "leaf.circle") {
                         inDepthBody(lead: card.lead, paragraphs: card.paragraphs, bullets: card.bullets)
                     }
                 }
 
                 if let columnIndex {
-                    DetailCard(title: "Fertilizing at a glance") {
+                    HandbookCollapseBox(title: "Fertilizing at a glance", systemImage: "leaf.circle") {
                         VStack(alignment: .leading, spacing: FaloSpacing.medium) {
                             ForEach(FertilizerGuides.glanceRows) { row in
                                 if row.cells.indices.contains(columnIndex) {
@@ -208,7 +258,7 @@ struct FertilizerGuidesView: View {
 
                 Text(FertilizerGuides.lookAtTheTree)
                     .font(FaloTypography.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
             }
             .padding(FaloSpacing.xLarge)
             .frame(maxWidth: 900, alignment: .leading)
@@ -219,7 +269,14 @@ struct FertilizerGuidesView: View {
 
     private func topicScroll(_ topic: FertilizerGuideTopic) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
+            VStack(alignment: .leading, spacing: FaloSpacing.large) {
+                Text(topic.title)
+                    .font(FaloTypography.greeting)
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(topic.caption)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
                 switch topic {
                 case .beforeYouFertilize:
                     beforeYouFertilize
@@ -265,12 +322,11 @@ struct FertilizerGuidesView: View {
     // MARK: - Topics (existing titles and copy)
 
     private var beforeYouFertilize: some View {
-        DetailCard(title: "Before you fertilize") {
-            Text("What is this tree trying to become?")
-                .font(FaloCardTypography.fieldLabel)
-                .foregroundStyle(.secondary)
-                .padding(.bottom, FaloSpacing.xSmall)
-
+        HandbookCollapseBox(
+            title: "Before you fertilize",
+            excerpt: "What is this tree trying to become?",
+            systemImage: "leaf.circle"
+        ) {
             ForEach(FertilizerGuides.stageIntents, id: \.stage) { intent in
                 HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.medium) {
                     Text(intent.stage)
@@ -327,48 +383,52 @@ struct FertilizerGuidesView: View {
                 .font(FaloTypography.caption)
                 .foregroundStyle(.secondary)
 
-            DetailCard(title: "Species guide") {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(FertilizerGuides.speciesRows) { row in
-                        NavigationLink(value: FertilizerSpeciesTopic.group(row.leading)) {
-                            HStack {
-                                Text(row.leading)
-                                    .font(FaloTypography.body)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, FaloSpacing.small)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        if row.leading != FertilizerGuides.speciesRows.last?.leading {
-                            Divider()
-                        }
-                    }
+            ForEach(FertilizerGuides.speciesRows) { row in
+                HandbookCollapseBox(title: row.leading, systemImage: "leaf.circle") {
+                    speciesGroupBody(leading: row.leading)
                 }
             }
 
-            NavigationLink(value: FertilizerSpeciesTopic.pineSpecialTiming) {
-                HStack {
-                    VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                        Text("Pine — special timing")
-                            .font(FaloTypography.body)
-                        Text("Single-flush and double-flush pine")
-                            .font(FaloTypography.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.vertical, FaloSpacing.xSmall)
-                .contentShape(Rectangle())
+            HandbookCollapseBox(
+                title: "Pine — special timing",
+                excerpt: "Single-flush and double-flush pine",
+                systemImage: "leaf.circle"
+            ) {
+                pineTimingBody
             }
-            .buttonStyle(.plain)
+        }
+    }
+
+    private func speciesGroupBody(leading: String) -> some View {
+        let row = FertilizerGuides.speciesRows.first { $0.leading == leading }
+        return VStack(alignment: .leading, spacing: FaloSpacing.medium) {
+            if let row {
+                ForEach(Array(FertilizerGuides.speciesColumnHeaders.enumerated()), id: \.offset) { index, header in
+                    if row.cells.indices.contains(index) {
+                        HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.medium) {
+                            Text(header)
+                                .font(FaloCardTypography.fieldLabel)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 120, alignment: .leading)
+                            Text(row.cells[index])
+                                .font(FaloCardTypography.fieldValue)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(header), \(row.cells[index])")
+                    }
+                }
+            }
+        }
+    }
+
+    private var pineTimingBody: some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.small) {
+            pineCard(title: "Single-flush pine", points: FertilizerGuides.pineSingleFlush)
+            pineCard(title: "Double-flush pine", points: FertilizerGuides.pineDoubleFlush)
+            Text(FertilizerGuides.pineWhy)
+                .font(FaloTypography.body)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
         }
     }
 
@@ -380,7 +440,7 @@ struct FertilizerGuidesView: View {
                 .foregroundStyle(.secondary)
 
             if let row {
-                DetailCard(title: row.leading) {
+                HandbookCollapseBox(title: row.leading, systemImage: "leaf.circle") {
                     VStack(alignment: .leading, spacing: FaloSpacing.medium) {
                         ForEach(Array(FertilizerGuides.speciesColumnHeaders.enumerated()), id: \.offset) { index, header in
                             if row.cells.indices.contains(index) {
@@ -443,7 +503,7 @@ struct FertilizerGuidesView: View {
     }
 
     private var bottomLine: some View {
-        DetailCard(title: "The bottom line") {
+        HandbookCollapseBox(title: "The bottom line", excerpt: FertilizerGuides.bottomLine, systemImage: "leaf.circle") {
             Text(FertilizerGuides.bottomLine)
                 .font(FaloTypography.body)
         }
@@ -462,8 +522,8 @@ struct FertilizerGuidesView: View {
 
             cardRow(FertilizerGuides.inDepthStages)
 
-            HStack(alignment: .top, spacing: FaloSpacing.medium) {
-                DetailCard(title: "When to start") {
+            VStack(spacing: FaloSpacing.small) {
+                HandbookCollapseBox(title: "When to start", systemImage: "leaf.circle") {
                     Text(FertilizerGuides.inDepthStartParagraphs[0])
                         .font(FaloTypography.body)
                     VStack(alignment: .leading, spacing: FaloSpacing.small) {
@@ -478,7 +538,7 @@ struct FertilizerGuidesView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
 
-                DetailCard(title: "When to reduce and stop") {
+                HandbookCollapseBox(title: "When to reduce and stop", systemImage: "leaf.circle") {
                     inDepthBody(paragraphs: FertilizerGuides.inDepthStopParagraphs)
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -506,13 +566,24 @@ struct FertilizerGuidesView: View {
                 .font(FaloTypography.headline)
                 .accessibilityAddTraits(.isHeader)
             cardGrid(FertilizerGuides.inDepthMistakes)
+
+            HandbookCollapseBox(title: "Sources and limits", excerpt: FertilizerGuides.sourceLimits, systemImage: "book.closed") {
+                Text(FertilizerGuides.sourceLimits)
+                    .font(FaloTypography.body)
+                ForEach(FertilizerGuides.sources) { source in
+                    if let url = URL(string: source.url) {
+                        Link(source.title, destination: url)
+                            .font(FaloTypography.body)
+                    }
+                }
+            }
         }
     }
 
     // MARK: - Shared layout
 
     private func cardRow(_ cards: [FertilizerInDepthCard]) -> some View {
-        HStack(alignment: .top, spacing: FaloSpacing.medium) {
+        VStack(spacing: FaloSpacing.small) {
             ForEach(cards) { card in
                 inDepthCard(card)
             }
@@ -520,14 +591,7 @@ struct FertilizerGuidesView: View {
     }
 
     private func cardGrid(_ cards: [FertilizerInDepthCard]) -> some View {
-        LazyVGrid(
-            columns: [
-                GridItem(.flexible(), spacing: FaloSpacing.medium),
-                GridItem(.flexible(), spacing: FaloSpacing.medium)
-            ],
-            alignment: .leading,
-            spacing: FaloSpacing.medium
-        ) {
+        VStack(spacing: FaloSpacing.small) {
             ForEach(cards) { card in
                 inDepthCard(card)
             }
@@ -535,10 +599,9 @@ struct FertilizerGuidesView: View {
     }
 
     private func inDepthCard(_ card: FertilizerInDepthCard) -> some View {
-        DetailCard(title: card.title) {
+        HandbookCollapseBox(title: card.title, excerpt: card.lead ?? "", systemImage: "leaf.circle") {
             inDepthBody(lead: card.lead, paragraphs: card.paragraphs, bullets: card.bullets)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     @ViewBuilder
@@ -574,7 +637,7 @@ struct FertilizerGuidesView: View {
         @ViewBuilder matrix: @escaping () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.medium) {
-            DetailCard(title: title) {
+            HandbookCollapseBox(title: title, excerpt: why ?? note ?? "", systemImage: "leaf.circle") {
                 matrix()
             }
 
@@ -592,7 +655,7 @@ struct FertilizerGuidesView: View {
     }
 
     private func pineCard(title: String, points: [String]) -> some View {
-        DetailCard(title: title) {
+        HandbookCollapseBox(title: title, systemImage: "leaf.circle") {
             VStack(alignment: .leading, spacing: FaloSpacing.small) {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, point in
                     Text("· \(point)")

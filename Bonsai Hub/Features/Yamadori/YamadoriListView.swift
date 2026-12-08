@@ -94,7 +94,7 @@ struct YamadoriListView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.defaultMinListRowHeight, 56)
         }
-        .frame(minWidth: tripTableMinimumWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: embedded ? 280 : tripTableMinimumWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .faloScrollSurface()
     }
 

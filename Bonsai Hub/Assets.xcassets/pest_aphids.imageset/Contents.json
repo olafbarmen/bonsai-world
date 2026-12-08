@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "pest_aphids.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

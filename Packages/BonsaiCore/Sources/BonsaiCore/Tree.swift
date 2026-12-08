@@ -121,6 +121,8 @@ struct Tree: Identifiable, Codable, Hashable, Sendable {
     var acquisitionSourceName: String
     /// Purchase / acquisition cost. Economy prep — no calculations here.
     var purchasePrice: Decimal?
+    /// Grower estimate of what the tree is worth now. When nil, Economy uses ``purchasePrice``.
+    var currentValue: Decimal?
     var acquisitionNotes: String
 
     // MARK: - Disposal (end of ownership — tree normally remains in the database)
@@ -245,6 +247,7 @@ struct Tree: Identifiable, Codable, Hashable, Sendable {
         acquisitionMethodID: UUID? = nil,
         acquisitionSourceName: String = "",
         purchasePrice: Decimal? = nil,
+        currentValue: Decimal? = nil,
         acquisitionNotes: String = "",
         disposalDate: Date? = nil,
         disposalMethodID: UUID? = nil,
@@ -314,6 +317,7 @@ struct Tree: Identifiable, Codable, Hashable, Sendable {
         self.acquisitionMethodID = acquisitionMethodID
         self.acquisitionSourceName = acquisitionSourceName
         self.purchasePrice = purchasePrice
+        self.currentValue = currentValue
         self.acquisitionNotes = acquisitionNotes
         self.disposalDate = disposalDate
         self.disposalMethodID = disposalMethodID
@@ -372,11 +376,19 @@ struct Tree: Identifiable, Codable, Hashable, Sendable {
     }
 
     /// Updates ``locationID`` (standing now) from Home / Winter and Season.
-    /// Winter Season without a Winter Location leaves standing now unchanged.
+    /// Always indoors stays at Home. Always outdoors with an empty Winter stays at Home.
+    /// Seasonal Winter without a Winter Location leaves standing now unchanged.
     mutating func syncStandingLocationFromPlacement() {
         switch placementStrategy {
-        case .alwaysOutdoors:
+        case .alwaysIndoors:
             locationID = homeLocationID
+        case .alwaysOutdoors:
+            switch seasonPlacement {
+            case .summer:
+                locationID = homeLocationID
+            case .winter:
+                locationID = winterLocationID ?? homeLocationID
+            }
         case .seasonal:
             switch seasonPlacement {
             case .summer:
@@ -441,7 +453,7 @@ extension Tree {
         case potLengthMillimetres, potWidthMillimetres, potHeightMillimetres, potDiameterMillimetres
         case currentPotID, sourceYamadoriID, sourceSeedBatchID, yamadoriNursery
         case originYear, countryOfOrigin, propagation
-        case acquisitionDate, acquisitionMethodID, acquisitionSourceName, purchasePrice, acquisitionNotes
+        case acquisitionDate, acquisitionMethodID, acquisitionSourceName, purchasePrice, currentValue, acquisitionNotes
         case disposalDate, disposalMethodID, disposalPartyName, disposalPrice, disposalNotes
         case notes, knownHistory, socialShareLevel
         case lastRepottedDate, repottingIntervalYears, lastFertilizerBagReplacedAt
@@ -496,6 +508,7 @@ extension Tree {
         acquisitionMethodID = try c.decodeIfPresent(UUID.self, forKey: .acquisitionMethodID)
         acquisitionSourceName = try c.decodeIfPresent(String.self, forKey: .acquisitionSourceName) ?? ""
         purchasePrice = try c.decodeIfPresent(Decimal.self, forKey: .purchasePrice)
+        currentValue = try c.decodeIfPresent(Decimal.self, forKey: .currentValue)
         acquisitionNotes = try c.decodeIfPresent(String.self, forKey: .acquisitionNotes) ?? ""
         disposalDate = try c.decodeIfPresent(Date.self, forKey: .disposalDate)
         disposalMethodID = try c.decodeIfPresent(UUID.self, forKey: .disposalMethodID)
@@ -591,6 +604,7 @@ extension Tree {
         try c.encodeIfPresent(acquisitionMethodID, forKey: .acquisitionMethodID)
         try c.encode(acquisitionSourceName, forKey: .acquisitionSourceName)
         try c.encodeIfPresent(purchasePrice, forKey: .purchasePrice)
+        try c.encodeIfPresent(currentValue, forKey: .currentValue)
         try c.encode(acquisitionNotes, forKey: .acquisitionNotes)
         try c.encodeIfPresent(disposalDate, forKey: .disposalDate)
         try c.encodeIfPresent(disposalMethodID, forKey: .disposalMethodID)

@@ -133,8 +133,7 @@ struct FertilizerType: Identifiable, Hashable, Sendable {
                 )
             }
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 

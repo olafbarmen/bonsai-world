@@ -87,6 +87,8 @@ struct SoilMix: Identifiable, Hashable, Sendable {
     var parts: [SoilMixPart]
     var sortOrder: Int
     var isActive: Bool
+    /// Last local or CloudKit write — used for LWW sync.
+    var modifiedDate: Date
 
     init(
         id: UUID = UUID(),
@@ -97,7 +99,8 @@ struct SoilMix: Identifiable, Hashable, Sendable {
         genusIDs: [UUID] = [],
         parts: [SoilMixPart] = [],
         sortOrder: Int = 0,
-        isActive: Bool = true
+        isActive: Bool = true,
+        modifiedDate: Date = .now
     ) {
         self.id = id
         self.name = name
@@ -108,6 +111,7 @@ struct SoilMix: Identifiable, Hashable, Sendable {
         self.parts = parts
         self.sortOrder = sortOrder
         self.isActive = isActive
+        self.modifiedDate = modifiedDate
     }
 
     var totalPercentage: Int {
@@ -133,7 +137,8 @@ struct SoilMix: Identifiable, Hashable, Sendable {
 
 extension SoilMix: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, name, mixDescription, intendedUse, contextTags, genusIDs, parts, sortOrder, isActive
+        case id, name, mixDescription, intendedUse, contextTags, genusIDs, parts, sortOrder, isActive,
+            modifiedDate
     }
 
     init(from decoder: Decoder) throws {
@@ -147,6 +152,7 @@ extension SoilMix: Codable {
         parts = try c.decodeIfPresent([SoilMixPart].self, forKey: .parts) ?? []
         sortOrder = try c.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
         isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
+        modifiedDate = try c.decodeIfPresent(Date.self, forKey: .modifiedDate) ?? .distantPast
     }
 
     func encode(to encoder: Encoder) throws {
@@ -160,5 +166,6 @@ extension SoilMix: Codable {
         try c.encode(parts, forKey: .parts)
         try c.encode(sortOrder, forKey: .sortOrder)
         try c.encode(isActive, forKey: .isActive)
+        try c.encode(modifiedDate, forKey: .modifiedDate)
     }
 }

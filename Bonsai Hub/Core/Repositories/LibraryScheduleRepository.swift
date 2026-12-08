@@ -129,6 +129,11 @@ final class LibraryScheduleRepository: ScheduleRepository {
     ///
     /// Overwrites any existing file. Creates the file (and parent folders) on first call.
     private func persistAllSchedulesToDisk(_ schedules: [CareSchedule]) throws {
+        try LibraryCatalogDisk.refuseIfExistingUnreadable(
+            storage: storage,
+            relativePath: LibraryPackageLayout.schedulesFileName,
+            as: LibraryScheduleFile.self
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 

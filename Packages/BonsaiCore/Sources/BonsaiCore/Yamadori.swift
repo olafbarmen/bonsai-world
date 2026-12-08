@@ -171,6 +171,8 @@ struct Yamadori: Identifiable, Codable, Hashable, Sendable {
     var primaryImageID: UUID?
     var imageIDs: [UUID]
     var notes: String
+    /// Names written on the trip. No portraits.
+    var participants: [String]
 
     // MARK: - Init
 
@@ -196,7 +198,8 @@ struct Yamadori: Identifiable, Codable, Hashable, Sendable {
         collectionKitChecklist: [YamadoriChecklistItem] = YamadoriChecklistDefaults.collectionKit,
         primaryImageID: UUID? = nil,
         imageIDs: [UUID] = [],
-        notes: String = ""
+        notes: String = "",
+        participants: [String] = []
     ) {
         self.id = id
         self.displayName = displayName
@@ -220,6 +223,71 @@ struct Yamadori: Identifiable, Codable, Hashable, Sendable {
         self.primaryImageID = primaryImageID
         self.imageIDs = imageIDs
         self.notes = notes
+        self.participants = participants
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, displayName, tripDate, createdDate, modifiedDate
+        case latitude, longitude, locationDescription, countryRegion
+        case landOwnershipNotes, permissionNotes, siteKey
+        case plannedCollectionDate, collectionWindowNotes, preparationNotes
+        case equipmentNotes, collectionPlanNotes
+        case preCollectionChecklist, collectionKitChecklist
+        case primaryImageID, imageIDs, notes, participants
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        displayName = try container.decodeIfPresent(String.self, forKey: .displayName) ?? ""
+        tripDate = try container.decodeIfPresent(Date.self, forKey: .tripDate)
+        createdDate = try container.decodeIfPresent(Date.self, forKey: .createdDate) ?? .now
+        modifiedDate = try container.decodeIfPresent(Date.self, forKey: .modifiedDate) ?? createdDate
+        latitude = try container.decodeIfPresent(Double.self, forKey: .latitude)
+        longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
+        locationDescription = try container.decodeIfPresent(String.self, forKey: .locationDescription) ?? ""
+        countryRegion = try container.decodeIfPresent(String.self, forKey: .countryRegion) ?? ""
+        landOwnershipNotes = try container.decodeIfPresent(String.self, forKey: .landOwnershipNotes) ?? ""
+        permissionNotes = try container.decodeIfPresent(String.self, forKey: .permissionNotes) ?? ""
+        siteKey = try container.decodeIfPresent(String.self, forKey: .siteKey) ?? ""
+        plannedCollectionDate = try container.decodeIfPresent(Date.self, forKey: .plannedCollectionDate)
+        collectionWindowNotes = try container.decodeIfPresent(String.self, forKey: .collectionWindowNotes) ?? ""
+        preparationNotes = try container.decodeIfPresent(String.self, forKey: .preparationNotes) ?? ""
+        equipmentNotes = try container.decodeIfPresent(String.self, forKey: .equipmentNotes) ?? ""
+        collectionPlanNotes = try container.decodeIfPresent(String.self, forKey: .collectionPlanNotes) ?? ""
+        preCollectionChecklist = try container.decodeIfPresent([YamadoriChecklistItem].self, forKey: .preCollectionChecklist) ?? []
+        collectionKitChecklist = try container.decodeIfPresent([YamadoriChecklistItem].self, forKey: .collectionKitChecklist) ?? []
+        primaryImageID = try container.decodeIfPresent(UUID.self, forKey: .primaryImageID)
+        imageIDs = try container.decodeIfPresent([UUID].self, forKey: .imageIDs) ?? []
+        notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        participants = try container.decodeIfPresent([String].self, forKey: .participants) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(displayName, forKey: .displayName)
+        try container.encodeIfPresent(tripDate, forKey: .tripDate)
+        try container.encode(createdDate, forKey: .createdDate)
+        try container.encode(modifiedDate, forKey: .modifiedDate)
+        try container.encodeIfPresent(latitude, forKey: .latitude)
+        try container.encodeIfPresent(longitude, forKey: .longitude)
+        try container.encode(locationDescription, forKey: .locationDescription)
+        try container.encode(countryRegion, forKey: .countryRegion)
+        try container.encode(landOwnershipNotes, forKey: .landOwnershipNotes)
+        try container.encode(permissionNotes, forKey: .permissionNotes)
+        try container.encode(siteKey, forKey: .siteKey)
+        try container.encodeIfPresent(plannedCollectionDate, forKey: .plannedCollectionDate)
+        try container.encode(collectionWindowNotes, forKey: .collectionWindowNotes)
+        try container.encode(preparationNotes, forKey: .preparationNotes)
+        try container.encode(equipmentNotes, forKey: .equipmentNotes)
+        try container.encode(collectionPlanNotes, forKey: .collectionPlanNotes)
+        try container.encode(preCollectionChecklist, forKey: .preCollectionChecklist)
+        try container.encode(collectionKitChecklist, forKey: .collectionKitChecklist)
+        try container.encodeIfPresent(primaryImageID, forKey: .primaryImageID)
+        try container.encode(imageIDs, forKey: .imageIDs)
+        try container.encode(notes, forKey: .notes)
+        try container.encode(participants, forKey: .participants)
     }
 
     var listImageID: UUID? { primaryImageID ?? imageIDs.first }

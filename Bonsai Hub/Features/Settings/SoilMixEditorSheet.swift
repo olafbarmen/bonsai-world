@@ -23,7 +23,8 @@ struct SoilMixEditorSheet: View {
     }
 
     private var components: [SoilComponent] {
-        manager.soilComponentsForPicker()
+        let used = Set(draft.parts.compactMap(\.componentID))
+        return manager.soilComponentsForPicker(includingIDs: used)
     }
 
     private var trimmedName: String {

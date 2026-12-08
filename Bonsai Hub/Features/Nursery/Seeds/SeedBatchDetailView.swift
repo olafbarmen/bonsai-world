@@ -15,6 +15,7 @@ struct SeedBatchDetailView: View {
     @Environment(SeedStratificationCatalogService.self) private var catalog
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(TaskService.self) private var taskService
+    @Environment(ImageImportService.self) private var imageImportService
 
     @State private var errorMessage: String?
     @State private var checkNotes = ""
@@ -97,16 +98,17 @@ struct SeedBatchDetailView: View {
     @ViewBuilder
     private func content(_ batch: SeedBatch) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
+            VStack(alignment: .leading, spacing: FaloSpacing.large) {
                 header(batch)
                 if let profile {
-                    CareTwoColumnLayout {
+                    HStack(alignment: .top, spacing: FaloSpacing.small) {
                         batchWorkColumn(batch)
-                    } secondary: {
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         SpeciesStratificationProfileDetailView(
                             profile: profile,
                             showsStartAction: false
                         )
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
                     batchWorkColumn(batch)
@@ -158,15 +160,16 @@ struct SeedBatchDetailView: View {
 
     @ViewBuilder
     private func batchWorkColumn(_ batch: SeedBatch) -> some View {
-        identityCard(batch)
-        notesCard(batch)
-        lifecycleIndicator(batch)
-        nextAction(batch)
-        summary(batch)
-        metrics(batch)
-        scientificVsUser(batch)
-        actions(batch)
-        timeline(batch)
+        VStack(alignment: .leading, spacing: FaloSpacing.large) {
+            identityCard(batch)
+            notesCard(batch)
+            lifecycleIndicator(batch)
+            nextAction(batch)
+            summary(batch)
+            metrics(batch)
+            scientificVsUser(batch)
+            timeline(batch)
+        }
     }
 
     private func consumePendingQuickAction() {
@@ -235,19 +238,81 @@ struct SeedBatchDetailView: View {
     }
 
     private func header(_ batch: SeedBatch) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-            Text(SeedBatchPresentation.title(for: batch))
-                .font(FaloTypography.headline)
-            if SeedBatchPresentation.nicknameIfPresent(for: batch) != nil {
-                Text(batch.botanicalName)
+        HStack(alignment: .top, spacing: FaloSpacing.medium) {
+            batchPhoto(batch)
+            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                Text(SeedBatchPresentation.title(for: batch))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    .lineLimit(2)
+                Text(batch.batchCode)
                     .font(FaloTypography.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .lineLimit(1)
+                Text("\(batch.initialSeedCount) seeds · \(batch.stage.title)")
+                    .font(FaloCardTypography.fieldValue)
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                Button("Add Photo") { addPhoto(to: batch) }
+                    .buttonStyle(.borderless)
+                    .font(FaloTypography.caption)
+                    .padding(.top, FaloSpacing.xSmall)
             }
-            Text(batch.commonName.isEmpty ? batch.batchCode : "\(batch.commonName) · \(batch.batchCode)")
-                .font(FaloTypography.body)
-                .foregroundStyle(.secondary)
-            Text("\(batch.initialSeedCount) seeds")
-                .font(FaloCardTypography.fieldValue)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(FaloSpacing.medium)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .faloRaisedSurface()
+    }
+
+    @ViewBuilder
+    private func batchPhoto(_ batch: SeedBatch) -> some View {
+        let shape = RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+        let imageID = batch.primaryImageID ?? batch.imageIDs.last
+        Group {
+            if let imageID {
+                GalleryThumbnailImage(imageID: imageID, context: .galleryCard)
+            } else {
+                Image(systemName: "leaf.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(BonsaiWorldColors.textTertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(BonsaiWorldColors.canvas)
+            }
+        }
+        .frame(width: 112, height: 140)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(BonsaiWorldColors.border, lineWidth: 1) }
+        .contextMenu {
+            if let imageID {
+                Button("Remove Photo", role: .destructive) {
+                    removePhoto(imageID, from: batch)
+                }
+            }
+        }
+    }
+
+    private func addPhoto(to batch: SeedBatch) {
+        Task { @MainActor in
+            do {
+                let assets = try await imageImportService.importGalleryImagesFromFinder()
+                for asset in assets {
+                    _ = try seedBatchService.addPhoto(batchID: batch.id, imageID: asset.id)
+                }
+            } catch is CancellationError {
+                return
+            } catch ImageImportError.cancelled {
+                return
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func removePhoto(_ imageID: UUID, from batch: SeedBatch) {
+        do {
+            _ = try seedBatchService.removePhoto(batchID: batch.id, imageID: imageID)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -276,12 +341,13 @@ struct SeedBatchDetailView: View {
     private func identityCard(_ batch: SeedBatch) -> some View {
         DetailCard(title: "Identity") {
             DetailLabeledRow(label: "Batch code", value: batch.batchCode, monospaced: true)
-            DetailLabeledRow(label: "Botanical Name", value: batch.botanicalName)
-                .help("Species identity from the stratification catalog")
-            if !batch.commonName.isEmpty {
-                DetailLabeledRow(label: "Common Name", value: batch.commonName)
-            }
             if isEditing {
+                DetailEditableTextRow(
+                    label: "Botanical Name",
+                    text: draftString(\.botanicalName),
+                    help: "Species botanical name"
+                )
+                DetailEditableTextRow(label: "Common Name", text: draftString(\.commonName))
                 DetailEditableTextRow(
                     label: "Nickname",
                     text: draftString(\.nickname),
@@ -310,7 +376,9 @@ struct SeedBatchDetailView: View {
                     }
                 }
             } else {
-                DetailLabeledRow(label: "Nickname", value: batch.nickname)
+                DetailLabeledRow(label: "Botanical Name", value: batch.botanicalName)
+                DetailLabeledRow(label: "Common Name", value: batch.commonName.isEmpty ? "—" : batch.commonName)
+                DetailLabeledRow(label: "Nickname", value: batch.nickname.isEmpty ? "—" : batch.nickname)
                 DetailLabeledRow(label: "Source", value: batch.source.isEmpty ? "—" : batch.source)
                 DetailLabeledRow(label: "Seed year", value: "\(batch.seedYear)")
                 if !batch.containerDescription.isEmpty {
@@ -514,44 +582,6 @@ struct SeedBatchDetailView: View {
                 Text("Full sequence and notes are on the right.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func actions(_ batch: SeedBatch) -> some View {
-        DetailCard(title: "Actions") {
-            VStack(alignment: .leading, spacing: FaloSpacing.small) {
-                if allowsEditing {
-                    if isEditing {
-                        Button("Finish") { finishEditing() }
-                            .keyboardShortcut(.defaultAction)
-                    } else {
-                        Button("Edit Seed Batch") { beginEditing() }
-                    }
-                }
-                if batch.stage == .planned {
-                    Button("Start Stratification") { handle(.startStratification) }
-                    Button("Skip to Ready to Sow") { handle(.skipToReadyToSow) }
-                }
-                if batch.stage == .stratifying {
-                    Button("Complete Current Phase") { handle(.completeCurrentPhase) }
-                    Button("Change Time…") { handle(.changeTime) }
-                    Button("Extend Phase +7 Days") { handle(.extendPhase) }
-                }
-                if batch.stage == .readyToSow || batch.stage == .stratifying {
-                    Button("Record Sowing") { handle(.recordSowing) }
-                }
-                if batch.stage == .sown || batch.stage == .germinating {
-                    Button("Record Germination") { handle(.recordGermination) }
-                }
-                if batch.stage == .germinating || batch.stage == .seedling || batch.stage == .developing {
-                    Button("Update Survival") { handle(.updateSurvival) }
-                    Button("Separate Seedlings") { handle(.separateSeedlings) }
-                }
-                if batch.stage == .developing || batch.stage == .seedling || batch.selectedTreeCount > batch.createdTreeIDs.count {
-                    Button("Create Trees") { handle(.createTrees) }
-                }
-                Button("Mark Failed", role: .destructive) { handle(.markFailed) }
             }
         }
     }

@@ -59,6 +59,81 @@ enum FormsStylesKnowledge {
         lessons.first { $0.id == id }
     }
 
+    /// Teaser + Handbook lesson id for a Reference Data style name.
+    /// Matches English style names; ignores Japanese parentheticals such as `(Moyogi)`.
+    static func styleKnowledgeTeaser(forStyleName rawName: String) -> (lessonID: String, teaser: String)? {
+        let key = normalizedStyleKey(rawName)
+        guard !key.isEmpty else { return nil }
+
+        if let mapped = styleSectionLookup[key],
+           let paragraphs = section(id: mapped.sectionID, inLesson: mapped.lessonID)?.paragraphs,
+           paragraphs.indices.contains(mapped.paragraphIndex) {
+            return (mapped.lessonID, paragraphs[mapped.paragraphIndex])
+        }
+
+        for lesson in lessons {
+            for section in lesson.sections {
+                let headingKey = normalizedStyleKey(section.heading)
+                if headingKey == key || headingKey.contains(key) || key.contains(headingKey),
+                   let teaser = section.paragraphs.first {
+                    return (lesson.id, teaser)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Short teaser only (CB1).
+    static func styleTeaser(forStyleName rawName: String) -> String? {
+        styleKnowledgeTeaser(forStyleName: rawName)?.teaser
+    }
+
+    private static func normalizedStyleKey(_ name: String) -> String {
+        var s = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let open = s.firstIndex(of: "(") {
+            s = String(s[..<open])
+        }
+        s = s.replacingOccurrences(of: "-", with: " ")
+        s = s.replacingOccurrences(of: "/", with: " ")
+        return s
+            .lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+    }
+
+    private static func section(id: String, inLesson lessonID: String) -> FormsStylesSection? {
+        lesson(id: lessonID)?.sections.first { $0.id == id }
+    }
+
+    /// Explicit map from Reference Data style keys → Knowledge section (+ paragraph for compounds).
+    private static let styleSectionLookup: [String: (lessonID: String, sectionID: String, paragraphIndex: Int)] = [
+        "formal upright": ("upright-slanting", "formal", 0),
+        "informal upright": ("upright-slanting", "informal", 0),
+        "slanting": ("upright-slanting", "slanting", 0),
+        "cascade": ("cascade-literati", "cascade", 0),
+        "semi cascade": ("cascade-literati", "semi", 0),
+        "literati": ("cascade-literati", "literati", 0),
+        "broom": ("groups-material", "broom", 0),
+        "multi trunk": ("groups-material", "multi-clump", 0),
+        "twin trunk": ("groups-material", "multi-clump", 0),
+        "forest planting": ("groups-material", "forest-raft", 0),
+        "forest": ("groups-material", "forest-raft", 0),
+        "raft": ("groups-material", "forest-raft", 1),
+        "root over rock": ("groups-material", "forest-raft", 2),
+        "kabudachi": ("groups-material", "multi-clump", 0),
+        "yose ue": ("groups-material", "forest-raft", 0),
+        "moyogi": ("upright-slanting", "informal", 0),
+        "chokkan": ("upright-slanting", "formal", 0),
+        "shakan": ("upright-slanting", "slanting", 0),
+        "kengai": ("cascade-literati", "cascade", 0),
+        "han kengai": ("cascade-literati", "semi", 0),
+        "bunjin": ("cascade-literati", "literati", 0),
+        "hokidachi": ("groups-material", "broom", 0),
+        "sokan": ("groups-material", "multi-clump", 0),
+        "ikadabuki": ("groups-material", "forest-raft", 1),
+        "sekijoju": ("groups-material", "forest-raft", 2)
+    ]
+
     // MARK: - 01 Overview
 
     private static let overview = FormsStylesLesson(
@@ -428,7 +503,8 @@ enum FormsStylesKnowledge {
                 id: "semi",
                 heading: "Semi-cascade",
                 paragraphs: [
-                    "The trunk moves downward, but the composition remains less extreme than a full cascade. The style should maintain clear direction, visual balance and a believable relationship between the container and the tree.",
+                    "In the commonly taught distinction, a semi-cascade descends below the pot rim but its lowest point remains above the bottom of the container; a full cascade can extend below the container’s base. This describes the outline, not a fixed angle or amount of trunk movement. Some traditions and exhibitions use the terms more flexibly.",
+                    "The composition still needs a believable relationship between the trunk, rootball, pot and cascading foliage. The pot must be stable enough for the tree’s centre of mass, and the planting and anchoring must support the actual root system.",
                     "Pots & Containers belong in that relationship. Display & Presentation asks whether the composed tree still reads as one idea."
                 ],
                 bullets: [],
@@ -616,6 +692,16 @@ enum FormsStylesKnowledge {
                     "Display & Presentation — whether the composed tree still reads as one idea.",
                     "Species Library — species suitability and natural growth characteristics.",
                     "Bonsai Material & Sourcing — what the material can become before a name is applied."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            FormsStylesSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Virginia Tech Extension, “The Art of Bonsai” — https://www.pubs.ext.vt.edu/426/426-601/426-601.html. This overview describes recognized bonsai forms and their visual characteristics.",
+                    "Form names are useful shared vocabulary, not compulsory templates. A tree may combine, adapt or depart from a recognized form while remaining visually coherent. The material and its growing history should guide the design. Bonsai World presents these ideas in original wording. Reviewed 16 November 2026."
                 ],
                 bullets: [],
                 callouts: []

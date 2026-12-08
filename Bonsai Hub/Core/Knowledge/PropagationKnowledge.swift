@@ -567,6 +567,18 @@ enum PropagationKnowledge {
                 callouts: []
             ),
             PropagationSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Royal Horticultural Society, “Propagation techniques” — https://www.rhs.org.uk/propagation/techniques. This reference describes general propagation methods, including cuttings, layering and grafting.",
+                    "NC State Extension, “Propagation” — https://content.ces.ncsu.edu/extension-gardener-handbook/13-propagation. This provides general horticultural guidance on propagation and clean tools.",
+                    "University of Illinois Extension, “Propagation” — https://extension.illinois.edu/houseplants/propagation. This explains common vegetative methods and the role of rooting hormone, while noting that some plants root readily without it.",
+                    "These are general horticultural references, not a guarantee of success for a bonsai species or cultivar. Timing, method and rooting conditions vary substantially by plant. Bonsai World summarises the material in original wording; consult reliable species-specific propagation guidance before taking valuable material. Reviewed 16 November 2026."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            PropagationSection(
                 id: "closing",
                 heading: "Final Bonsai World principle",
                 paragraphs: [

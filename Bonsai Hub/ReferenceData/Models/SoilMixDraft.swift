@@ -20,14 +20,14 @@ extension SoilMix {
                 )
             }
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
     static func setActive(_ id: UUID, isActive: Bool, in array: inout [SoilMix]) {
         guard let index = array.firstIndex(where: { $0.id == id }) else { return }
         array[index].isActive = isActive
+        array[index].modifiedDate = .now
     }
 
     static func delete(_ id: UUID, from array: inout [SoilMix]) {

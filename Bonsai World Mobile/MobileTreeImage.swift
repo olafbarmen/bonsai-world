@@ -15,6 +15,8 @@ struct MobileTreeImage: View {
         /// My Trees row. About 30% larger than `.list`.
         case treeList
         case hero
+        /// Tree profile. Fixed portrait beside the name, not full width.
+        case profile
         case thumbnail
         /// Attention card photo. Half a column wide, original height.
         case card
@@ -77,6 +79,7 @@ struct MobileTreeImage: View {
         case .list: "list"
         case .treeList: "treeList"
         case .hero: "hero"
+        case .profile: "profile"
         case .thumbnail: "thumbnail"
         case .card: "card"
         case .attentionRow: "attentionRow"
@@ -87,6 +90,7 @@ struct MobileTreeImage: View {
     private var maxPixel: CGFloat {
         switch style {
         case .hero: 800
+        case .profile: 480
         case .card: 360
         case .treeList: 220
         default: 160
@@ -113,23 +117,25 @@ struct MobileTreeImage: View {
     @MainActor
     private func loadImage() async {
         let pixel = maxPixel
-        guard let plan = library.imageDisplayCandidates(
-            for: resolvedID,
-            preferredMaxPixel: pixel,
-            includeOriginal: true
-        ) else { return }
-        let root = plan.root
-        let paths = plan.paths
-        let id = resolvedID
-        let image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            for relative in paths {
-                let url = root.appendingPathComponent(relative, isDirectory: false)
-                if let uiImage = MobileImageThumbnail.image(at: url, maxPixel: pixel, imageID: id) {
-                    return uiImage
-                }
-            }
-            return nil
+        guard let id = resolvedID else { return }
+        // LocalDerivativeStore (CloudKit) first — do not require package store.
+        let plan = library.imageDisplayCandidates(for: id, preferredMaxPixel: pixel)
+        let root = plan?.root
+        let paths = plan?.paths ?? []
+        var image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            MobileImageThumbnail.image(
+                imageID: id,
+                maxPixel: pixel,
+                packageRoot: root,
+                relativePaths: paths
+            )
         }.value
+        // Same bytes as PhotoViewer when package thumbs are missing/dataless.
+        if image == nil, let data = library.jpegData(for: id), !data.isEmpty {
+            image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                MobileImageThumbnail.imageFromJPEGData(data, imageID: id, maxPixel: pixel)
+            }.value
+        }
         guard resolvedID == id else { return }
         if let image {
             uiImage = image
@@ -137,6 +143,13 @@ struct MobileTreeImage: View {
         } else {
             for relative in paths {
                 library.notePendingImagePath(relative)
+            }
+            // CloudDocs / CloudKit often lands a second later — retry once.
+            let retryID = id
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard resolvedID == retryID, uiImage == nil else { return }
+                await loadImage()
             }
         }
     }
@@ -148,6 +161,7 @@ struct MobileTreeImage: View {
         case .treeList: 73
         case .thumbnail: 72
         case .strip: 76
+        case .profile: 148
         case .hero, .card: nil
         }
     }
@@ -160,13 +174,14 @@ struct MobileTreeImage: View {
         case .thumbnail: 72
         case .strip: 92
         case .card: 96
+        case .profile: 196
         case .hero: 220
         }
     }
 
     private var cornerRadius: CGFloat {
         switch style {
-        case .list, .treeList, .thumbnail, .strip, .attentionRow: FaloRadius.medium
+        case .list, .treeList, .thumbnail, .strip, .attentionRow, .profile: FaloRadius.medium
         case .card: 0
         case .hero: FaloRadius.hero
         }
@@ -242,23 +257,23 @@ struct MobileLibraryImage: View {
     @MainActor
     private func loadImage() async {
         let pixel = side * 2
-        guard let plan = library.imageDisplayCandidates(
-            for: imageID,
-            preferredMaxPixel: pixel,
-            includeOriginal: true
-        ) else { return }
-        let root = plan.root
-        let paths = plan.paths
-        let id = imageID
-        let image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            for relative in paths {
-                let url = root.appendingPathComponent(relative, isDirectory: false)
-                if let uiImage = MobileImageThumbnail.image(at: url, maxPixel: pixel, imageID: id) {
-                    return uiImage
-                }
-            }
-            return nil
+        guard let id = imageID else { return }
+        let plan = library.imageDisplayCandidates(for: id, preferredMaxPixel: pixel)
+        let root = plan?.root
+        let paths = plan?.paths ?? []
+        var image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            MobileImageThumbnail.image(
+                imageID: id,
+                maxPixel: pixel,
+                packageRoot: root,
+                relativePaths: paths
+            )
         }.value
+        if image == nil, let data = library.jpegData(for: id), !data.isEmpty {
+            image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                MobileImageThumbnail.imageFromJPEGData(data, imageID: id, maxPixel: pixel)
+            }.value
+        }
         guard imageID == id else { return }
         if let image {
             uiImage = image

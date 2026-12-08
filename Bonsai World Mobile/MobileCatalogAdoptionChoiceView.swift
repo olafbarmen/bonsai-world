@@ -66,7 +66,7 @@ struct MobileCatalogAdoptionChoiceView: View {
                     .listRowBackground(BonsaiWorldColors.surface)
                     .disabled(isBusy)
                 } footer: {
-                    Text("Nothing is overwritten until you choose. Keep library on this iPhone stays under Settings → Library Management.")
+                    Text("Nothing is overwritten until you choose. The working library stays on this iPhone.")
                         .font(FaloTypography.caption)
                 }
             }

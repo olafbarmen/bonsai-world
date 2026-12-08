@@ -143,15 +143,17 @@ struct SeedBatchProfileView: View {
 
     private func formContent(_ batch: SeedBatch) -> some View {
         Form {
-            heroSection(batch)
-            identitySection
+            // A2 — three zones: Your batch → Next → Knowledge (catalog behind one door).
+            yourBatchSection(batch)
+            nextSection(batch)
             if let profile = library.stratificationProfile(for: batch) {
-                MobileSeedProcessSection(profile: profile)
+                knowledgeSection(profile)
             }
-            currentSection(batch)
-            resultsSection(batch)
+            if showsPropagationResults(for: batch.stage) {
+                resultsSection(batch)
+            }
             soilMixSection
-            actionsSection(batch)
+            moreActionsSection(batch)
             timelineSection(batch)
             photosSection(batch)
             notesSection
@@ -173,67 +175,107 @@ struct SeedBatchProfileView: View {
         .toolbarColorScheme(.light, for: .navigationBar)
     }
 
-    @ViewBuilder
-    private func heroSection(_ batch: SeedBatch) -> some View {
-        if let heroID = batch.primaryImageID ?? batch.imageIDs.first {
-            Section {
-                MobileAssetImage(imageID: heroID, style: .hero)
-                    .listRowInsets(EdgeInsets(
-                        top: FaloSpacing.medium,
-                        leading: FaloSpacing.large,
-                        bottom: FaloSpacing.medium,
-                        trailing: FaloSpacing.large
-                    ))
-                    .listRowBackground(BonsaiWorldColors.surface)
-                    .accessibilityLabel("Primary photo")
+    /// Counts that matter for this stage — avoids a wall of zeros while stratifying.
+    private func showsCount(_ key: BatchCountKey, for stage: SeedBatchStage) -> Bool {
+        switch key {
+        case .viable:
+            return true
+        case .sown, .germinated:
+            switch stage {
+            case .sown, .germinating, .seedling, .developing, .completed, .failed:
+                return true
+            default:
+                return false
+            }
+        case .surviving, .selected, .treesCreated:
+            switch stage {
+            case .seedling, .developing, .completed, .failed:
+                return true
+            default:
+                return false
             }
         }
     }
 
-    private var identitySection: some View {
+    private enum BatchCountKey {
+        case viable, sown, germinated, surviving, selected, treesCreated
+    }
+
+    private func showsPropagationResults(for stage: SeedBatchStage) -> Bool {
+        switch stage {
+        case .sown, .germinating, .seedling, .developing, .completed, .failed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    @ViewBuilder
+    private func yourBatchSection(_ batch: SeedBatch) -> some View {
         Section {
-            if let code = batch?.batchCode, !code.isEmpty {
-                LabeledContent("Code", value: code)
-                    .font(FaloTypography.caption)
+            heroSection(batch)
+
+            if !batch.batchCode.isEmpty {
+                LabeledContent("Batch code", value: batch.batchCode)
             }
-            TextField("Botanical Name", text: $name)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Botanical Name")
-            TextField("Common Name", text: $species)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Common Name")
-            TextField("Nickname", text: $nickname)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Nickname")
+            LabeledContent("Botanical Name") {
+                TextField("Botanical Name", text: $name)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .accessibilityLabel("Botanical Name")
+            }
+            LabeledContent("Common Name") {
+                TextField("Common Name", text: $species)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .accessibilityLabel("Common Name")
+            }
+            LabeledContent("Nickname") {
+                TextField("Nickname", text: $nickname)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .accessibilityLabel("Nickname")
+            }
+            LabeledContent("Source") {
+                TextField("Source", text: $source)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .accessibilityLabel("Source")
+            }
+            LabeledContent("Seed year") {
+                TextField("Seed year", value: $seedYear, format: .number.grouping(.never))
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .accessibilityLabel("Seed year")
+            }
+            LabeledContent("Number of seeds") {
+                TextField("Number of seeds", text: $initialSeedCountText)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .accessibilityLabel("Number of seeds")
+            }
+
             Picker("Stage", selection: $stage) {
                 ForEach(editableStages) { value in
                     Text(value.title).tag(value)
                 }
             }
-            TextField("Source", text: $source)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Source")
-            TextField("Seed year", value: $seedYear, format: .number.grouping(.never))
-                .keyboardType(.numberPad)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Seed year")
-            TextField("Number of seeds", text: $initialSeedCountText)
-                .keyboardType(.numberPad)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Number of seeds")
-        }
-    }
+            Picker("Location", selection: $locationID) {
+                Text("None").tag(Optional<UUID>.none)
+                ForEach(library.orderedLocations) { location in
+                    Text(location.name).tag(Optional(location.id))
+                }
+            }
+            LabeledContent("Container") {
+                TextField("Container", text: $containerDescription)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .accessibilityLabel("Container")
+            }
 
-    private func currentSection(_ batch: SeedBatch) -> some View {
-        Section("Current") {
-            LabeledContent("Stage", value: batch.stage.title)
-            if let phase = batch.currentPhase, batch.stage == .stratifying {
+            if batch.stage == .stratifying, let phase = batch.currentPhase {
                 LabeledContent("Phase", value: phase.phaseType.title)
                 if let temp = phase.temperatureLabel {
                     LabeledContent("Temperature", value: temp)
@@ -246,28 +288,194 @@ struct SeedBatchProfileView: View {
                     LabeledContent("Progress", value: "Day \(max(elapsed, 0)) / \(days)")
                 }
             }
-            Picker("Location", selection: $locationID) {
-                Text("None").tag(Optional<UUID>.none)
-                ForEach(library.orderedLocations) { location in
-                    Text(location.name).tag(Optional(location.id))
+
+            if showsCount(.viable, for: batch.stage) {
+                LabeledContent("Viable") {
+                    TextField("Viable", text: $viableSeedCountText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .labelsHidden()
+                        .accessibilityLabel("Viable")
                 }
             }
-            .accessibilityLabel("Location")
-            TextField("Container", text: $containerDescription)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityLabel("Container")
-            TextField("Viable", text: $viableSeedCountText)
-                .keyboardType(.numberPad)
-            TextField("Sown", text: $sownCountText)
-                .keyboardType(.numberPad)
-            TextField("Germinated", text: $germCountText)
-                .keyboardType(.numberPad)
-            TextField("Surviving", text: $survivingCountText)
-                .keyboardType(.numberPad)
-            LabeledContent("Selected", value: "\(batch.selectedTreeCount)")
-            LabeledContent("Trees created", value: "\(batch.createdTreeIDs.count)")
+            if showsCount(.sown, for: batch.stage) {
+                LabeledContent("Sown") {
+                    TextField("Sown", text: $sownCountText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .labelsHidden()
+                        .accessibilityLabel("Sown")
+                }
+            }
+            if showsCount(.germinated, for: batch.stage) {
+                LabeledContent("Germinated") {
+                    TextField("Germinated", text: $germCountText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .labelsHidden()
+                        .accessibilityLabel("Germinated")
+                }
+            }
+            if showsCount(.surviving, for: batch.stage) {
+                LabeledContent("Surviving") {
+                    TextField("Surviving", text: $survivingCountText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .labelsHidden()
+                        .accessibilityLabel("Surviving")
+                }
+            }
+            if showsCount(.selected, for: batch.stage) {
+                LabeledContent("Selected", value: "\(batch.selectedTreeCount)")
+            }
+            if showsCount(.treesCreated, for: batch.stage) {
+                LabeledContent("Trees created", value: "\(batch.createdTreeIDs.count)")
+            }
+        } header: {
+            Text("Your batch")
         }
+    }
+
+    @ViewBuilder
+    private func nextSection(_ batch: SeedBatch) -> some View {
+        Section {
+            if batch.stage == .planned {
+                Button("Start Stratification") {
+                    stratificationNotes = ""
+                    stratificationSoilMixID = soilMixID
+                    showStartStrat = true
+                }
+                .font(FaloTypography.caption.weight(.semibold))
+                .foregroundStyle(BonsaiWorldColors.accent)
+                Button("Skip to Ready to Sow") {
+                    if let updated = library.skipSeedBatchToReadyToSow(id: batchID) {
+                        stage = updated.stage
+                    }
+                }
+                .font(FaloTypography.caption)
+            } else if batch.stage == .stratifying {
+                Button("Complete Current Phase") {
+                    if let updated = library.completeSeedBatchTreatmentPhase(id: batchID) {
+                        stage = updated.stage
+                    }
+                }
+                .font(FaloTypography.caption.weight(.semibold))
+                .foregroundStyle(BonsaiWorldColors.accent)
+                Button("Record Sowing") { showSow = true }
+                    .font(FaloTypography.caption)
+            } else if batch.stage == .readyToSow {
+                Button("Record Sowing") { showSow = true }
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+            } else if batch.stage == .sown || batch.stage == .germinating {
+                Button("Record Germination") { showGerm = true }
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+            } else if batch.stage == .seedling || batch.stage == .developing {
+                Button("Update Survival") { showSurvive = true }
+                    .font(FaloTypography.caption.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                Button("Separate Seedlings") { showSeparate = true }
+                    .font(FaloTypography.caption)
+            }
+
+            if nextStage != nil, batch.stage != .planned, batch.stage != .stratifying {
+                Button("Advance Stage") { confirmAdvance = true }
+                    .font(FaloTypography.caption)
+            }
+        } header: {
+            Text("Next")
+        } footer: {
+            if batch.stage == .planned {
+                Text("Start Stratification uses the catalog process for this species.")
+            } else if let nextStage, batch.stage != .stratifying {
+                Text("Next stage: \(nextStage.title)")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func knowledgeSection(_ profile: SpeciesStratificationProfile) -> some View {
+        Section {
+            if !profile.bonsaiRelevance.isEmpty {
+                Text(profile.bonsaiRelevance)
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+            }
+            LabeledContent("Treatment", value: profile.treatmentType.title)
+            if let cold = profile.coldStep, let days = cold.durationLabel {
+                LabeledContent("Cold stratification", value: days)
+            }
+            LabeledContent("Confidence", value: profile.confidenceLevel.title)
+
+            DisclosureGroup("Species guidance") {
+                MobileSeedProcessSection(profile: profile, showsHeader: false)
+                MobileSeedSpeciesDetails(profile: profile, embedsDisclosuresOnly: true)
+            }
+            .font(FaloTypography.caption.weight(.semibold))
+        } header: {
+            Text("Knowledge")
+        } footer: {
+            Text("Catalog from Seed Stratification — not your batch notes.")
+        }
+    }
+
+    @ViewBuilder
+    private func moreActionsSection(_ batch: SeedBatch) -> some View {
+        if batch.stage.isActive {
+            Section {
+                Button("Mark Failed", role: .destructive) {
+                    confirmFailed = true
+                }
+                .font(FaloTypography.caption)
+            }
+        }
+    }
+
+    private func heroSection(_ batch: SeedBatch) -> some View {
+        let imageID = batch.primaryImageID ?? batch.imageIDs.last
+        return HStack(alignment: .top, spacing: FaloSpacing.medium) {
+                Group {
+                    if let imageID {
+                        MobileAssetImage(imageID: imageID)
+                    } else {
+                        Image(systemName: "leaf.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(BonsaiWorldColors.textTertiary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(BonsaiWorldColors.canvas)
+                    }
+                }
+                .frame(width: 112, height: 140)
+                .clipShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+                VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                    Text(batch.displayTitle)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    if !batch.batchCode.isEmpty {
+                        Text(batch.batchCode)
+                            .font(FaloTypography.body)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    }
+                    Text("\(batch.initialSeedCount) seeds · \(batch.stage.title)")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    Button("Add Photo") { isShowingAddPhotoOptions = true }
+                        .font(FaloTypography.caption)
+                        .accessibilityLabel("Add Photo")
+                    if imageID != nil {
+                        Button("Remove Photo", role: .destructive) {
+                            photoPendingRemoval = imageID
+                            confirmRemovePhoto = true
+                        }
+                        .font(FaloTypography.caption)
+                        .accessibilityLabel("Remove Photo")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, FaloSpacing.small)
+            .listRowBackground(BonsaiWorldColors.raisedSurface)
     }
 
     private func resultsSection(_ batch: SeedBatch) -> some View {
@@ -303,62 +511,6 @@ struct SeedBatchProfileView: View {
                     .accessibilityLabel("Open \(mixName)")
                     .accessibilityHint("Open soil mix")
                 }
-            }
-        }
-    }
-
-    private func actionsSection(_ batch: SeedBatch) -> some View {
-        Section {
-            if batch.stage == .planned {
-                Button("Start Stratification") {
-                    stratificationNotes = ""
-                    stratificationSoilMixID = soilMixID
-                    showStartStrat = true
-                }
-                .accessibilityLabel("Start Stratification")
-                Button("Skip to Ready to Sow") {
-                    if let updated = library.skipSeedBatchToReadyToSow(id: batchID) {
-                        stage = updated.stage
-                    }
-                }
-                .accessibilityLabel("Skip to Ready to Sow")
-            }
-            if batch.stage == .stratifying {
-                Button("Complete Current Phase") {
-                    if let updated = library.completeSeedBatchTreatmentPhase(id: batchID) {
-                        stage = updated.stage
-                    }
-                }
-                .accessibilityLabel("Complete Current Phase")
-            }
-            if batch.stage == .readyToSow || batch.stage == .stratifying || batch.stage == .planned {
-                Button("Record Sowing") { showSow = true }
-            }
-            if batch.stage == .sown || batch.stage == .germinating {
-                Button("Record Germination") { showGerm = true }
-            }
-            if batch.stage == .germinating || batch.stage == .seedling || batch.stage == .developing {
-                Button("Update Survival") { showSurvive = true }
-                Button("Separate Seedlings") { showSeparate = true }
-            }
-            if nextStage != nil, batch.stage != .planned, batch.stage != .stratifying {
-                Button("Advance Stage") {
-                    confirmAdvance = true
-                }
-                .accessibilityLabel("Advance Stage")
-            }
-            if batch.stage.isActive {
-                Button("Mark Failed", role: .destructive) {
-                    confirmFailed = true
-                }
-            }
-        } header: {
-            Text("Actions")
-        } footer: {
-            if batch.stage == .planned {
-                Text("Start Stratification uses the catalog process for this species.")
-            } else if let nextStage, batch.stage != .stratifying {
-                Text("Next: \(nextStage.title)")
             }
         }
     }

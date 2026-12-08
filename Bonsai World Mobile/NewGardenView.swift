@@ -2,7 +2,8 @@
 //  NewGardenView.swift
 //  Bonsai World
 //
-//  Field New Garden — Name, Default, Address, Climate (no map).
+//  Field New Garden — Name, Default, Address, Map pin, Climate.
+//  Works fully offline on iPhone-only (no Mac / sync required).
 //
 
 import SwiftUI
@@ -19,8 +20,11 @@ struct NewGardenView: View {
     @State private var postalCode = ""
     @State private var city = ""
     @State private var country = ""
+    @State private var latitude: Double?
+    @State private var longitude: Double?
     @State private var hemisphere: GardenHemisphere?
     @State private var season: GardenSeason?
+    @State private var hemisphereFollowsPosition = true
 
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -59,6 +63,20 @@ struct NewGardenView: View {
                         .accessibilityLabel("Country")
                 }
 
+                Section("Map") {
+                    MobileYamadoriMapCard(
+                        latitude: $latitude,
+                        longitude: $longitude,
+                        primaryTitle: name.isEmpty ? "Garden" : name
+                    )
+                    .listRowInsets(EdgeInsets(
+                        top: FaloSpacing.small,
+                        leading: FaloSpacing.medium,
+                        bottom: FaloSpacing.small,
+                        trailing: FaloSpacing.medium
+                    ))
+                }
+
                 Section {
                     Picker("Hemisphere", selection: $hemisphere) {
                         Text("Not Set").tag(GardenHemisphere?.none)
@@ -68,6 +86,13 @@ struct NewGardenView: View {
                     }
                     .font(FaloTypography.caption)
                     .accessibilityLabel("Hemisphere")
+                    .onChange(of: hemisphere) { _, newValue in
+                        guard hemisphereFollowsPosition else { return }
+                        let suggested = latitude.map { GardenHemisphere.suggested(latitude: $0) }
+                        if newValue != suggested {
+                            hemisphereFollowsPosition = false
+                        }
+                    }
 
                     Picker("Season", selection: $season) {
                         Text("Not Set").tag(GardenSeason?.none)
@@ -80,8 +105,11 @@ struct NewGardenView: View {
                 } header: {
                     Text("Climate")
                 } footer: {
-                    Text(GardenClimate.settingsFooter(hemisphereFollowsPosition: false, season: season))
-                        .font(FaloTypography.caption)
+                    Text(GardenClimate.settingsFooter(
+                        hemisphereFollowsPosition: hemisphereFollowsPosition,
+                        season: season
+                    ))
+                    .font(FaloTypography.caption)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -102,6 +130,10 @@ struct NewGardenView: View {
             .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.light, for: .navigationBar)
+            .onChange(of: latitude) { _, newValue in
+                guard hemisphereFollowsPosition, let newValue else { return }
+                hemisphere = GardenHemisphere.suggested(latitude: newValue)
+            }
         }
     }
 
@@ -114,7 +146,9 @@ struct NewGardenView: View {
             city: city,
             country: country,
             hemisphere: hemisphere,
-            season: season
+            season: season,
+            latitude: latitude,
+            longitude: longitude
         ) else { return }
         onCreated(garden.id)
         dismiss()

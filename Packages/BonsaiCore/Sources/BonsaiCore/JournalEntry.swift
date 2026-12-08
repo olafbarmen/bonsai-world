@@ -1,6 +1,6 @@
 //
 //  JournalEntry.swift
-//  Bonsai World
+//  BonsaiCore
 //
 //  Tree-scoped journal note — narrative, not a substitute for Work / Measurement / Photo.
 //  Timeline and Tree History consume these entries; they do not own registration.

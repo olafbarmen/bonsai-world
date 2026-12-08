@@ -84,6 +84,11 @@ final class LibraryGardenRepository: GardenRepository {
     ///
     /// Overwrites any existing file. Creates the file (and parent folders) on first call.
     private func persistAllGardensToDisk(_ gardens: [Garden]) throws {
+        try LibraryCatalogDisk.refuseIfExistingUnreadable(
+            storage: storage,
+            relativePath: LibraryPackageLayout.gardensFileName,
+            as: LibraryGardensFile.self
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601

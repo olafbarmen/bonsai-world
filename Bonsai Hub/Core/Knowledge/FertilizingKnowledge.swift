@@ -125,8 +125,8 @@ enum FertilizingKnowledge {
                 id: "npk",
                 heading: "Understanding NPK",
                 paragraphs: [
-                    "Nitrogen (N) supports vegetative growth. Phosphorus (P) supports root development and other essential plant processes. Potassium (K) supports overall plant function, resilience and physiological processes.",
-                    "NPK ratios are useful descriptions of a product. They should not be treated as a universal bonsai formula. A balanced fertilizer uses equal or similar proportions. A higher-nitrogen fertilizer places more emphasis on vegetative growth. A lower-nitrogen fertilizer can be useful when strong vegetative growth is not the objective.",
+                    "Nitrogen (N) is a component of proteins and chlorophyll and is closely involved in shoot and leaf growth. Phosphorus (P) is involved in energy transfer and other essential processes; it is not a simple switch for root growth. Potassium (K) supports enzyme activity, water regulation and other functions; it is not a shortcut to flowering or hardiness.",
+                    "The N–P–K numbers describe the guaranteed nutrient analysis under the product’s labelling system; they are not a universal bonsai recipe. A product with a higher nitrogen proportion may supply more nitrogen relative to phosphorus and potassium, but actual growth also depends on total dose, other nutrients, roots, light, water and temperature.",
                     "Plant nutrition is more complex than treating phosphorus as a root button or potassium as a flower button. All essential nutrients work together."
                 ],
                 bullets: [],
@@ -735,6 +735,17 @@ enum FertilizingKnowledge {
                         body: "For practical Bonsai World recommendations, continue to use the existing Fertilizer Guide already available in the Knowledge system."
                     )
                 ]
+            ),
+            FertilizingKnowledgeSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Royal Horticultural Society, “Bonsai: Growing Miniature Trees” — https://www.rhs.org.uk/plants/types/trees/bonsai. This provides general bonsai feeding context under UK growing conditions.",
+                    "University of Minnesota Extension, “Fertilizing and watering container plants” — https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/fertilizing-and-watering-container-plants. This covers container-plant nutrition, not bonsai-specific schedules.",
+                    "The chapter explains principles, not a diagnosis or dose. Yellow foliage, weak growth and dieback can have causes other than nutrient deficiency. Follow the product label and assess the root environment and tree condition before feeding. Bonsai World uses original wording. Reviewed 16 November 2026."
+                ],
+                bullets: [],
+                callouts: []
             ),
             FertilizingKnowledgeSection(
                 id: "philosophy",

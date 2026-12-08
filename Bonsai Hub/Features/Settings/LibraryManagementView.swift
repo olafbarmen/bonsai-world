@@ -22,6 +22,7 @@ struct LibraryManagementView: View {
     @Environment(UserProfileStore.self) private var userProfile
     @Environment(AppState.self) private var appState
     @Environment(AppSettings.self) private var appSettings
+    @Environment(LibraryCloudSyncEngine.self) private var cloudSyncEngine
 
     @State private var statusMessage: String?
     @State private var statusIsError = false
@@ -30,6 +31,7 @@ struct LibraryManagementView: View {
     @State private var isEmptyPersonalLibraryPresented = false
     @State private var showsMore = false
     @State private var showsSwitchLibrary = false
+    @State private var isSyncRefreshing = false
 
     var body: some View {
         ScrollView {
@@ -47,6 +49,12 @@ struct LibraryManagementView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .faloWorkspaceCanvas()
         .bonsaiWorkspaceNavigationTitle("Library Management")
+        .task {
+            guard LibraryCloudSyncEngine.isEnabled,
+                  storageService.libraryLocationConfiguration.kind == .iCloudDrive
+            else { return }
+            await switchToMacPersonalLibrary()
+        }
         .sheet(item: $importConfirmation) { confirmation in
             switch confirmation {
             case .excel(let url, let preview):
@@ -99,7 +107,7 @@ struct LibraryManagementView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
 
-                if let warning = storageService.foreignWriterWarning {
+                if !LibraryCloudSyncEngine.isEnabled, let warning = storageService.foreignWriterWarning {
                     Text(warning)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.statusAttention)
@@ -116,27 +124,56 @@ struct LibraryManagementView: View {
                 .buttonStyle(.link)
                 .disabled(storageService.libraryPackageRootURL == nil)
 
-                if storageService.libraryLocationConfiguration.kind != .iCloudDrive {
-                    Button("Use iCloud Drive with iPhone…") {
-                        Task { await switchToICloudDrive() }
+                if LibraryCloudSyncEngine.isEnabled {
+                    Text(cloudSyncEngine.statusSummaryLine)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(
+                            cloudSyncEngine.lastErrorDescription == nil
+                                ? .secondary
+                                : BonsaiWorldColors.statusCritical
+                        )
+                    Button {
+                        Task {
+                            isSyncRefreshing = true
+                            await cloudSyncEngine.fetchNow()
+                            isSyncRefreshing = false
+                        }
+                    } label: {
+                        HStack(spacing: FaloSpacing.xSmall) {
+                            if isSyncRefreshing { ProgressView().controlSize(.small) }
+                            Text("Sync now")
+                        }
                     }
                     .buttonStyle(.bordered)
-                    .disabled(isBusy || !BonsaiWorldICloudLibrary.isAvailable)
-                    .help(
-                        BonsaiWorldICloudLibrary.isAvailable
-                            ? "Open or create the shared library in iCloud for Mac and iPhone."
-                            : "Sign in to iCloud on this Mac to enable."
-                    )
-                } else {
-                    Button("Copy missing photos from Mac library…") {
-                        Task { await repairICloudPhotosFromLocalLibrary() }
+                    .disabled(isBusy || isSyncRefreshing)
+                    .help("Fetch and send CloudKit changes for this library.")
+
+                    if storageService.libraryLocationConfiguration.kind == .iCloudDrive {
+                        Button("Use Mac personal library…") {
+                            Task { await switchToMacPersonalLibrary() }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isBusy)
+                        .help("Opens the local Application Support library. iPhone syncs via CloudKit — not iCloud Drive.")
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(isBusy)
-                    .help("Copies Images and photo links from the Mac Application Support library into this iCloud package.")
+
+                    if let driveRoot = BonsaiWorldICloudLibrary.cachedLibraryRootURL()
+                        ?? BonsaiWorldICloudLibrary.discoveredLibraryRootURL() {
+                        Button("Show old iCloud Drive library in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([driveRoot])
+                        }
+                        .buttonStyle(.link)
+                        Text("That Drive folder is not the live library. After a ZIP backup you can delete it in Finder.")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
-                Text("Avoid editing the same library on Mac and iPhone at the same time. ZIP backup remains the safety net.")
+                Text(
+                    LibraryCloudSyncEngine.isEnabled
+                        ? "Mac and iPhone each keep a local library. CloudKit moves record changes. Save a backup writes Bonsai World Library yyyy-MM-dd.zip — same ZIP as iPhone."
+                        : "Avoid editing the same library on Mac and iPhone at the same time. ZIP backup remains the safety net."
+                )
                     .font(FaloTypography.caption)
                     .foregroundStyle(.secondary)
             }
@@ -181,7 +218,7 @@ struct LibraryManagementView: View {
             VStack(alignment: .leading, spacing: FaloSpacing.small) {
                 actionButton(
                     title: "Save a backup (ZIP)…",
-                    subtitle: "For a new Mac later, or a safety copy. Saves a file you can keep.",
+                    subtitle: "Safety copy for this Mac or iPhone. Same file name as on iPhone: Bonsai World Library yyyy-MM-dd.zip.",
                     systemImage: "doc.zipper"
                 ) {
                     await exportZip()
@@ -208,7 +245,7 @@ struct LibraryManagementView: View {
 
                 actionButton(
                     title: "Load a backup (ZIP)…",
-                    subtitle: "Replaces everything in the library above with the ZIP you choose.",
+                    subtitle: "Replaces this library with a ZIP from Mac or iPhone. Same package on both.",
                     systemImage: "tray.and.arrow.down"
                 ) {
                     await beginZipImport()
@@ -720,6 +757,28 @@ struct LibraryManagementView: View {
             _ = try libraryService.createOrOpenICloudLibrary(seedingFrom: previousRoot)
             libraryService.notifyLibraryContentsChanged()
             setStatus("Using iCloud Drive with your library photos. Open Bonsai World on iPhone with the same Apple ID.")
+        } catch {
+            setStatus(error.localizedDescription, isError: true)
+        }
+    }
+
+    @MainActor
+    private func switchToMacPersonalLibrary() async {
+        clearStatus()
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            if let previousRoot = storageService.libraryPackageRootURL {
+                try writeSafetyBackup(reason: "before-leave-icloud-drive", libraryRoot: previousRoot)
+            }
+            storageService.useDefaultInternalLibraryLocation()
+            libraryService.resolveLaunchLibrary()
+            guard libraryService.isLibraryReady else {
+                setStatus("Mac personal library not found in Application Support.", isError: true)
+                return
+            }
+            libraryService.notifyLibraryContentsChanged()
+            setStatus("Using Mac personal library. iPhone syncs via CloudKit.")
         } catch {
             setStatus(error.localizedDescription, isError: true)
         }

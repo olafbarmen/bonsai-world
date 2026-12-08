@@ -135,7 +135,7 @@ struct InventoryListView: View {
                                 NavigationLink(value: MobileRoute.inventoryItem(item.id)) {
                                     itemRow(item)
                                 }
-                                .listRowBackground(BonsaiWorldColors.surface)
+                                .mobileTreeListRow()
                                 .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                     Button("+1") {
                                         library.adjustInventoryQuantity(id: item.id, by: 1)
@@ -161,7 +161,7 @@ struct InventoryListView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(BonsaiWorldColors.canvas)
     }
@@ -192,35 +192,15 @@ struct InventoryListView: View {
     }
 
     private func itemRow(_ item: InventoryStockItem) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-            HStack(spacing: FaloSpacing.small) {
-                Text(item.name)
-                    .font(FaloTypography.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                if library.isInventoryLowStock(item) {
-                    Text("Low")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                        .padding(.horizontal, FaloSpacing.xSmall)
-                        .padding(.vertical, 2)
-                        .background {
-                            Capsule(style: .continuous)
-                                .fill(BonsaiWorldColors.statusTintFill(BonsaiWorldColors.statusAttention))
-                        }
-                        .overlay {
-                            Capsule(style: .continuous)
-                                .strokeBorder(BonsaiWorldColors.statusTintStroke(BonsaiWorldColors.statusAttention), lineWidth: 1)
-                        }
-                        .accessibilityLabel("Low stock")
-                }
-            }
-            Text(item.quantitySummary)
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textSecondary)
-        }
-        .padding(.vertical, FaloSpacing.xSmall)
-        .accessibilityElement(children: .combine)
+        let detail = library.isInventoryLowStock(item)
+            ? "Low · \(item.quantitySummary)"
+            : item.quantitySummary
+        return MobileBrowseCard(
+            title: item.name,
+            subtitle: detail,
+            imageID: item.listImageID,
+            placeholderSystemImage: "shippingbox"
+        )
     }
 }
 

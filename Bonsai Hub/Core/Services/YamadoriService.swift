@@ -28,6 +28,11 @@ final class YamadoriService {
     private(set) var collectBatchCompleted = 0
     private(set) var collectBatchTotal = 0
 
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
+    /// Remote Finds whose trip is not local yet (CloudKit pages may split a trip from its Finds).
+    @ObservationIgnored private var pendingRemoteFinds: [UUID: YamadoriFind] = [:]
+
     init(repository: any YamadoriRepository, treeService: TreeService) {
         self.repository = repository
         self.treeService = treeService
@@ -64,6 +69,43 @@ final class YamadoriService {
         finds.first { $0.linkedTreeID == treeID }
     }
 
+    /// Find this nursery tree may update on Move.
+    /// A Find that still belongs to a different in-care Yamadori Tree is left alone.
+    func findAvailableForMove(of tree: Tree) -> YamadoriFind? {
+        if let sourceID = tree.sourceYamadoriID, let find = getFind(id: sourceID) {
+            return find
+        }
+        if let linked = find(linkedToTreeID: tree.id) {
+            return linked
+        }
+        let code = tree.bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty,
+              let match = finds.first(where: {
+                  $0.yamadoriCode.caseInsensitiveCompare(code) == .orderedSame
+              })
+        else { return nil }
+        if let linkedID = match.linkedTreeID,
+           linkedID != tree.id,
+           let linked = treeService.getTree(id: linkedID),
+           linked.isInCare,
+           linked.yamadoriNursery {
+            return nil
+        }
+        return match
+    }
+
+    /// In-care Yamadori Tree (still in the nursery) that came from this Find.
+    func nurseryTreeID(forFindID findID: UUID) -> UUID? {
+        if let linkedID = getFind(id: findID)?.linkedTreeID,
+           let linked = treeService.getTree(id: linkedID),
+           linked.isInCare, linked.yamadoriNursery {
+            return linked.id
+        }
+        return treeService.treesInCare.first {
+            $0.yamadoriNursery && $0.sourceYamadoriID == findID
+        }?.id
+    }
+
     /// Prefer Find lookup; kept for call sites that still say “yamadori linked to tree”.
     func yamadori(linkedToTreeID treeID: UUID) -> YamadoriFind? {
         find(linkedToTreeID: treeID)
@@ -96,6 +138,7 @@ final class YamadoriService {
     func createYamadori(_ yamadori: Yamadori) throws -> Yamadori {
         let created = try repository.createYamadori(yamadori)
         reload()
+        noteTripCloudKitChange(id: created.id)
         return created
     }
 
@@ -123,6 +166,7 @@ final class YamadoriService {
     func createFind(_ find: YamadoriFind) throws -> YamadoriFind {
         let created = try repository.createFind(find)
         reload()
+        noteFindCloudKitChange(id: created.id)
         return created
     }
 
@@ -194,6 +238,9 @@ final class YamadoriService {
             created.append(try repository.createFind(find))
         }
         reload()
+        for find in created {
+            noteFindCloudKitChange(id: find.id)
+        }
         return created
     }
 
@@ -216,6 +263,7 @@ final class YamadoriService {
         updated.modifiedDate = .now
         let saved = try repository.updateYamadori(updated)
         reload()
+        noteTripCloudKitChange(id: saved.id)
         return saved
     }
 
@@ -238,12 +286,20 @@ final class YamadoriService {
         trip.equipmentNotes = draft.equipmentNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         trip.collectionPlanNotes = draft.collectionPlanNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         trip.notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        trip.participants = draft.participants.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty }
         try updateYamadori(trip)
     }
 
     func deleteYamadori(id: UUID) throws {
+        let cascadedFindIDs = repository.finds(forYamadoriID: id).map(\.id)
         try repository.deleteYamadori(id: id)
         reload()
+        noteTripCloudKitChange(id: id, deleted: true)
+        for findID in cascadedFindIDs {
+            noteFindCloudKitChange(id: findID, deleted: true)
+        }
     }
 
     // MARK: - Update Find
@@ -260,6 +316,7 @@ final class YamadoriService {
         updated.modifiedDate = .now
         let saved = try repository.updateFind(updated)
         reload()
+        noteFindCloudKitChange(id: saved.id)
         return saved
     }
 
@@ -269,8 +326,80 @@ final class YamadoriService {
         for find in linked {
             var updated = find
             updated.linkedTreeID = nil
+            if updated.status == .transferred {
+                updated.status = .collected
+                updated.transferDate = nil
+            }
             try? updateFind(updated)
         }
+    }
+
+    /// Dead or lost Tree link after migrations / Former Trees:
+    /// Find still says Transferred / linked, but the Tree is missing from the
+    /// active library (gone, or not in care). Clears the link and reopens Move.
+    ///
+    /// When `preferredNurseryTreeID` is an in-care Yamadori Tree from this Find,
+    /// the Find is rebound to that tree so Move graduates the tree the grower sees.
+    @discardableResult
+    func healOrphanTreeLink(id: UUID, preferredNurseryTreeID: UUID? = nil) throws -> YamadoriFind {
+        guard var find = getFind(id: id) else {
+            throw YamadoriRepositoryError.notFound(id)
+        }
+
+        if let nurseryID = preferredNurseryTreeID,
+           let nursery = treeService.getTree(id: nurseryID),
+           nursery.isInCare,
+           nursery.yamadoriNursery,
+           nursery.sourceYamadoriID == find.id || find.linkedTreeID == nursery.id {
+            let needsRelink = find.linkedTreeID != nursery.id
+            let needsReopen = !find.status.canTransferToTree
+            guard needsRelink || needsReopen else { return find }
+            find.linkedTreeID = nursery.id
+            if needsReopen {
+                find.status = .collected
+                find.transferDate = nil
+            }
+            find.history.append(
+                YamadoriHistoryEntry(
+                    kind: .statusChanged,
+                    date: .now,
+                    note: "Linked to the Yamadori Tree in the nursery — Move to My Trees available again"
+                )
+            )
+            return try updateFind(find)
+        }
+
+        let linkedID = find.linkedTreeID
+        let linkedTree = linkedID.flatMap { treeService.getTree(id: $0) }
+        let treeMissing = linkedID != nil && linkedTree == nil
+        let treeNotInCare = linkedTree.map { !$0.isInCare } ?? false
+        /// Transferred but the “My Trees” record is gone from active care.
+        let lostActiveTree = find.status == .transferred
+            && (linkedID == nil || treeMissing || treeNotInCare)
+
+        guard treeMissing || treeNotInCare || lostActiveTree else {
+            return find
+        }
+
+        find.linkedTreeID = nil
+        if find.status == .transferred {
+            find.status = .collected
+            find.transferDate = nil
+        }
+        let reason: String
+        if treeNotInCare {
+            reason = "Cleared link to Former / inactive tree — Move to My Trees available again"
+        } else {
+            reason = "Cleared link to missing tree — Move to My Trees available again"
+        }
+        find.history.append(
+            YamadoriHistoryEntry(
+                kind: .statusChanged,
+                date: .now,
+                note: reason
+            )
+        )
+        return try updateFind(find)
     }
 
     /// Restores a Find → Tree link after Undo Delete Tree.
@@ -323,6 +452,82 @@ final class YamadoriService {
     func deleteFind(id: UUID) throws {
         try repository.deleteFind(id: id)
         reload()
+        noteFindCloudKitChange(id: id, deleted: true)
+    }
+
+    // MARK: - CloudKit
+
+    private func noteTripCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalYamadori(id: id, deleted: deleted)
+    }
+
+    private func noteFindCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalYamadoriFind(id: id, deleted: deleted)
+    }
+
+    /// Merges Yamadori trips from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.
+    /// A deleted trip drops its local Finds; the originating device sends those Find deletes too.
+    func applyRemoteYamadori(upserts: [Yamadori], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            reload()
+        }
+        for id in deletedIDs where repository.getYamadori(id: id) != nil {
+            try? repository.deleteYamadori(id: id)
+        }
+        for id in deletedIDs {
+            pendingRemoteFinds = pendingRemoteFinds.filter { $0.value.yamadoriID != id }
+        }
+        for remote in upserts {
+            if let local = repository.getYamadori(id: remote.id) {
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                _ = try? repository.updateYamadori(remote)
+            } else {
+                _ = try? repository.createYamadori(remote)
+            }
+        }
+        let waiting = Array(pendingRemoteFinds.values)
+        guard !waiting.isEmpty else { return }
+        pendingRemoteFinds.removeAll()
+        mergeRemoteFinds(waiting)
+    }
+
+    /// Merges Yamadori Finds from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.
+    func applyRemoteYamadoriFinds(upserts: [YamadoriFind], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            reload()
+        }
+        for id in deletedIDs {
+            pendingRemoteFinds.removeValue(forKey: id)
+            if repository.getFind(id: id) != nil {
+                try? repository.deleteFind(id: id)
+            }
+        }
+        mergeRemoteFinds(upserts)
+    }
+
+    private func mergeRemoteFinds(_ upserts: [YamadoriFind]) {
+        for remote in upserts {
+            if let local = repository.getFind(id: remote.id) {
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                _ = try? repository.updateFind(remote)
+            } else if repository.getYamadori(id: remote.yamadoriID) != nil {
+                _ = try? repository.createFind(remote)
+            } else {
+                pendingRemoteFinds[remote.id] = remote
+            }
+        }
     }
 
     // MARK: - Status (Find)
@@ -653,6 +858,42 @@ final class YamadoriService {
         try removeImage(findID: yamadoriID, imageID: imageID)
     }
 
+    // MARK: - Trip photos
+
+    func addTripPhoto(tripID: UUID, imageID: UUID) throws {
+        guard var trip = getYamadori(id: tripID) else {
+            throw YamadoriRepositoryError.notFound(tripID)
+        }
+        guard !trip.imageIDs.contains(imageID) else { return }
+        trip.imageIDs.append(imageID)
+        if trip.primaryImageID == nil {
+            trip.primaryImageID = imageID
+        }
+        try updateYamadori(trip)
+    }
+
+    func removeTripPhoto(tripID: UUID, imageID: UUID) throws {
+        guard var trip = getYamadori(id: tripID) else {
+            throw YamadoriRepositoryError.notFound(tripID)
+        }
+        trip.imageIDs.removeAll { $0 == imageID }
+        if trip.primaryImageID == imageID {
+            trip.primaryImageID = trip.imageIDs.first
+        }
+        try updateYamadori(trip)
+    }
+
+    func setTripPrimaryPhoto(tripID: UUID, imageID: UUID) throws {
+        guard var trip = getYamadori(id: tripID) else {
+            throw YamadoriRepositoryError.notFound(tripID)
+        }
+        trip.primaryImageID = imageID
+        if !trip.imageIDs.contains(imageID) {
+            trip.imageIDs.insert(imageID, at: 0)
+        }
+        try updateYamadori(trip)
+    }
+
     // MARK: - Move to My Trees (Find → graduate existing Tree)
 
     /// Graduates the Yamadori Tree linked to this Find. Assigns a new Bonsai Name.
@@ -665,15 +906,18 @@ final class YamadoriService {
         genusName: String,
         speciesName: String,
         cultivarName: String?,
-        validLocationIDs: Set<UUID>
+        validLocationIDs: Set<UUID>,
+        preferredNurseryTreeID: UUID? = nil
     ) throws -> Tree {
-        guard var find = getFind(id: id) else {
-            throw YamadoriRepositoryError.notFound(id)
-        }
-        guard find.status != .transferred else {
+        var find = try healOrphanTreeLink(id: id, preferredNurseryTreeID: preferredNurseryTreeID)
+        if find.status == .transferred,
+           let treeID = find.linkedTreeID,
+           let existing = treeService.getTree(id: treeID),
+           !existing.yamadoriNursery {
             throw YamadoriServiceError.alreadyTransferred
         }
-        guard find.status.canTransferToTree else {
+        guard find.status.canTransferToTree
+            || (find.status == .transferred && find.linkedTreeID != nil) else {
             throw YamadoriServiceError.notEstablishedForTransfer
         }
         guard let genusID = find.genusID, let speciesID = find.speciesID else {
@@ -692,6 +936,12 @@ final class YamadoriService {
                 cultivarName: cultivarName,
                 validLocationIDs: validLocationIDs
             )
+        }
+
+        // Orphan or never-linked: create a fresh My Trees record.
+        find.linkedTreeID = nil
+        if find.status == .transferred {
+            find.status = .collected
         }
 
         guard let locationID = draft.locationID else {
@@ -848,6 +1098,64 @@ final class YamadoriService {
         )
         _ = try updateFind(find)
         return updated
+    }
+
+    /// Moves a nursery tree whose Find is gone. Does not rewrite a Find that belongs to another tree.
+    @discardableResult
+    func graduateOrphanNurseryTree(
+        treeID: UUID,
+        draft: YamadoriTransferDraft,
+        acquisitionMethodID: UUID,
+        treeStageID: UUID,
+        genusName: String,
+        speciesName: String,
+        cultivarName: String?,
+        validLocationIDs: Set<UUID>
+    ) throws -> Tree {
+        guard var tree = treeService.getTree(id: treeID), tree.yamadoriNursery else {
+            throw YamadoriServiceError.notEstablishedForTransfer
+        }
+        guard let speciesID = tree.speciesID else {
+            throw YamadoriServiceError.genusAndSpeciesRequired
+        }
+        if let locationID = draft.locationID {
+            guard validLocationIDs.contains(locationID) else {
+                throw YamadoriServiceError.locationNotFound
+            }
+            tree.locationID = locationID
+        }
+        guard validLocationIDs.contains(tree.locationID) else {
+            throw YamadoriServiceError.locationRequired
+        }
+
+        let acquisitionDate = draft.acquisitionDate ?? tree.acquisitionDate ?? Date.now
+        let year = Calendar.current.component(.year, from: acquisitionDate)
+        let sequence = treeService.nextBonsaiNameSequence(for: speciesID)
+        let bonsaiName = TreeNamingService.makeBonsaiName(
+            genusName: genusName,
+            speciesName: speciesName,
+            cultivarName: cultivarName,
+            acquisitionYear: year,
+            sequence: sequence
+        )
+        guard !bonsaiName.isEmpty else {
+            throw YamadoriServiceError.bonsaiNameRequired
+        }
+
+        tree.bonsaiName = bonsaiName
+        tree.nickname = draft.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        tree.treeStageID = treeStageID
+        tree.acquisitionMethodID = acquisitionMethodID
+        tree.acquisitionDate = acquisitionDate
+        tree.yamadoriNursery = false
+
+        let trimmedTransfer = draft.transferNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTransfer.isEmpty {
+            let prefix = tree.acquisitionNotes.isEmpty ? "" : "\n"
+            tree.acquisitionNotes += "\(prefix)Moved to My Trees — \(trimmedTransfer)"
+        }
+
+        return try treeService.graduateYamadoriTree(tree)
     }
 }
 

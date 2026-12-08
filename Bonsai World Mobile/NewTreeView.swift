@@ -45,6 +45,7 @@ struct NewTreeView: View {
     @State private var lightConditionID: UUID?
     @State private var soilMixID: UUID?
     @State private var potTypeID: UUID?
+    @State private var potColor: String = ""
     @State private var selectedCollectionIDs: Set<UUID> = []
     @State private var propagation: TreePropagation?
     @State private var acquisitionDate = Date.now
@@ -77,14 +78,14 @@ struct NewTreeView: View {
         guard let genusID else { return [] }
         return speciesAll
             .filter { $0.genusID == genusID && $0.isActive }
-            .sorted { $0.sortOrder < $1.sortOrder }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private var cultivarChoices: [Cultivar] {
         guard let speciesID else { return [] }
         return cultivarsAll
             .filter { $0.speciesID == speciesID && $0.isActive }
-            .sorted { $0.sortOrder < $1.sortOrder }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private var locationsForGarden: [Location] {
@@ -198,7 +199,7 @@ struct NewTreeView: View {
                                 .foregroundStyle(generatedBonsaiName.isEmpty ? BonsaiWorldColors.textSecondary : BonsaiWorldColors.textPrimary)
                         }
                         .font(FaloTypography.caption)
-                        Button("Change…") {
+                        Button("Set your own name") {
                             showBonsaiNameOverrideAlert = true
                         }
                         .disabled(generatedBonsaiName.isEmpty)
@@ -230,7 +231,7 @@ struct NewTreeView: View {
                     .font(FaloTypography.caption)
                     .accessibilityLabel("Placement strategy")
 
-                    if placementStrategy == .seasonal {
+                    if placementStrategy.offersWinterPlace {
                         Picker("Season", selection: $seasonPlacement) {
                             ForEach(TreeSeasonPlacement.allCases) { season in
                                 Text(season.title).tag(season)
@@ -257,7 +258,7 @@ struct NewTreeView: View {
                         .font(FaloTypography.caption)
                         .accessibilityLabel("Home")
 
-                        if placementStrategy == .seasonal {
+                        if placementStrategy.offersWinterPlace {
                             Picker("Winter", selection: $winterLocationID) {
                                 Text("Select Winter Location").tag(Optional<UUID>.none)
                                 ForEach(locationsForGarden) { location in
@@ -283,10 +284,17 @@ struct NewTreeView: View {
                     )
                     soilPicker
                     catalogPicker("Pot Type", selection: $potTypeID, placeholder: "Select Pot Type", items: potTypes)
+                    Picker("Pot Colour", selection: $potColor) {
+                        Text("Select Pot Colour").tag("")
+                        ForEach(PotColorPalette.pickerOptions(includingCurrent: potColor), id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    .accessibilityLabel("Pot Colour")
                 } header: {
                     Text("Growing")
                 } footer: {
-                    Text("Always outdoors stays at Home. Seasonal moves Standing now between Home and Winter. Create Soil Mixes in Settings → Soil Mixes.")
+                    Text("Always indoors stays at Home. Always outdoors stays at Home when Winter is empty, and follows Season when Winter is set. Seasonal moves Standing now between Home and Winter. Create Soil Mixes in Settings → Soil Mixes.")
                         .font(FaloTypography.caption)
                 }
 
@@ -521,7 +529,9 @@ struct NewTreeView: View {
 
     private func loadIfNeeded() {
         guard !didLoadInitial else { return }
-        genera = GenusPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        genera = GenusPreviewData.all.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
         speciesAll = SpeciesPreviewData.all
         cultivarsAll = CultivarPreviewData.all
         styles = library.orderedStyles
@@ -591,9 +601,10 @@ struct NewTreeView: View {
             treeStageID: treeStageID,
             soilMixID: soilMixID,
             potTypeID: potTypeID,
+            potColor: potColor,
             lightConditionID: lightConditionID,
             homeLocationID: locationID,
-            winterLocationID: placementStrategy == .seasonal ? winterLocationID : nil,
+            winterLocationID: placementStrategy.offersWinterPlace ? winterLocationID : nil,
             placementStrategy: placementStrategy,
             seasonPlacement: seasonPlacement,
             propagation: propagation,

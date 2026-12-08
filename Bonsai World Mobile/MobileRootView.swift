@@ -13,6 +13,8 @@ enum MobileRoute: Hashable {
     case yamadori
     case yamadoriTrip(UUID)
     case yamadoriFind(UUID)
+    case projects
+    case treeProject(UUID)
     case seeds
     case seedBatch(UUID)
     case propagation
@@ -33,7 +35,6 @@ enum MobileRoute: Hashable {
     case editLocation(UUID)
     case collections
     case collection(UUID)
-    case editCollection(UUID)
     case tree(UUID)
     case editTree(UUID)
     case handbook
@@ -43,6 +44,7 @@ enum MobileRoute: Hashable {
     case speciesProfile(UUID)
     case fertilizerGuides
     case seedStratification
+    case alerts
     case care
     case carePage(MobileCarePage)
     case careCalendar
@@ -158,6 +160,24 @@ struct MobileRootView: View {
         .preferredColorScheme(.light)
         .toolbarColorScheme(.light, for: .navigationBar)
         .toolbar(preferences.theme == .dark ? .hidden : .visible, for: .tabBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let saveError = library.lastSaveError {
+                HStack(alignment: .top, spacing: FaloSpacing.small) {
+                    Text(saveError)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.statusAttention)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("OK") {
+                        library.dismissLastSaveError()
+                    }
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                }
+                .padding(.horizontal, FaloSpacing.medium)
+                .padding(.vertical, FaloSpacing.small)
+                .background(BonsaiWorldColors.surface)
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if preferences.theme == .dark {
                 darkMenu
@@ -294,7 +314,7 @@ struct MobileRootView: View {
     private func mobileDestination(_ route: MobileRoute, path: Binding<[MobileRoute]>) -> some View {
         switch route {
         case .myTrees:
-            TreeListView()
+            TreeListView(showsBackButton: true)
         case .tasks:
             TaskListView()
         case .yamadori:
@@ -309,6 +329,12 @@ struct MobileRootView: View {
             YamadoriFindProfileView(findID: findID) { treeID in
                 openTree(treeID)
             }
+        case .projects:
+            TreeProjectListView { projectID in
+                path.wrappedValue.append(.treeProject(projectID))
+            }
+        case .treeProject(let projectID):
+            TreeProjectProfileView(projectID: projectID)
         case .seeds:
             SeedBatchListView { batchID in
                 path.wrappedValue.append(.seedBatch(batchID))
@@ -367,8 +393,6 @@ struct MobileRootView: View {
             }
         case .collection(let collectionID):
             CollectionProfileView(collectionID: collectionID)
-        case .editCollection(let collectionID):
-            EditCollectionView(collectionID: collectionID)
         case .tree(let treeID):
             if library.tree(id: treeID) != nil {
                 TreeProfileView(treeID: treeID)
@@ -393,6 +417,8 @@ struct MobileRootView: View {
             MobileSeedStratificationView()
         case .care:
             MobileCareFrontView()
+        case .alerts:
+            MobileAlertsListView()
         case .carePage(let page):
             MobileCareWorkspaceView(initialPage: page)
         case .careCalendar:

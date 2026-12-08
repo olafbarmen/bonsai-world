@@ -8,6 +8,11 @@
 
 import SwiftUI
 
+/// Survives a recreated list so Back returns to the segment that was open.
+private enum MobileYamadoriTabMemory {
+    static var selected: MobileYamadoriTab = .yamadories
+}
+
 private enum MobileYamadoriTab: String, CaseIterable, Identifiable, Hashable {
     case yamadories
     case uncollectedFindings
@@ -31,7 +36,7 @@ struct YamadoriListView: View {
 
     var onCreatedTrip: ((UUID) -> Void)? = nil
 
-    @State private var selectedTab: MobileYamadoriTab = .yamadories
+    @State private var selectedTab: MobileYamadoriTab = MobileYamadoriTabMemory.selected
     @State private var isShowingNew = false
     @State private var pendingCreatedTripID: UUID?
 
@@ -60,6 +65,9 @@ struct YamadoriListView: View {
         .background(BonsaiWorldColors.canvas)
         .navigationTitle("Yamadori")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: selectedTab) { _, newValue in
+            MobileYamadoriTabMemory.selected = newValue
+        }
         .toolbar {
             if selectedTab == .yamadories {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -205,7 +213,9 @@ struct YamadoriListView: View {
             } else {
                 List {
                     ForEach(trees) { tree in
-                        NavigationLink(value: MobileRoute.tree(tree.id)) {
+                        NavigationLink {
+                            TreeProfileView(treeID: tree.id)
+                        } label: {
                             treeRow(tree)
                         }
                         .listRowBackground(BonsaiWorldColors.surface)

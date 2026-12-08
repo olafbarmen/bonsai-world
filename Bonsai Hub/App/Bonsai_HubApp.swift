@@ -8,6 +8,7 @@ import SwiftUI
 
 @main
 struct Bonsai_HubApp: App {
+    @NSApplicationDelegateAdaptor(BonsaiHubQuitDelegate.self) private var quitDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var appState: AppState
     @State private var appSettings: AppSettings
@@ -24,14 +25,19 @@ struct Bonsai_HubApp: App {
     @State private var galleryService: GalleryService
     @State private var imageImportService: ImageImportService
     @State private var treeService: TreeService
+    @State private var libraryCloudSyncEngine: LibraryCloudSyncEngine
+    @State private var macLibraryCloudSyncApplier: MacLibraryCloudSyncApplier
     @State private var potService: PotService
+    @State private var displayTableService: DisplayTableService
     @State private var yamadoriService: YamadoriService
+    @State private var treeProjectService: TreeProjectService
     @State private var seedStratificationCatalog: SeedStratificationCatalogService
     @State private var seedBatchService: SeedBatchService
     @State private var nurseryPropagationService: NurseryPropagationService
     @State private var mediaLibraryService: MediaLibraryService
     @State private var knowledgeResourceService: KnowledgeResourceService
     @State private var simpleCatalogService: SimpleCatalogService
+    @State private var economyLedgerService: EconomyLedgerService
     @State private var soilStockService: SoilStockService
     @State private var inventoryStockService: InventoryStockService
     @State private var measurementHistory: TreeMeasurementHistoryStore
@@ -109,6 +115,12 @@ struct Bonsai_HubApp: App {
         }
 
         let appSettings = AppSettings()
+        if library.isLibraryReady {
+            appSettings.attachLibrarySettingsStorage(storage)
+            if let root = storage.libraryPackageRootURL {
+                try? LibrarySafetyBackupService.writeDailyCatalogSnapshotIfNeeded(libraryRootURL: root)
+            }
+        }
         _appState = State(initialValue: AppState())
         _userProfile = State(initialValue: userProfile)
         _appSettings = State(initialValue: appSettings)
@@ -128,6 +140,13 @@ struct Bonsai_HubApp: App {
             referenceDataManager.attachLibraryReferenceCatalogRepository(
                 LibraryReferenceCatalogRepository(storage: storage)
             )
+            _ = TreeStageMigrationService.migrateDevelopmentStagesIfNeeded(
+                treeService: treeService,
+                referencePreviewData: referencePreviewData,
+                persistCatalog: {
+                    referenceDataManager.flushReferenceCatalogToOpenLibrary()
+                }
+            )
         }
         _referenceDataManager = State(initialValue: referenceDataManager)
         let botanicalService = BotanicalService(store: referencePreviewData)
@@ -145,13 +164,52 @@ struct Bonsai_HubApp: App {
         _imageImportService = State(
             initialValue: ImageImportService(storage: storage, imageCatalog: imageCatalog)
         )
+        let cloudSyncEngine = LibraryCloudSyncEngine()
+        let cloudSyncApplier = MacLibraryCloudSyncApplier(
+            treeService: treeService,
+            imageCatalog: imageCatalog,
+            storage: storage,
+            syncEngine: cloudSyncEngine,
+            userProfile: userProfile,
+            referenceData: referenceDataManager
+        )
+        treeService.cloudSyncApplier = cloudSyncApplier
+        userProfile.cloudSyncApplier = cloudSyncApplier
+        referenceDataManager.cloudSyncApplier = cloudSyncApplier
         _treeService = State(initialValue: treeService)
+        _libraryCloudSyncEngine = State(initialValue: cloudSyncEngine)
+        _macLibraryCloudSyncApplier = State(initialValue: cloudSyncApplier)
         let potRepository = Self.makePotRepository(storage: storage, libraryReady: library.isLibraryReady)
         let potService = PotService(repository: potRepository, treeService: treeService)
+        potService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(potService: potService)
         _potService = State(initialValue: potService)
+        let displayTableRepository = Self.makeDisplayTableRepository(
+            storage: storage,
+            libraryReady: library.isLibraryReady
+        )
+        let displayTableService = DisplayTableService(
+            repository: displayTableRepository,
+            treeService: treeService
+        )
+        _displayTableService = State(initialValue: displayTableService)
         let yamadoriRepository = Self.makeYamadoriRepository(storage: storage, libraryReady: library.isLibraryReady)
         let yamadoriService = YamadoriService(repository: yamadoriRepository, treeService: treeService)
+        yamadoriService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(yamadoriService: yamadoriService)
         _yamadoriService = State(initialValue: yamadoriService)
+        let treeProjectRepository = Self.makeTreeProjectRepository(
+            storage: storage,
+            libraryReady: library.isLibraryReady
+        )
+        let treeProjectService = TreeProjectService(
+            repository: treeProjectRepository,
+            treeService: treeService,
+            referenceData: referenceDataService
+        )
+        treeProjectService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(treeProjectService: treeProjectService)
+        _treeProjectService = State(initialValue: treeProjectService)
         let seedStratificationCatalog = SeedStratificationCatalogService()
         _seedStratificationCatalog = State(initialValue: seedStratificationCatalog)
         _measurementHistory = State(initialValue: measurementHistory)
@@ -162,12 +220,17 @@ struct Bonsai_HubApp: App {
             libraryReady: library.isLibraryReady
         )
         let workService = WorkService(referenceData: referenceDataService, workRepository: workRepository)
+        workService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(workService: workService)
         _workService = State(initialValue: workService)
         let journalRepository = Self.makeJournalRepository(
             storage: storage,
             libraryReady: library.isLibraryReady
         )
-        _journalService = State(initialValue: JournalService(journalRepository: journalRepository))
+        let journalService = JournalService(journalRepository: journalRepository)
+        journalService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(journalService: journalService)
+        _journalService = State(initialValue: journalService)
         let taskRepository = Self.makeTaskRepository(
             storage: storage,
             libraryReady: library.isLibraryReady
@@ -185,6 +248,12 @@ struct Bonsai_HubApp: App {
             scheduleRepository: scheduleRepository
         )
         taskService.attachPotService(potService)
+        taskService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(taskService: taskService)
+        if library.isLibraryReady {
+            cloudSyncApplier.start()
+            Self.markP1CloudSyncActiveIfNeeded(storage: storage)
+        }
         _taskService = State(initialValue: taskService)
         _winterCareService = State(
             initialValue: WinterCareService(
@@ -243,27 +312,29 @@ struct Bonsai_HubApp: App {
             storage: storage,
             libraryReady: library.isLibraryReady
         )
-        _seedBatchService = State(
-            initialValue: SeedBatchService(
-                repository: seedBatchRepository,
-                catalog: seedStratificationCatalog,
-                treeService: treeService,
-                taskService: taskService,
-                referenceData: referenceDataService
-            )
+        let seedBatchService = SeedBatchService(
+            repository: seedBatchRepository,
+            catalog: seedStratificationCatalog,
+            treeService: treeService,
+            taskService: taskService,
+            referenceData: referenceDataService
         )
+        seedBatchService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(seedBatchService: seedBatchService)
+        _seedBatchService = State(initialValue: seedBatchService)
         let nurseryPropagationRepository = Self.makeNurseryPropagationRepository(
             storage: storage,
             libraryReady: library.isLibraryReady
         )
-        _nurseryPropagationService = State(
-            initialValue: NurseryPropagationService(
-                repository: nurseryPropagationRepository,
-                treeService: treeService,
-                referenceData: referenceDataService,
-                taskService: taskService
-            )
+        let nurseryPropagationService = NurseryPropagationService(
+            repository: nurseryPropagationRepository,
+            treeService: treeService,
+            referenceData: referenceDataService,
+            taskService: taskService
         )
+        nurseryPropagationService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(nurseryPropagationService: nurseryPropagationService)
+        _nurseryPropagationService = State(initialValue: nurseryPropagationService)
         let mediaLibraryRepository = Self.makeMediaLibraryRepository(
             storage: storage,
             libraryReady: library.isLibraryReady
@@ -285,6 +356,13 @@ struct Bonsai_HubApp: App {
         _simpleCatalogService = State(
             initialValue: SimpleCatalogService(repository: simpleCatalogRepository)
         )
+        let economyLedgerRepository = Self.makeEconomyLedgerRepository(
+            storage: storage,
+            libraryReady: library.isLibraryReady
+        )
+        _economyLedgerService = State(
+            initialValue: EconomyLedgerService(repository: economyLedgerRepository)
+        )
         let soilStockRepository = Self.makeSoilStockRepository(
             storage: storage,
             libraryReady: library.isLibraryReady
@@ -294,6 +372,8 @@ struct Bonsai_HubApp: App {
             taskService: taskService,
             referenceData: referenceDataService
         )
+        soilStockService.cloudSyncApplier = cloudSyncApplier
+        cloudSyncApplier.attach(soilStockService: soilStockService)
         _soilStockService = State(initialValue: soilStockService)
         let inventoryStockRepository = Self.makeInventoryStockRepository(
             storage: storage,
@@ -361,6 +441,9 @@ struct Bonsai_HubApp: App {
                 }
             }
                 .id(appSettings.theme)
+                .saveWhenLibraryCloses {
+                    appSettings.persistLibrarySettingsToPackage()
+                }
                 .bonsaiWorldChrome()
                 .environment(appState)
             .environment(appSettings)
@@ -371,19 +454,23 @@ struct Bonsai_HubApp: App {
             .environment(referenceDataManager)
             .environment(botanicalService)
             .environment(storageService)
+            .environment(libraryCloudSyncEngine)
             .environment(libraryService)
             .environment(imageService)
             .environment(galleryService)
             .environment(imageImportService)
             .environment(treeService)
             .environment(potService)
+            .environment(displayTableService)
             .environment(yamadoriService)
+            .environment(treeProjectService)
             .environment(seedStratificationCatalog)
             .environment(seedBatchService)
             .environment(nurseryPropagationService)
             .environment(mediaLibraryService)
             .environment(knowledgeResourceService)
             .environment(simpleCatalogService)
+            .environment(economyLedgerService)
             .environment(soilStockService)
             .environment(inventoryStockService)
             .environment(measurementHistory)
@@ -423,6 +510,8 @@ struct Bonsai_HubApp: App {
                 // Only attach profile storage — full session attach is for library switches / ZIP restore.
                 if libraryService.isLibraryReady {
                     userProfile.attachLibraryProfileStorage(storageService)
+                    treeProjectService.prepareDiskCatalogIfNeeded()
+                    treeProjectService.reload()
                 }
                 attachTreeDeleteUndo()
             }
@@ -446,8 +535,12 @@ struct Bonsai_HubApp: App {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                libraryService.refreshExternalLibraryIfChanged()
+                if phase == .active {
+                    libraryService.refreshExternalLibraryIfChanged()
+                    Task { await libraryCloudSyncEngine.fetchNow() }
+                } else if phase == .inactive || phase == .background {
+                    appSettings.persistLibrarySettingsToPackage()
+                }
             }
             .onChange(of: treeService.trees.count) { _, count in
                 if count > 0, treeService.pendingCatalogAdoption == nil {
@@ -564,13 +657,16 @@ struct Bonsai_HubApp: App {
                     .environment(imageImportService)
                     .environment(treeService)
                     .environment(potService)
+                    .environment(displayTableService)
                     .environment(yamadoriService)
+            .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
                     .environment(seedBatchService)
                     .environment(nurseryPropagationService)
                     .environment(mediaLibraryService)
                     .environment(knowledgeResourceService)
                     .environment(simpleCatalogService)
+                    .environment(economyLedgerService)
                     .environment(soilStockService)
                     .environment(inventoryStockService)
                     .environment(measurementHistory)
@@ -606,13 +702,16 @@ struct Bonsai_HubApp: App {
                     .environment(imageImportService)
                     .environment(treeService)
                     .environment(potService)
+                    .environment(displayTableService)
                     .environment(yamadoriService)
+            .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
                     .environment(seedBatchService)
                     .environment(nurseryPropagationService)
                     .environment(mediaLibraryService)
                     .environment(knowledgeResourceService)
                     .environment(simpleCatalogService)
+                    .environment(economyLedgerService)
                     .environment(soilStockService)
                     .environment(inventoryStockService)
                     .environment(measurementHistory)
@@ -649,13 +748,16 @@ struct Bonsai_HubApp: App {
                     .environment(imageImportService)
                     .environment(treeService)
                     .environment(potService)
+                    .environment(displayTableService)
                     .environment(yamadoriService)
+            .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
                     .environment(seedBatchService)
                     .environment(nurseryPropagationService)
                     .environment(mediaLibraryService)
                     .environment(knowledgeResourceService)
                     .environment(simpleCatalogService)
+                    .environment(economyLedgerService)
                     .environment(soilStockService)
                     .environment(inventoryStockService)
                     .environment(measurementHistory)
@@ -692,13 +794,16 @@ struct Bonsai_HubApp: App {
                     .environment(imageImportService)
                     .environment(treeService)
                     .environment(potService)
+                    .environment(displayTableService)
                     .environment(yamadoriService)
+            .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
                     .environment(seedBatchService)
                     .environment(nurseryPropagationService)
                     .environment(mediaLibraryService)
                     .environment(knowledgeResourceService)
                     .environment(simpleCatalogService)
+                    .environment(economyLedgerService)
                     .environment(soilStockService)
                     .environment(inventoryStockService)
                     .environment(measurementHistory)
@@ -734,13 +839,16 @@ struct Bonsai_HubApp: App {
                     .environment(imageImportService)
                     .environment(treeService)
                     .environment(potService)
+                    .environment(displayTableService)
                     .environment(yamadoriService)
+            .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
                     .environment(seedBatchService)
                     .environment(nurseryPropagationService)
                     .environment(mediaLibraryService)
                     .environment(knowledgeResourceService)
                     .environment(simpleCatalogService)
+                    .environment(economyLedgerService)
                     .environment(soilStockService)
                     .environment(inventoryStockService)
                     .environment(measurementHistory)
@@ -776,13 +884,16 @@ struct Bonsai_HubApp: App {
                     .environment(imageImportService)
                     .environment(treeService)
                     .environment(potService)
+                    .environment(displayTableService)
                     .environment(yamadoriService)
+            .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
                     .environment(seedBatchService)
                     .environment(nurseryPropagationService)
                     .environment(mediaLibraryService)
                     .environment(knowledgeResourceService)
                     .environment(simpleCatalogService)
+                    .environment(economyLedgerService)
                     .environment(soilStockService)
                     .environment(inventoryStockService)
                     .environment(measurementHistory)
@@ -857,11 +968,31 @@ struct Bonsai_HubApp: App {
             cultivars: referencePreviewData.cultivars
         )
         treeService = service
+        service.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(treeService: service)
+        userProfile.cloudSyncApplier = macLibraryCloudSyncApplier
+        referenceDataManager.cloudSyncApplier = macLibraryCloudSyncApplier
         let potRepository = Self.makePotRepository(storage: storageService, libraryReady: true)
         potService = PotService(repository: potRepository, treeService: service)
+        potService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(potService: potService)
         taskService.attachPotService(potService)
+        let displayTableRepository = Self.makeDisplayTableRepository(storage: storageService, libraryReady: true)
+        displayTableService = DisplayTableService(repository: displayTableRepository, treeService: service)
         let yamadoriRepository = Self.makeYamadoriRepository(storage: storageService, libraryReady: true)
         yamadoriService = YamadoriService(repository: yamadoriRepository, treeService: service)
+        yamadoriService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(yamadoriService: yamadoriService)
+        let treeProjectRepository = Self.makeTreeProjectRepository(storage: storageService, libraryReady: true)
+        treeProjectService = TreeProjectService(
+            repository: treeProjectRepository,
+            treeService: service,
+            referenceData: referenceDataService
+        )
+        treeProjectService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(treeProjectService: treeProjectService)
+        treeProjectService.prepareDiskCatalogIfNeeded()
+        treeProjectService.reload()
         imageService.attachStorage(storageService)
         growingIntelligence = GrowingIntelligenceService(
             treeService: service,
@@ -895,6 +1026,13 @@ struct Bonsai_HubApp: App {
         referenceDataManager.attachLibraryReferenceCatalogRepository(
             LibraryReferenceCatalogRepository(storage: storageService)
         )
+        _ = TreeStageMigrationService.migrateDevelopmentStagesIfNeeded(
+            treeService: treeService,
+            referencePreviewData: referencePreviewData,
+            persistCatalog: {
+                referenceDataManager.flushReferenceCatalogToOpenLibrary()
+            }
+        )
         botanicalService.attachLibraryBotanicalCatalogRepository(
             LibraryBotanicalCatalogRepository(storage: storageService)
         )
@@ -904,18 +1042,24 @@ struct Bonsai_HubApp: App {
             libraryReady: true
         )
         workService.attachLibraryWorkRepository(workRepository)
+        workService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(workService: workService)
 
         let journalRepository = Self.makeJournalRepository(
             storage: storageService,
             libraryReady: true
         )
         journalService.attachLibraryJournalRepository(journalRepository)
+        journalService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(journalService: journalService)
 
         let taskRepository = Self.makeTaskRepository(
             storage: storageService,
             libraryReady: true
         )
         taskService.attachLibraryTaskRepository(taskRepository)
+        taskService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(taskService: taskService)
 
         let scheduleRepository = Self.makeScheduleRepository(
             storage: storageService,
@@ -930,12 +1074,16 @@ struct Bonsai_HubApp: App {
             taskService: taskService,
             referenceData: referenceDataService
         )
+        seedBatchService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(seedBatchService: seedBatchService)
         nurseryPropagationService = NurseryPropagationService(
             repository: Self.makeNurseryPropagationRepository(storage: storageService, libraryReady: true),
             treeService: service,
             referenceData: referenceDataService,
             taskService: taskService
         )
+        nurseryPropagationService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(nurseryPropagationService: nurseryPropagationService)
         mediaLibraryService.attachRepository(
             Self.makeMediaLibraryRepository(storage: storageService, libraryReady: true)
         )
@@ -945,11 +1093,16 @@ struct Bonsai_HubApp: App {
         simpleCatalogService.attachRepository(
             Self.makeSimpleCatalogRepository(storage: storageService, libraryReady: true)
         )
+        economyLedgerService.attachRepository(
+            Self.makeEconomyLedgerRepository(storage: storageService, libraryReady: true)
+        )
         soilStockService = SoilStockService(
             repository: Self.makeSoilStockRepository(storage: storageService, libraryReady: true),
             taskService: taskService,
             referenceData: referenceDataService
         )
+        soilStockService.cloudSyncApplier = macLibraryCloudSyncApplier
+        macLibraryCloudSyncApplier.attach(soilStockService: soilStockService)
         inventoryStockService = InventoryStockService(
             repository: Self.makeInventoryStockRepository(storage: storageService, libraryReady: true)
         )
@@ -988,6 +1141,29 @@ struct Bonsai_HubApp: App {
     }
 
     // MARK: - Repository bootstrap
+
+    /// P1: stamp the open library so Drive-package builds can go read-only later.
+    private static func markP1CloudSyncActiveIfNeeded(storage: StorageService) {
+        let path = LibraryPackageLayout.libraryMigrationMarkerFileName
+        var marker = LibraryMigrationMarker.makeP0(
+            treeCount: 0,
+            source: storage.libraryPackagePathDisplay
+        )
+        if let data = try? storage.loadPackageFile(relativePath: path),
+           let existing = try? JSONDecoder().decode(LibraryMigrationMarker.self, from: data) {
+            marker = existing
+        }
+        marker.phase = LibraryMigrationMarker.phaseP2DriveRetired
+        marker.note = "P2: local package is working disk; CloudKit syncs records; iCloud Drive package is not live. Delete Drive copy in Finder after ZIP if desired."
+        marker.writtenAt = ISO8601DateFormatter().string(from: Date())
+        if let encoded = try? JSONEncoder().encode(marker) {
+            try? storage.savePackageFile(
+                relativePath: path,
+                data: encoded,
+                allowEmptyOverwrite: true
+            )
+        }
+    }
 
     /// Preview catalog only before a library exists; library-backed once a library is ready.
     private static func makeTreeService(
@@ -1132,6 +1308,16 @@ struct Bonsai_HubApp: App {
         return LibraryPotRepository(storage: storage)
     }
 
+    private static func makeDisplayTableRepository(
+        storage: StorageService,
+        libraryReady: Bool
+    ) -> any DisplayTableRepository {
+        guard libraryReady else {
+            return PreviewDisplayTableRepository()
+        }
+        return LibraryDisplayTableRepository(storage: storage)
+    }
+
     private static func makeYamadoriRepository(
         storage: StorageService,
         libraryReady: Bool
@@ -1140,6 +1326,16 @@ struct Bonsai_HubApp: App {
             return PreviewYamadoriRepository()
         }
         return LibraryYamadoriRepository(storage: storage)
+    }
+
+    private static func makeTreeProjectRepository(
+        storage: StorageService,
+        libraryReady: Bool
+    ) -> any TreeProjectRepository {
+        guard libraryReady else {
+            return PreviewTreeProjectRepository()
+        }
+        return LibraryTreeProjectRepository(storage: storage)
     }
 
     private static func makeSeedBatchRepository(
@@ -1190,6 +1386,16 @@ struct Bonsai_HubApp: App {
             return PreviewSimpleCatalogRepository()
         }
         return LibrarySimpleCatalogRepository(storage: storage)
+    }
+
+    private static func makeEconomyLedgerRepository(
+        storage: StorageService,
+        libraryReady: Bool
+    ) -> any EconomyLedgerRepository {
+        guard libraryReady else {
+            return PreviewEconomyLedgerRepository()
+        }
+        return LibraryEconomyLedgerRepository(storage: storage)
     }
 
     private static func makeSoilStockRepository(
@@ -1259,5 +1465,15 @@ struct Bonsai_HubApp: App {
             return PreviewScheduleRepository()
         }
         return LibraryScheduleRepository(storage: storage)
+    }
+}
+
+/// Quit Apple Event (you, or a relaunch that asks the app to quit) flushes open edits first.
+final class BonsaiHubQuitDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            LibraryCloseSave.flush()
+        }
+        return .terminateNow
     }
 }

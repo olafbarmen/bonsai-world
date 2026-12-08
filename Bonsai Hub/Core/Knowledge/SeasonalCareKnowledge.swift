@@ -604,6 +604,17 @@ enum SeasonalCareKnowledge {
                 ],
                 bullets: [],
                 callouts: []
+            ),
+            SeasonalCareSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Royal Horticultural Society (RHS), “Bonsai: Growing Miniature Trees” — https://www.rhs.org.uk/plants/types/trees/bonsai. Used for general bonsai context on seasonal work and container care. Its timing reflects UK conditions and is not a universal calendar.",
+                    "University of Minnesota Extension, “Protecting trees and shrubs in winter” — https://extension.umn.edu/garden-and-home/yard-and-garden/lawns-and-landscapes-in-minnesota/protecting-trees-and-shrubs-in-winter. Used for general cold, wind and root-exposure principles. The guidance concerns landscape plants in Minnesota; it does not set bonsai-container temperature thresholds.",
+                    "Bonsai World summarises these ideas in original wording. Species-specific timing and protection should be checked against reliable sources for the species and the grower’s local climate. Reviewed 16 November 2026."
+                ],
+                bullets: [],
+                callouts: []
             )
         ]
     )

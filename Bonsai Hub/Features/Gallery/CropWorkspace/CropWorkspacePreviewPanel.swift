@@ -3,7 +3,7 @@
 //  Bonsai World
 //
 //  Live presentation previews and aspect ratio controls.
-//  Each frame has its own crop. Drag pans that frame only.
+//  One crop. Every frame shows that same crop at its own size.
 //
 
 import SwiftUI
@@ -82,7 +82,7 @@ struct CropWorkspacePreviewPanel: View {
         VStack(alignment: .leading, spacing: FaloSpacing.medium) {
             sectionTitle("Live Preview")
 
-            Text("Each frame has its own crop. Drag to pan that frame.")
+            Text("One crop. These frames show the same crop at each size.")
                 .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textSecondary)
 
@@ -116,7 +116,11 @@ struct CropWorkspacePreviewPanel: View {
     private func cropBinding(for surface: CropLivePreviewSurface) -> Binding<CGRect> {
         Binding(
             get: { crops[surface, default: CropGeometry.unitBounds] },
-            set: { crops[surface] = $0 }
+            set: { newValue in
+                for item in CropLivePreviewSurface.allCases {
+                    crops[item] = newValue
+                }
+            }
         )
     }
 
@@ -181,7 +185,7 @@ enum CropWorkspaceLayout {
     static let collectionCardPreviewSize = GalleryLayout.portraitSize(width: 90)
 }
 
-/// Destination frames in Crop Workspace Live Preview. Each surface stores its own crop.
+/// Destination frames in Crop Workspace Live Preview. They share one crop.
 enum CropLivePreviewSurface: String, CaseIterable, Identifiable, Hashable {
     case treeThumbnail
     case galleryCard

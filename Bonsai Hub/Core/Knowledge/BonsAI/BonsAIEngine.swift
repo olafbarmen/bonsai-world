@@ -109,23 +109,12 @@ final class BonsAIConversationEngine {
 private enum BonsAIGenerationFailure {
     static func message(for error: Error) -> String {
         if let described = (error as? LocalizedError)?.errorDescription,
-           described == BonsAIPhotoSupport.needsNewerSystem || described == BonsAIEngineError.unreadablePhoto.errorDescription {
+           described == BonsAIPhotoSupport.needsNewerSystem
+            || described == BonsAIEngineError.unreadablePhoto.errorDescription {
             return described
         }
-        if #available(iOS 27.0, macOS 27.0, *) {
-            if let cloud = error as? PrivateCloudComputeLanguageModel.Error {
-                switch cloud {
-                case .networkFailure:
-                    return "BonsAI couldn't reach Apple's model. Check the connection and try again."
-                case .quotaLimitReached:
-                    return "BonsAI has reached today's limit on this iPhone. iCloud+ raises the daily limit."
-                case .serviceUnavailable:
-                    return "BonsAI's larger model is busy. Try again shortly."
-                @unknown default:
-                    return "BonsAI's larger model couldn't answer. Try again."
-                }
-            }
-        }
+        // Never touch Private Cloud Compute types here — constructing/casting them
+        // without Apple’s entitlement has crashed the iPhone on Ask.
         guard let generation = error as? LanguageModelSession.GenerationError else {
             return "BonsAI couldn't answer on this device. Apple Intelligence may still be downloading, or this language isn't supported yet. Norwegian needs iOS 27."
         }
@@ -152,26 +141,20 @@ private enum BonsAIGenerationFailure {
 
 @available(iOS 26.0, macOS 26.0, *)
 private final class BonsAILiveSession {
+    private let context: BonsAIContext
     private let session: LanguageModelSession
-    /// Keeps the cloud model alive for the session.
-    private let cloudModel: AnyObject?
 
     init(context: BonsAIContext) {
-        if #available(iOS 27.0, macOS 27.0, *) {
-            let cloud = PrivateCloudComputeLanguageModel()
-            if cloud.isAvailable {
-                cloudModel = cloud
-                session = LanguageModelSession(model: cloud, instructions: context.instructions)
-                return
-            }
-        }
-        cloudModel = nil
+        self.context = context
+        // On-device model only. Private Cloud Compute needs a separate Apple approval
+        // and crashed Bonsai World on iPhone when Ask ran without it.
         session = LanguageModelSession(instructions: context.instructions)
     }
 
     func reply(to prompt: String, imageJPEG: Data?) async throws -> String {
+        let enriched = BonsAIKnowledgeSupport.enrichedPrompt(prompt: prompt, tree: context.tree)
         guard let imageJPEG else {
-            let response = try await session.respond(to: prompt)
+            let response = try await session.respond(to: enriched)
             return response.content
         }
         if #available(iOS 27.0, macOS 27.0, *) {
@@ -180,7 +163,7 @@ private final class BonsAILiveSession {
             }
             let question = prompt.isEmpty
                 ? "Look at this photo. Say what you can see that matters for a bonsai, and where you are unsure."
-                : prompt
+                : enriched
             let built = Prompt {
                 question
                 Attachment(cgImage)
@@ -191,7 +174,7 @@ private final class BonsAILiveSession {
         guard !prompt.isEmpty else {
             throw BonsAIEngineError.unavailable(BonsAIPhotoSupport.needsNewerSystem)
         }
-        let response = try await session.respond(to: prompt)
+        let response = try await session.respond(to: enriched)
         let answer = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
         return BonsAIPhotoSupport.needsNewerSystem + "\n\n" + answer
     }

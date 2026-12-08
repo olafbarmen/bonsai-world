@@ -88,6 +88,15 @@ final class LibraryNurseryPropagationRepository: NurseryPropagationRepository {
     }
 
     private func persist() throws {
+        do {
+            try LibraryCatalogDisk.refuseIfExistingUnreadable(
+                storage: storage,
+                relativePath: LibraryPackageLayout.nurseryPropagationProjectsFileName,
+                as: LibraryNurseryPropagationFile.self
+            )
+        } catch {
+            throw NurseryPropagationRepositoryError.invalidProject(error.localizedDescription)
+        }
         let file = LibraryNurseryPropagationFile(projects: projects)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

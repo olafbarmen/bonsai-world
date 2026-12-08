@@ -372,17 +372,14 @@ final class BotanicalService {
     }
 
     private static func sortGenus(_ a: Genus, _ b: Genus) -> Bool {
-        if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
-        return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        a.name.localizedStandardCompare(b.name) == .orderedAscending
     }
 
     private static func sortSpecies(_ a: Species, _ b: Species) -> Bool {
-        if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
-        return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        a.name.localizedStandardCompare(b.name) == .orderedAscending
     }
 
     private static func sortCultivar(_ a: Cultivar, _ b: Cultivar) -> Bool {
-        if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
-        return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        a.name.localizedStandardCompare(b.name) == .orderedAscending
     }
 }

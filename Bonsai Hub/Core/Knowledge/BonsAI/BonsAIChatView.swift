@@ -234,17 +234,26 @@ struct BonsAIChatView: View {
         isResponding = true
         let engine = engine ?? BonsAIConversationEngine(context: context)
         self.engine = engine
-        Task {
+        Task { @MainActor in
             let reply: String
             do {
                 let text = try await engine.reply(to: prompt, imageJPEG: photo)
                 reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
             } catch let error as BonsAIEngineError {
-                reply = error.localizedDescription
+                reply = error.errorDescription
+                    ?? "BonsAI could not answer."
             } catch {
-                reply = error.localizedDescription
+                // Framework aborts must never reach here; still never rethrow.
+                reply = error.localizedDescription.isEmpty
+                    ? "BonsAI could not answer. Try again."
+                    : error.localizedDescription
             }
-            messages.append(BonsAIMessage(role: .bonsai, text: reply.isEmpty ? "BonsAI did not answer." : reply))
+            messages.append(
+                BonsAIMessage(
+                    role: .bonsai,
+                    text: reply.isEmpty ? "BonsAI did not answer." : reply
+                )
+            )
             isResponding = false
         }
     }

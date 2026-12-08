@@ -10,7 +10,8 @@ import Foundation
 
 struct CollectionDetailDraft: Equatable, Sendable {
     var name: String
-    var description: String
+    /// Grower-facing collection blurb. Named to avoid Swift `description` / Optional collisions in bindings.
+    var collectionDescription: String
     var icon: String?
     var color: String?
     var isCarePolicyCollection: Bool
@@ -21,7 +22,7 @@ struct CollectionDetailDraft: Equatable, Sendable {
     static func capture(from collection: Collection) -> CollectionDetailDraft {
         CollectionDetailDraft(
             name: collection.name,
-            description: collection.description,
+            collectionDescription: collection.description,
             icon: collection.icon,
             color: collection.color,
             isCarePolicyCollection: collection.isCarePolicyCollection,

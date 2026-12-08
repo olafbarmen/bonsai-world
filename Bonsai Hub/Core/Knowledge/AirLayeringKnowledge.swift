@@ -489,6 +489,18 @@ enum AirLayeringKnowledge {
                         body: "An air layer is a decision about the future of a tree. The cut itself is only the beginning. Success comes from choosing the right tree, the right point, the right season and the right moment to separate. The goal is not simply to make roots — it is to create the best possible beginning for the next tree."
                     )
                 ]
+            ),
+            AirLayeringKnowledgeSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Royal Horticultural Society, “Air layering of plants” — https://www.rhs.org.uk/propagation/air-layering-plants. The guide describes timing and technique for a range of garden plants in UK conditions.",
+                    "Bonsai Empire, “Air layering as a Bonsai cultivation technique” — https://www.bonsaiempire.com/basics/cultivation/air-layering. This provides bonsai-specific practice guidance; suitability and timing still vary by species and climate.",
+                    "University of Illinois Extension, “Air Layering” — https://extension.illinois.edu/houseplants/air-layering. This is general houseplant guidance and is not a bonsai protocol.",
+                    "Bonsai World presents the material in original wording. These sources do not establish a universal season, rooting period or separation threshold. Confirm the species, local growing conditions and the strength and distribution of new roots before separating a layer. Reviewed 16 November 2026."
+                ],
+                bullets: [],
+                callouts: []
             )
         ]
     )

@@ -2,7 +2,7 @@
 //  GardensWorkspaceView.swift
 //  Bonsai World
 //
-//  Locations / Garden → Gardens (v1) — profile gardens list.
+//  Garden → Gardens — master list (left). Detail is GardenDetailView.
 //
 
 import SwiftUI
@@ -10,58 +10,55 @@ import SwiftUI
 struct GardensWorkspaceView: View {
     @Environment(AppState.self) private var appState
     @Environment(UserProfileStore.self) private var profile
+    @Environment(ReferenceDataService.self) private var referenceData
     @State private var editorGarden: Garden?
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
-                VStack(alignment: .leading, spacing: FaloSpacing.small) {
-                    Text("Gardens")
-                        .font(FaloTypography.headline)
-                    Text("\(profile.gardens.count) gardens · Address frames the map; Garden Position is placed manually.")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
-                }
+    private var orderedGardens: [Garden] {
+        _ = profile.revision
+        return profile.gardens.sorted {
+            if $0.isDefault != $1.isDefault { return $0.isDefault && !$1.isDefault }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
 
-                DetailCard(title: "Gardens") {
-                    if profile.gardens.isEmpty {
-                        Text("No gardens yet. Add one to frame Locations and climate context.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(profile.gardens) { garden in
-                            Button {
-                                editorGarden = garden
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        Text(garden.name)
-                                            .font(FaloCardTypography.fieldValue)
-                                        if garden.isDefault {
-                                            Text("Default")
-                                                .font(FaloTypography.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Text([garden.city, garden.country].filter { !$0.isEmpty }.joined(separator: ", "))
-                                        .font(FaloTypography.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, FaloSpacing.xSmall)
-                            }
-                            .buttonStyle(.plain)
-                        }
+    var body: some View {
+        @Bindable var appState = appState
+
+        Group {
+            if orderedGardens.isEmpty {
+                FeaturedEmptyState(
+                    title: "No Gardens yet",
+                    systemImage: "building.2",
+                    description: "Use Context Tools → New Garden to add a site with address and map position."
+                )
+                .faloWorkspaceCanvas()
+            } else {
+                List(selection: $appState.selectedGardenID) {
+                    ForEach(orderedGardens) { garden in
+                        gardenRow(garden)
+                            .tag(garden.id)
+                            .listRowBackground(
+                                SidebarRowBackground(
+                                    isSelected: appState.selectedGardenID == garden.id,
+                                    baseFill: BonsaiWorldColors.canvas
+                                )
+                            )
                     }
                 }
+                .faloWarmContentList()
             }
-            .padding(FaloSpacing.xLarge)
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .faloScrollSurface()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .faloWorkspaceCanvas()
         .bonsaiWorkspaceNavigationTitle("Gardens")
+        .navigationSplitViewColumnWidth(min: 220, ideal: 300)
+        .onAppear { ensureDefaultSelection() }
+        .onChange(of: appState.selectedSection) { _, section in
+            if section == .locationsGardens {
+                ensureDefaultSelection()
+            }
+        }
+        .onChange(of: profile.revision) { _, _ in
+            ensureDefaultSelection()
+        }
         .onAppear { consumeWantsNewGarden() }
         .onChange(of: appState.wantsNewGarden) { _, wants in
             guard wants else { return }
@@ -69,7 +66,58 @@ struct GardensWorkspaceView: View {
         }
         .sheet(item: $editorGarden) { garden in
             GardenEditorSheet(garden: garden)
+                .onDisappear {
+                    if profile.garden(id: garden.id) != nil {
+                        appState.selectedGardenID = garden.id
+                    }
+                    ensureDefaultSelection()
+                }
         }
+    }
+
+    private func gardenRow(_ garden: Garden) -> some View {
+        let locationCount = referenceData.locations.filter { $0.gardenID == garden.id }.count
+        return VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+            HStack(spacing: FaloSpacing.xSmall) {
+                Text(garden.name)
+                    .font(FaloTypography.body)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                if garden.isDefault {
+                    Text("Default")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                }
+            }
+            Text(locationCaption(locationCount))
+                .font(FaloTypography.caption)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
+            let place = [garden.city, garden.country].filter { !$0.isEmpty }.joined(separator: ", ")
+            if !place.isEmpty {
+                Text(place)
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textTertiary)
+            }
+        }
+        .padding(.vertical, FaloSpacing.xSmall)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func locationCaption(_ count: Int) -> String {
+        if count == 0 { return "Empty" }
+        return count == 1 ? "1 Location" : "\(count) Locations"
+    }
+
+    private func ensureDefaultSelection() {
+        let ids = Set(orderedGardens.map(\.id))
+        if let selected = appState.selectedGardenID, ids.contains(selected) {
+            return
+        }
+        let next = profile.defaultGarden?.id ?? orderedGardens.first?.id
+        guard appState.selectedGardenID != next else { return }
+        appState.selectedGardenID = next
     }
 
     private func consumeWantsNewGarden() {

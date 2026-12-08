@@ -41,6 +41,15 @@ struct EmptyTreesLibraryChoiceView: View {
             }
 
             VStack(alignment: .leading, spacing: FaloSpacing.small) {
+                if treeService.pendingCatalogAdoption != nil, !treeService.trees.isEmpty {
+                    choiceButton(
+                        title: "Keep this Mac’s trees (\(treeService.trees.count))",
+                        subtitle: "Do not replace with the smaller catalog. Stay on what you have open."
+                    ) {
+                        await keepMacCatalog()
+                    }
+                }
+
                 choiceButton(
                     title: "Wait for iCloud",
                     subtitle: "Ask iCloud for Trees.json, then check again."
@@ -124,6 +133,13 @@ struct EmptyTreesLibraryChoiceView: View {
         if treeService.pendingCatalogAdoption != nil {
             treeService.confirmPendingCatalogAdoption()
         }
+        onContinueEmpty()
+    }
+
+    @MainActor
+    private func keepMacCatalog() async {
+        treeService.declinePendingCatalogAdoption()
+        statusMessage = nil
         onContinueEmpty()
     }
 

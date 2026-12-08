@@ -94,7 +94,7 @@ extension DashboardPlaceholderData {
                 title: "Quick Statistics",
                 lines: [
                     "Same counts as the Stat Strip",
-                    "My Trees, Development Trees, Yamadori trees, Shaping",
+                    "My Trees, Pots, Yamadori trees, Shaping",
                     "Tap opens the matching destination"
                 ]
             )
@@ -144,7 +144,7 @@ extension DashboardPlaceholderData {
             DashboardHoverInfo(
                 title: "In Progress",
                 lines: [
-                    "Trees with at least one filled Shaping field",
+                    "Trees with shaping content (filled field or status set)",
                     "Tap opens Shaping"
                 ]
             )

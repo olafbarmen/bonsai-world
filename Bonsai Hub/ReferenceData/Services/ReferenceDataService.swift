@@ -65,8 +65,15 @@ final class ReferenceDataService {
         activeSorted(previewData.styles)
     }
 
+    /// Size Class stays in cm-interval order (seed sortOrder), not A→Å.
     var sizeClasses: [SizeClass] {
-        activeSorted(previewData.sizeClasses)
+        _ = previewData.revision
+        return previewData.sizeClasses
+            .filter(\.isActive)
+            .sorted {
+                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
     }
 
     var treeStages: [TreeStage] {
@@ -252,13 +259,12 @@ final class ReferenceDataService {
         isActive: KeyPath<T, Bool>
     ) -> [T] {
         _ = previewData.revision
+        // Pickers: A→Å by name. `sortOrder` is kept on records for Settings editors only.
+        _ = sortOrder
         return items
             .filter { $0[keyPath: isActive] }
             .sorted {
-                let lhs = $0[keyPath: sortOrder]
-                let rhs = $1[keyPath: sortOrder]
-                if lhs != rhs { return lhs < rhs }
-                return $0[keyPath: name].localizedCaseInsensitiveCompare($1[keyPath: name]) == .orderedAscending
+                $0[keyPath: name].localizedStandardCompare($1[keyPath: name]) == .orderedAscending
             }
     }
 }

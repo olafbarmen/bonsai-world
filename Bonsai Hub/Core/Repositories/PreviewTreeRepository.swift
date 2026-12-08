@@ -60,4 +60,20 @@ final class PreviewTreeRepository: TreeRepository {
         }
         previewData.removeTree(id: id)
     }
+
+    func applyCloudKitBatch(upserts: [Tree], deleteIDs: [UUID]) throws {
+        for id in deleteIDs {
+            if previewData.tree(id: id) != nil {
+                previewData.removeTree(id: id)
+            }
+        }
+        for remote in upserts {
+            if let existing = previewData.tree(id: remote.id) {
+                guard remote.modifiedDate > existing.modifiedDate else { continue }
+                _ = previewData.replaceTree(remote)
+            } else {
+                _ = previewData.insertTree(remote)
+            }
+        }
+    }
 }

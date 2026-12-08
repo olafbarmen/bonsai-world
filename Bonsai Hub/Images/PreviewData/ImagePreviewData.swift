@@ -19,6 +19,9 @@ final class ImagePreviewData {
     /// Called after catalog mutations so ``ImageService`` can notify Gallery.
     var onCatalogChanged: (() -> Void)?
 
+    /// CloudKit enqueue hook — fired for grower-local catalog edits only (not remote applies).
+    var onLocalAssetChanged: ((UUID, _ deleted: Bool) -> Void)?
+
     /// `true` after a successful decode of Images/Catalog.json (may be empty).
     private(set) var didLoadFromDisk = false
 
@@ -61,6 +64,13 @@ final class ImagePreviewData {
     func upsert(_ asset: ImageAsset) {
         assets[asset.id] = asset
         persist()
+        onLocalAssetChanged?(asset.id, false)
+    }
+
+    /// CloudKit apply — persist without enqueue echo.
+    func applyRemote(_ asset: ImageAsset) {
+        assets[asset.id] = asset
+        persist()
     }
 
     func updatePhotoName(id: UUID, photoName: String) {
@@ -72,6 +82,7 @@ final class ImagePreviewData {
         asset.modifiedDate = .now
         assets[id] = asset
         persist()
+        onLocalAssetChanged?(id, false)
     }
 
     func updateCaptureDate(id: UUID, captureDate: Date) {
@@ -80,6 +91,7 @@ final class ImagePreviewData {
         asset.modifiedDate = .now
         assets[id] = asset
         persist()
+        onLocalAssetChanged?(id, false)
     }
 
     func updatePhotoMetadata(id: UUID, photoName: String, captureDate: Date) {
@@ -92,9 +104,28 @@ final class ImagePreviewData {
         asset.modifiedDate = .now
         assets[id] = asset
         persist()
+        onLocalAssetChanged?(id, false)
+    }
+
+    func updateCamera(id: UUID, camera: String) {
+        guard var asset = assets[id] else { return }
+        let trimmed = camera.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard asset.camera != trimmed else { return }
+        asset.camera = trimmed
+        asset.modifiedDate = .now
+        assets[id] = asset
+        persist()
+        onLocalAssetChanged?(id, false)
     }
 
     func remove(id: UUID) {
+        assets.removeValue(forKey: id)
+        persist()
+        onLocalAssetChanged?(id, true)
+    }
+
+    /// CloudKit apply — persist delete without enqueue echo.
+    func removeRemote(id: UUID) {
         assets.removeValue(forKey: id)
         persist()
     }

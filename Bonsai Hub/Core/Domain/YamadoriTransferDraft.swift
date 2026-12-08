@@ -48,6 +48,7 @@ struct YamadoriTripDetailDraft: Hashable, Sendable {
     var equipmentNotes: String
     var collectionPlanNotes: String
     var notes: String
+    var participants: [String]
 
     init(from trip: Yamadori) {
         displayName = trip.displayName
@@ -65,6 +66,7 @@ struct YamadoriTripDetailDraft: Hashable, Sendable {
         equipmentNotes = trip.equipmentNotes
         collectionPlanNotes = trip.collectionPlanNotes
         notes = trip.notes
+        participants = trip.participants
     }
 }
 

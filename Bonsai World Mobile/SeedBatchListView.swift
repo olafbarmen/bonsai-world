@@ -169,7 +169,7 @@ struct SeedBatchListView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(BonsaiWorldColors.canvas)
     }
@@ -186,46 +186,34 @@ struct SeedBatchListView: View {
                     }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(BonsaiWorldColors.canvas)
     }
 
     private func batchLink(_ batch: SeedBatch) -> some View {
         NavigationLink(value: MobileRoute.seedBatch(batch.id)) {
-            batchRow(batch)
+            MobileBrowseCard(
+                title: batch.displayTitle,
+                subtitle: batch.batchCode,
+                detail: batchDetail(batch),
+                imageID: batch.primaryImageID ?? batch.imageIDs.last,
+                placeholderSystemImage: "leaf.fill"
+            )
         }
-        .listRowBackground(BonsaiWorldColors.surface)
+        .mobileTreeListRow()
         .accessibilityLabel(batch.displayTitle)
     }
 
-    private func batchRow(_ batch: SeedBatch) -> some View {
-        HStack(alignment: .center, spacing: FaloSpacing.medium) {
-            if let imageID = batch.primaryImageID ?? batch.imageIDs.first {
-                MobileAssetImage(imageID: imageID)
-            }
-            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                Text(batch.displayTitle)
-                    .font(FaloTypography.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                Text("\(batch.batchCode) · \(batch.stage.title)")
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-                if let phase = batch.currentPhase, batch.stage == .stratifying {
-                    Text(phaseProgress(phase))
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textTertiary)
-                }
-                if let mixName = soilMixName(for: batch) {
-                    Text(mixName)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textTertiary)
-                }
-            }
+    private func batchDetail(_ batch: SeedBatch) -> String {
+        var parts = ["\(batch.stage.title) · \(batch.viableSeedCount) viable"]
+        if let phase = batch.currentPhase, batch.stage == .stratifying {
+            parts.append(phaseProgress(phase))
         }
-        .padding(.vertical, FaloSpacing.xSmall)
-        .accessibilityElement(children: .combine)
+        if let mixName = soilMixName(for: batch) {
+            parts.append(mixName)
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func phaseProgress(_ phase: SeedBatchTreatmentPhase) -> String {

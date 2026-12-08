@@ -429,7 +429,7 @@ enum DisplayKnowledge {
                 heading: "Seeing the tree clearly",
                 paragraphs: [
                     "Lighting influences trunk texture, depth, foliage, shadow and photography. Expensive equipment is not required.",
-                    "Teach the principles: clear, directional where appropriate, not distracting."
+                    "Use light that reveals the trunk and branch structure without washing out foliage or casting a distracting hard shadow across the silhouette. A single soft light placed slightly to one side often gives useful depth; compare the result with diffuse frontal light. Keep the background simple and expose for the tree so bark, foliage and deadwood retain believable colour."
                 ],
                 bullets: [],
                 callouts: []
@@ -673,11 +673,22 @@ enum DisplayKnowledge {
                 callouts: []
             ),
             DisplayKnowledgeSection(
-                id: "planner",
-                heading: "Future: Display Planner",
+                id: "display-review",
+                heading: "A practical display review",
                 paragraphs: [
-                    "A future tool could let the user select tree, pot, stand, accent and season, then help evaluate relative scale, visual hierarchy and directional movement.",
-                    "It should provide suggestions. It should not claim objective artistic truth. Display comparison — different stands, accents, backgrounds and viewing positions — would be artistic exploration."
+                    "Step back to the intended viewing distance and check four things: can you read the tree’s front and movement; does the stand support the pot and tree scale; does any accent support the season without becoming the focal point; and is there enough open space around the composition?",
+                    "Then view the display from the side and photograph it at eye level. A photograph often exposes a crowded silhouette, a distracting background or a stand that dominates. Treat exhibition rules as venue-specific and check them before preparing a formal display."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            DisplayKnowledgeSection(
+                id: "sources",
+                heading: "Sources and cultural context",
+                paragraphs: [
+                    "Japan Ministry of Land, Infrastructure, Transport and Tourism, “Bonsai Display Rooms (Zashiki-kazari)” — https://www.mlit.go.jp/tagengo-db/common/001561836.pdf. The Omiya Bonsai Art Museum resource describes bonsai as part of a coordinated display in traditional Japanese rooms.",
+                    "National Bonsai Foundation, “The Museum” — https://www.bonsai-nbf.org/the-museum. This explains the role of companion objects in the National Bonsai & Penjing Museum’s collection.",
+                    "A tokonoma display is one cultural setting, not a universal requirement for bonsai presentation. Exhibition rules and visual conventions vary by venue and tradition. Bonsai World treats composition advice as an artistic prompt, not an objective scoring system. Reviewed 16 November 2026."
                 ],
                 bullets: [],
                 callouts: []

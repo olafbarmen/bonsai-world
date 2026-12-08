@@ -212,7 +212,7 @@ enum AdvancedTechniquesKnowledge {
                 id: "planning",
                 heading: "Growth with an exit strategy",
                 paragraphs: [
-                    "Before allowing a sacrifice branch to grow, consider what area needs development, how much thickening is required, where swelling will occur, when the branch will be removed, and what scar may remain."
+                    "Before allowing a sacrifice branch to grow, consider what area needs development, how much thickening is required, where swelling may occur, when the branch will be shortened or removed, and what scar may remain. A vigorous branch can thicken the trunk unevenly near its attachment, so inspect the transition and nearby branches as it develops rather than leaving it unchecked for years."
                 ],
                 bullets: [],
                 callouts: [
@@ -257,7 +257,7 @@ enum AdvancedTechniquesKnowledge {
                 id: "chops",
                 heading: "Changing the scale of the tree",
                 paragraphs: [
-                    "Trunk chops may be used to create taper, reduce height, build a new apex or change design direction. Consider timing, species response, bud availability, scar development and recovery.",
+                    "Trunk chops may be used to reduce height, change design direction and begin a new taper line. Consider species response and the presence of viable buds or branches below the cut; some species back-bud readily, while others may not produce useful replacement growth. Plan the new leader and the likely wound before cutting, and allow the tree to recover before refinement.",
                     "Pruning covers heavy structural reduction. This chapter asks whether the chop is the least aggressive way to a better future tree. Do not treat trunk chopping as universally suitable."
                 ],
                 bullets: [],
@@ -298,8 +298,8 @@ enum AdvancedTechniquesKnowledge {
                 id: "approach",
                 heading: "Approach grafting",
                 paragraphs: [
-                    "Approach grafting adds structure through a living connection. Potential uses include adding branches, improving structure and creating root corrections.",
-                    "The technique depends on living tissue connection, compatibility and healing. This chapter does not provide a universal grafting procedure."
+                    "Approach grafting joins two living plants while each remains attached to its own roots during union formation. In bonsai it can be useful when a placed branch, root or trunk section needs time to unite before the donor is separated.",
+                    "A successful union depends on compatible partners, close contact between their actively growing cambial tissues, secure fixation, suitable timing and aftercare. Keep both partners supported and do not sever the donor until the union is demonstrably established. Compatibility can fail immediately or later, so a joined surface is not proof of a durable graft."
                 ],
                 bullets: [],
                 callouts: []
@@ -337,7 +337,7 @@ enum AdvancedTechniquesKnowledge {
                 id: "species-graft",
                 heading: "Species-specific grafting",
                 paragraphs: [
-                    "Different species may support different grafting approaches. Do not present one method as universal. Species Profiles belong in that judgement."
+                    "Graft compatibility is strongest within the same species or closely related material, but taxonomic closeness alone does not guarantee success. Some combinations fail to unite; others form a union that weakens later. Check documented stock–scion compatibility for the exact taxa, and consider whether the rootstock may alter vigour, hardiness or growth habit."
                 ],
                 bullets: [],
                 callouts: []
@@ -410,7 +410,7 @@ enum AdvancedTechniquesKnowledge {
                 heading: "Managing multiple interventions",
                 paragraphs: [
                     "Advanced work may combine pruning, wiring, grafting, carving and repotting. More techniques at once does not equal better work.",
-                    "Teach stress management, recovery planning and priorities."
+                    "Before starting, write down the goal, the tree’s current health and recent work, the intervention that is essential, the work that can wait, and the signs that would make you stop. Protect the root system and keep a recovery environment ready. Afterward, record what was done and reassess growth before adding another major stress. There is no universal waiting interval that fits every species and operation."
                 ],
                 bullets: [],
                 callouts: []
@@ -622,10 +622,22 @@ enum AdvancedTechniquesKnowledge {
             ),
             AdvancedTechniquesSection(
                 id: "planner",
-                heading: "Future: Advanced Project Planner",
+                heading: "Before a high-impact intervention",
                 paragraphs: [
-                    "A future tool could let the user document tree, species, current health, planned intervention and previous major work, then structure before work, during work, recovery and the next development phase.",
-                    "It should not encourage unnecessary intervention. It should ask what problem you are solving before recommending what technique to use."
+                    "Record the species or best-supported identification, present health, root condition if known, recent major work, the intended design change and the reason a less invasive option is insufficient. Photograph the tree from a consistent front and note the current growing conditions.",
+                    "Plan the operation, aftercare and stop conditions before starting. If the tree’s health, compatibility or response is uncertain, pause and ask an experienced practitioner or a species-specific source before irreversible work.",
+                    "Do not proceed when the goal, required intervention or recovery plan is unclear."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            AdvancedTechniquesSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Bonsai Empire, “Grafting trees as Bonsai cultivation technique” — https://www.bonsaiempire.com/basics/styling/grafting-trees. This describes several grafting approaches and their bonsai uses; compatibility and timing remain species-dependent.",
+                    "Cornell University, “Graft Compatibility” — https://courses.cit.cornell.edu/hort494/graftage/specific.grafting/compatibility.html, and “Requirements for Successful Grafting” — https://courses.cit.cornell.edu/hort494/graftage/specific.grafting/ReqmtFrmLeft.html. These explain taxonomic compatibility and cambial contact in woody grafts.",
+                    "Advanced work can permanently change a tree and may fail even when the method is performed carefully. The sources are technique overviews, not a guarantee of success. Confirm species suitability, tree health, season and recovery plan before major work. Bonsai World presents the material in original wording. Reviewed 16 November 2026."
                 ],
                 bullets: [],
                 callouts: []

@@ -38,6 +38,8 @@ struct YamadoriSiteMapCard: View {
     /// Degrees of latitude span when a primary pin exists.
     var focusedLatitudeDelta: Double = 0.08
     var mapHeight: CGFloat = 200
+    /// Fills the height shared with the box beside it.
+    var fillsAvailableHeight: Bool = false
 
     @State private var cameraPosition: MapCameraPosition = .region(Self.defaultRegion)
 
@@ -47,28 +49,31 @@ struct YamadoriSiteMapCard: View {
     }
 
     var body: some View {
-        DetailCard(title: title) {
+        DetailCard(title: title, fillsAvailableHeight: fillsAvailableHeight) {
             MapReader { proxy in
-                Map(position: $cameraPosition) {
-                    if let primaryCoordinate {
-                        Marker(primaryTitle, systemImage: "mappin.circle.fill", coordinate: primaryCoordinate)
-                            .tint(BonsaiWorldColors.accent)
+                Color.clear
+                    .frame(height: mapHeight)
+                    .overlay {
+                        Map(position: $cameraPosition) {
+                            if let primaryCoordinate {
+                                Marker(primaryTitle, systemImage: "mappin.circle.fill", coordinate: primaryCoordinate)
+                                    .tint(BonsaiWorldColors.accent)
+                            }
+                            ForEach(secondaryPins) { pin in
+                                Marker(pin.title, systemImage: pin.kind == .tripArea ? "mappin.circle.fill" : "leaf.fill", coordinate: pin.coordinate)
+                                    .tint(pin.kind == .find ? BonsaiWorldColors.statusPositive : BonsaiWorldColors.accent)
+                            }
+                        }
+                        .mapStyle(.standard(elevation: .realistic))
                     }
-                    ForEach(secondaryPins) { pin in
-                        Marker(pin.title, systemImage: pin.kind == .tripArea ? "mappin.circle.fill" : "leaf.fill", coordinate: pin.coordinate)
-                            .tint(pin.kind == .find ? BonsaiWorldColors.statusPositive : BonsaiWorldColors.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous))
+                    .onTapGesture { location in
+                        guard isEditing else { return }
+                        guard let coordinate = proxy.convert(location, from: .local) else { return }
+                        latitude = coordinate.latitude
+                        longitude = coordinate.longitude
+                        cameraPosition = .region(region(around: coordinate, latitudeDelta: focusedLatitudeDelta))
                     }
-                }
-                .mapStyle(.standard(elevation: .realistic))
-                .frame(height: mapHeight)
-                .clipShape(RoundedRectangle(cornerRadius: FaloRadius.small, style: .continuous))
-                .onTapGesture { location in
-                    guard isEditing else { return }
-                    guard let coordinate = proxy.convert(location, from: .local) else { return }
-                    latitude = coordinate.latitude
-                    longitude = coordinate.longitude
-                    cameraPosition = .region(region(around: coordinate, latitudeDelta: focusedLatitudeDelta))
-                }
             }
 
             if isEditing {

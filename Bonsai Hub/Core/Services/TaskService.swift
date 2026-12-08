@@ -91,6 +91,9 @@ final class TaskService {
     private(set) var schedules: [CareSchedule] = []
     private(set) var revision: Int = 0
 
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
+
     init(
         referenceData: ReferenceDataService,
         workService: WorkService,
@@ -798,6 +801,7 @@ final class TaskService {
         try taskRepository.createTask(task)
         tasks.append(task)
         revision += 1
+        noteCloudKitChange(id: task.id)
         return task
     }
 
@@ -940,6 +944,7 @@ final class TaskService {
             tasks[index] = updated
         }
         revision += 1
+        noteCloudKitChange(id: updated.id)
         return updated
     }
 
@@ -958,6 +963,65 @@ final class TaskService {
         try taskRepository.deleteTask(id: id)
         tasks.removeAll { $0.id == id }
         revision += 1
+        noteCloudKitChange(id: id, deleted: true)
+    }
+
+    /// Merges Care Tasks from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.
+    func applyRemoteCareTasks(upserts: [CareTask], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            tasks = taskRepository.getAllTasks()
+            revision += 1
+        }
+        for id in deletedIDs where taskRepository.getTask(id: id) != nil {
+            try? taskRepository.deleteTask(id: id)
+        }
+        for remote in upserts {
+            if let local = taskRepository.getTask(id: remote.id) {
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                _ = try? taskRepository.updateTask(remote)
+            } else {
+                _ = try? taskRepository.createTask(remote)
+            }
+        }
+    }
+
+    private func noteCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalCareTask(id: id, deleted: deleted)
+    }
+
+    /// Merges Care Schedules from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.
+    func applyRemoteCareSchedules(upserts: [CareSchedule], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            schedules = scheduleRepository.getAllSchedules()
+            revision += 1
+        }
+        for id in deletedIDs where scheduleRepository.getSchedule(id: id) != nil {
+            try? scheduleRepository.deleteSchedule(id: id)
+        }
+        for remote in upserts {
+            if let local = scheduleRepository.getSchedule(id: remote.id) {
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                _ = try? scheduleRepository.updateSchedule(remote)
+            } else {
+                _ = try? scheduleRepository.createSchedule(remote)
+            }
+        }
+    }
+
+    private func noteScheduleCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalCareSchedule(id: id, deleted: deleted)
     }
 
     /// Completes a Task whose Work Type is flagged `tasksCompleteInstantly` — a single
@@ -1151,6 +1215,7 @@ final class TaskService {
         try scheduleRepository.createSchedule(schedule)
         schedules.append(schedule)
         revision += 1
+        noteScheduleCloudKitChange(id: schedule.id)
         return schedule
     }
 
@@ -1166,6 +1231,7 @@ final class TaskService {
             schedules[index] = schedule
         }
         revision += 1
+        noteScheduleCloudKitChange(id: id)
         return schedule
     }
 
@@ -1180,6 +1246,7 @@ final class TaskService {
             throw TaskServiceError.notFound(updated.id)
         }
         revision += 1
+        noteScheduleCloudKitChange(id: updated.id)
         return updated
     }
 
@@ -1192,6 +1259,7 @@ final class TaskService {
         try scheduleRepository.deleteSchedule(id: id)
         schedules.removeAll { $0.id == id }
         revision += 1
+        noteScheduleCloudKitChange(id: id, deleted: true)
     }
 
     /// When a Tree is deleted: unlink it from pending tasks and explicit
@@ -1232,6 +1300,7 @@ final class TaskService {
                         schedules[index] = updated
                     }
                     revision += 1
+                    noteScheduleCloudKitChange(id: updated.id)
                 } catch {
                     continue
                 }

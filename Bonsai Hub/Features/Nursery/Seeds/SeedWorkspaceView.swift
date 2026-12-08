@@ -75,13 +75,13 @@ struct SeedWorkspaceView: View {
 
             Divider()
 
-            VSplitView {
+            HSplitView {
                 SeedBatchListView(scope: selectedTab.listScope)
-                    .frame(minHeight: 120, idealHeight: 240)
+                    .frame(minWidth: 320, idealWidth: 420, maxWidth: 520)
+                    .frame(maxHeight: .infinity)
 
                 seedDetailPane
-                    .frame(minHeight: 200)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
                     .faloWorkspaceCanvas()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -97,7 +97,7 @@ struct SeedWorkspaceView: View {
             ContentUnavailableView(
                 "Select a Seed Batch",
                 systemImage: "leaf.circle",
-                description: Text("Choose a row above to see details. Double-click to open.")
+                description: Text("Choose a row in the list to see details. Double-click to open.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

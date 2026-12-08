@@ -54,6 +54,8 @@ struct SeedBatchCreateDraft: Hashable, Sendable {
 
 /// Editable identity / notes fields — Tree Edit Mode parity for seed batches.
 struct SeedBatchEditDraft: Hashable, Sendable {
+    var botanicalName: String
+    var commonName: String
     var nickname: String
     var notes: String
     var source: String
@@ -63,6 +65,8 @@ struct SeedBatchEditDraft: Hashable, Sendable {
     var initialSeedCount: Int
 
     init(batch: SeedBatch) {
+        botanicalName = batch.botanicalName
+        commonName = batch.commonName
         nickname = batch.nickname
         notes = batch.notes
         source = batch.source
@@ -83,6 +87,9 @@ final class SeedBatchService {
     private let treeService: TreeService
     private let taskService: TaskService
     private let referenceData: ReferenceDataService
+
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
 
     private(set) var batches: [SeedBatch] = []
 
@@ -157,9 +164,7 @@ final class SeedBatchService {
             )
         )
 
-        let saved = try repository.createBatch(batch)
-        reload()
-        return saved
+        return try commitCreate(batch)
     }
 
     // MARK: - Edit identity / notes
@@ -174,6 +179,12 @@ final class SeedBatchService {
             throw SeedBatchServiceError.invalidCount("Initial seed count must be at least 1.")
         }
 
+        let botanical = draft.botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !botanical.isEmpty else {
+            throw SeedBatchServiceError.invalidCount("Botanical Name is required.")
+        }
+        batch.botanicalName = botanical
+        batch.commonName = draft.commonName.trimmingCharacters(in: .whitespacesAndNewlines)
         batch.nickname = draft.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         batch.notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         batch.source = draft.source.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -190,9 +201,37 @@ final class SeedBatchService {
         }
 
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
+    }
+
+    // MARK: - Photos
+
+    /// Newest photo becomes the one shown in the batch box and the batch list.
+    @discardableResult
+    func addPhoto(batchID: UUID, imageID: UUID) throws -> SeedBatch {
+        guard var batch = repository.getBatch(id: batchID) else {
+            throw SeedBatchServiceError.notFound(batchID)
+        }
+        if !batch.imageIDs.contains(imageID) {
+            batch.imageIDs.append(imageID)
+        }
+        batch.primaryImageID = imageID
+        batch.events.append(SeedBatchEvent(kind: .photoAdded, imageID: imageID))
+        batch.updatedAt = .now
+        return try commitUpdate(batch)
+    }
+
+    @discardableResult
+    func removePhoto(batchID: UUID, imageID: UUID) throws -> SeedBatch {
+        guard var batch = repository.getBatch(id: batchID) else {
+            throw SeedBatchServiceError.notFound(batchID)
+        }
+        batch.imageIDs.removeAll { $0 == imageID }
+        if batch.primaryImageID == imageID {
+            batch.primaryImageID = batch.imageIDs.last
+        }
+        batch.updatedAt = .now
+        return try commitUpdate(batch)
     }
 
     // MARK: - Stratification
@@ -231,9 +270,7 @@ final class SeedBatchService {
                 )
             )
             batch.updatedAt = .now
-            let saved = try repository.updateBatch(batch)
-            reload()
-            return saved
+            return try commitUpdate(batch)
         }
 
         let trimmedMedium = mediumDescription.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -311,9 +348,7 @@ final class SeedBatchService {
 
         batch = try scheduleStratificationTasks(for: batch)
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     @discardableResult
@@ -350,9 +385,7 @@ final class SeedBatchService {
         }
 
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     @discardableResult
@@ -403,9 +436,7 @@ final class SeedBatchService {
         }
 
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     @discardableResult
@@ -436,9 +467,7 @@ final class SeedBatchService {
         )
         batch = try scheduleStratificationTasks(for: batch)
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     /// Sets absolute duration for the current treatment phase (Your time).
@@ -486,9 +515,7 @@ final class SeedBatchService {
         )
         batch = try scheduleStratificationTasks(for: batch)
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     // MARK: - Sowing / Germination / Seedlings
@@ -572,9 +599,7 @@ final class SeedBatchService {
             )
         )
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     @discardableResult
@@ -602,9 +627,7 @@ final class SeedBatchService {
             )
         }
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     @discardableResult
@@ -631,9 +654,7 @@ final class SeedBatchService {
             )
         )
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     /// Creates `count` Trees linked to this batch (N trees in one action).
@@ -720,9 +741,7 @@ final class SeedBatchService {
         batch.stage = .failed
         batch.events.append(SeedBatchEvent(kind: .failed, notes: notes))
         batch.updatedAt = .now
-        let saved = try repository.updateBatch(batch)
-        reload()
-        return saved
+        return try commitUpdate(batch)
     }
 
     /// Permanently removes the batch and pending stratification Tasks linked to it.
@@ -735,8 +754,56 @@ final class SeedBatchService {
                 try? taskService.deleteTask(id: task.id)
             }
         }
+        try commitDelete(id: id)
+    }
+
+
+    /// Merges SeedBatches from CloudKit (last write wins on `updatedAt`). Does not re-enqueue.
+    func applyRemoteSeedBatches(upserts: [SeedBatch], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            reload()
+        }
+        for id in deletedIDs where repository.getBatch(id: id) != nil {
+            try? repository.deleteBatch(id: id)
+        }
+        for remote in upserts {
+            if let local = repository.getBatch(id: remote.id) {
+                guard remote.updatedAt >= local.updatedAt else { continue }
+                var comparable = remote
+                comparable.updatedAt = local.updatedAt
+                if comparable == local { continue }
+                _ = try? repository.updateBatch(remote)
+            } else {
+                _ = try? repository.createBatch(remote)
+            }
+        }
+    }
+
+    private func commitCreate(_ batch: SeedBatch) throws -> SeedBatch {
+        let saved = try repository.createBatch(batch)
+        reload()
+        noteCloudKitChange(id: saved.id)
+        return saved
+    }
+
+    private func commitUpdate(_ batch: SeedBatch) throws -> SeedBatch {
+        let saved = try repository.updateBatch(batch)
+        reload()
+        noteCloudKitChange(id: saved.id)
+        return saved
+    }
+
+    private func commitDelete(id: UUID) throws {
         try repository.deleteBatch(id: id)
         reload()
+        noteCloudKitChange(id: id, deleted: true)
+    }
+
+    private func noteCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalSeedBatch(id: id, deleted: deleted)
     }
 
     // MARK: - Tasks helpers

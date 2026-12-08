@@ -156,6 +156,10 @@ struct GalleryView: View {
         .onAppear {
             reconcileSelection(with: entries)
             appState.selectedMediaImageID = primarySelectedImageID
+            Task { await fillCameraForSelection() }
+        }
+        .onChange(of: primarySelectedImageID) { _, _ in
+            Task { await fillCameraForSelection() }
         }
         .onChange(of: filter) { _, newFilter in
             if newFilter == .byTree {
@@ -344,10 +348,18 @@ struct GalleryView: View {
         if let selectionAnchorID, !visible.contains(selectionAnchorID) {
             self.selectionAnchorID = selectedImageIDs.first
         }
-        if selectedImageIDs.isEmpty, let first = entries.first?.id {
+        if let focusID = appState.selectedMediaImageID, visible.contains(focusID) {
+            selectedImageIDs = [focusID]
+            selectionAnchorID = focusID
+        } else if selectedImageIDs.isEmpty, let first = entries.first?.id {
             selectedImageIDs = [first]
             selectionAnchorID = first
         }
+    }
+
+    private func fillCameraForSelection() async {
+        guard let id = primarySelectedImageID else { return }
+        await imageService.fillCameraIfNeeded(id: id)
     }
 
     /// Double-click opens the image in this window.

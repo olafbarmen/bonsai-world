@@ -43,8 +43,6 @@ struct InventoryStockListView: View {
     }
 
     var body: some View {
-        @Bindable var appState = appState
-
         VStack(spacing: 0) {
             header
             if !prepHintTasks.isEmpty {
@@ -52,37 +50,65 @@ struct InventoryStockListView: View {
                     .padding(.horizontal, FaloSpacing.medium)
                     .padding(.bottom, FaloSpacing.small)
             }
-            Divider()
-            List(rows, selection: $appState.selectedInventoryStockID) { item in
-                InventoryStockListRow(
-                    item: item,
-                    name: displayName(for: item),
-                    imageService: imageService,
-                    placeholderSystemImage: kind.systemImage
+            if inventoryStock.items(for: kind).isEmpty {
+                ContentUnavailableView(
+                    kind.emptyListTitle,
+                    systemImage: kind.systemImage,
+                    description: Text(kind.emptyListDescription)
                 )
-                .tag(item.id)
-            }
-            .faloWarmContentList()
-            .overlay {
-                if inventoryStock.items(for: kind).isEmpty {
-                    ContentUnavailableView(
-                        kind.emptyListTitle,
-                        systemImage: kind.systemImage,
-                        description: Text(kind.emptyListDescription)
-                    )
-                } else if rows.isEmpty {
-                    ContentUnavailableView(
-                        "No Matching Stock",
-                        systemImage: "line.3.horizontal.decrease.circle",
-                        description: Text("Try a different search or filter.")
-                    )
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if rows.isEmpty {
+                ContentUnavailableView(
+                    "No Matching Stock",
+                    systemImage: "line.3.horizontal.decrease.circle",
+                    description: Text("Try a different search or filter.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                compactList
             }
         }
         .bonsaiWorkspaceNavigationTitle(kind.title)
         .onAppear { reconcileSelection() }
         .onChange(of: kind) { _, _ in reconcileSelection() }
         .onChange(of: inventoryStock.items.map(\.id)) { _, _ in reconcileSelection() }
+    }
+
+    private var compactList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(rows) { item in
+                    InventoryStockListRow(
+                        item: item,
+                        name: displayName(for: item),
+                        imageService: imageService,
+                        placeholderSystemImage: kind.systemImage
+                    )
+                    .padding(FaloSpacing.small)
+                    .background(
+                        item.id == appState.selectedInventoryStockID ? BonsaiWorldColors.accentSubtle : Color.clear,
+                        in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                    )
+                    .overlay(alignment: .bottom) {
+                        if item.id != rows.last?.id {
+                            Rectangle()
+                                .fill(BonsaiWorldColors.border.opacity(0.55))
+                                .frame(height: 1)
+                                .padding(.leading, FaloSpacing.small)
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+                    .onTapGesture { appState.selectedInventoryStockID = item.id }
+                }
+            }
+            .padding(.horizontal, FaloSpacing.small)
+            .padding(.top, FaloSpacing.small)
+            .padding(.bottom, FaloSpacing.medium)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
+        .padding(.horizontal, FaloSpacing.medium)
+        .padding(.bottom, FaloSpacing.medium)
     }
 
     private var header: some View {

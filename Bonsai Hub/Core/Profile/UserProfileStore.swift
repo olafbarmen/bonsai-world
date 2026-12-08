@@ -34,6 +34,9 @@ final class UserProfileStore {
 
     private var isLoading = false
 
+    /// P1 CloudKit Garden sync. Set by the app after the sync applier is created.
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+
     /// Persist name / email / language / photo after UI edits (do not rely on didSet alone).
     func noteProfileFieldsChanged() {
         persistProfileFieldsIfNeeded()
@@ -141,6 +144,7 @@ final class UserProfileStore {
 
     @discardableResult
     func saveGarden(_ garden: Garden) -> Garden {
+        let before = gardens
         var working = garden
         working.name = working.name.trimmingCharacters(in: .whitespacesAndNewlines)
         working.address = working.address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -172,41 +176,81 @@ final class UserProfileStore {
         }
 
         ensureSingleDefault()
-        noteMutation()
-        return working
+        noteMutation(before: before)
+        return gardens.first(where: { $0.id == working.id }) ?? working
     }
 
     func setDefaultGarden(id: UUID) {
         guard gardens.contains(where: { $0.id == id }) else { return }
-        for index in gardens.indices {
-            gardens[index].isDefault = gardens[index].id == id
-        }
-        noteMutation()
+        let before = gardens
+        applyDefaultFlag(id: id)
+        noteMutation(before: before)
     }
 
     func setGardenActive(id: UUID, isActive: Bool) {
         guard let index = gardens.firstIndex(where: { $0.id == id }) else { return }
+        let before = gardens
         gardens[index].isActive = isActive
         if !isActive, gardens[index].isDefault {
             if let replacement = gardens.first(where: { $0.id != id && $0.isActive }) {
-                setDefaultGarden(id: replacement.id)
+                applyDefaultFlag(id: replacement.id)
+                noteMutation(before: before)
                 return
             }
         }
         ensureSingleDefault()
-        noteMutation()
+        noteMutation(before: before)
     }
 
     func deleteGarden(id: UUID) {
         guard gardens.count > 1 else { return }
+        let before = gardens
         let wasDefault = gardens.first(where: { $0.id == id })?.isDefault == true
         gardens.removeAll { $0.id == id }
         if wasDefault, let first = gardens.first(where: \.isActive) ?? gardens.first {
-            setDefaultGarden(id: first.id)
+            applyDefaultFlag(id: first.id)
+            noteMutation(before: before)
             return
         }
         ensureSingleDefault()
-        noteMutation()
+        noteMutation(before: before)
+    }
+
+    /// Merges Gardens from CloudKit (last write wins on `modifiedDate`). Does not bump dates or re-enqueue.
+    func applyRemoteGardens(upserts: [Garden], deletedIDs: [UUID]) {
+        var changed = false
+        for id in deletedIDs {
+            guard gardens.count > 1, let index = gardens.firstIndex(where: { $0.id == id }) else { continue }
+            gardens.remove(at: index)
+            changed = true
+        }
+        for remote in upserts {
+            if let index = gardens.firstIndex(where: { $0.id == remote.id }) {
+                let local = gardens[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                gardens[index] = remote
+                changed = true
+            } else {
+                gardens.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        // Two devices may each have marked a different Garden default — keep the latest edit.
+        let defaults = gardens.filter(\.isDefault)
+        if defaults.count > 1,
+           let winner = defaults.max(by: { lhs, rhs in
+               if lhs.modifiedDate != rhs.modifiedDate { return lhs.modifiedDate < rhs.modifiedDate }
+               return lhs.id.uuidString > rhs.id.uuidString
+           }) {
+            applyDefaultFlag(id: winner.id)
+        }
+        ensureSingleDefault()
+        revision += 1
+        persistGardensIfNeeded()
     }
 
     func blankGardenDraft() -> Garden {
@@ -243,12 +287,13 @@ final class UserProfileStore {
     /// Sets or clears the manually selected Garden Position. Never geocodes Address.
     func updateGardenPosition(id: UUID, coordinate: GeographicCoordinate?) {
         guard let index = gardens.firstIndex(where: { $0.id == id }) else { return }
+        let before = gardens
         if let coordinate {
             gardens[index].setGardenPosition(coordinate)
         } else {
             gardens[index].clearGardenPosition()
         }
-        noteMutation()
+        noteMutation(before: before)
     }
 
     // MARK: - Private
@@ -273,9 +318,40 @@ final class UserProfileStore {
         }
     }
 
-    private func noteMutation() {
+    private func applyDefaultFlag(id: UUID) {
+        for index in gardens.indices {
+            gardens[index].isDefault = gardens[index].id == id
+        }
+    }
+
+    /// Local grower edit: bump `modifiedDate` on every Garden that changed, persist, then enqueue CloudKit.
+    private func noteMutation(before: [Garden]? = nil) {
+        var changedIDs: [UUID] = []
+        var deletedIDs: [UUID] = []
+        if let before {
+            let stamp = Date.now
+            let beforeByID = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for index in gardens.indices {
+                let current = gardens[index]
+                if let old = beforeByID[current.id] {
+                    var comparable = current
+                    comparable.modifiedDate = old.modifiedDate
+                    if comparable != old {
+                        gardens[index].modifiedDate = stamp
+                        changedIDs.append(current.id)
+                    }
+                } else {
+                    gardens[index].modifiedDate = stamp
+                    changedIDs.append(current.id)
+                }
+            }
+            let currentIDs = Set(gardens.map(\.id))
+            deletedIDs = before.map(\.id).filter { !currentIDs.contains($0) }
+        }
         revision += 1
         persistGardensIfNeeded()
+        for id in changedIDs { cloudSyncApplier?.noteLocalGarden(id: id, deleted: false) }
+        for id in deletedIDs { cloudSyncApplier?.noteLocalGarden(id: id, deleted: true) }
     }
 
     private func persistGardensIfNeeded() {

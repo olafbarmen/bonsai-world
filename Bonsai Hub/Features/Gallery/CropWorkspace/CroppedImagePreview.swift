@@ -4,7 +4,7 @@
 //
 //  Live preview of a normalized crop inside a target frame.
 //  Crops pixels first (same recipe as Tree / Gallery), then fills the frame.
-//  Drag pans this frame's crop. Other Live Preview frames stay unchanged.
+//  Drag pans the shared crop. Every Live Preview frame follows.
 //
 
 import AppKit
@@ -85,7 +85,7 @@ struct CroppedImagePreviewLoader: View {
                 NSCursor.arrow.set()
             }
         }
-        .help("Drag to pan this frame. Other frames keep their own crop.")
+        .help("Drag to pan the crop. Every frame follows.")
         .task(id: "\(imageID.uuidString)-\(rotationDegrees)-\(isMirroredHorizontally)") {
             await loadSource()
             applyCrop()

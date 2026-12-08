@@ -8,12 +8,12 @@ import SwiftUI
 struct MobileFertilizerGuidesView: View {
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: FaloSpacing.xLarge) {
+            VStack(alignment: .leading, spacing: FaloSpacing.small) {
                 Text(FertilizerGuides.openingLine)
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
 
-                card(title: "Before you fertilize") {
+                card(title: "Before you fertilize", excerpt: "What is this tree trying to become?") {
                     Text("What is this tree trying to become?")
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
@@ -70,7 +70,7 @@ struct MobileFertilizerGuidesView: View {
                     rows: FertilizerGuides.choosingRows
                 )
 
-                card(title: "The bottom line") {
+                card(title: "The bottom line", excerpt: FertilizerGuides.bottomLine) {
                     Text(FertilizerGuides.bottomLine)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
@@ -143,10 +143,24 @@ struct MobileFertilizerGuidesView: View {
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 inDepthCards(FertilizerGuides.inDepthMistakes)
+
+                card(title: "Sources and limits", excerpt: FertilizerGuides.sourceLimits, systemImage: "book.closed") {
+                    Text(FertilizerGuides.sourceLimits)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(FertilizerGuides.sources) { source in
+                        if let url = URL(string: source.url) {
+                            Link(source.title, destination: url)
+                                .font(FaloTypography.caption)
+                        }
+                    }
+                }
             }
             .padding(FaloSpacing.large)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(BonsaiWorldColors.canvas)
         .navigationTitle("Fertilizer Guides")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -158,16 +172,12 @@ struct MobileFertilizerGuidesView: View {
         headers: [String],
         rows: [KnowledgeGuideMatrixRow]
     ) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.medium) {
-            Text(title)
-                .font(FaloTypography.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        card(title: title, excerpt: why ?? note ?? "") {
             if let note {
                 Text(note)
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(rows) { row in
                 VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
@@ -180,21 +190,19 @@ struct MobileFertilizerGuidesView: View {
                         labeled(label, cell)
                     }
                 }
-                .padding(FaloSpacing.medium)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(BonsaiWorldColors.surface, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
             }
             if let why {
                 Text(why)
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     private func inDepthCards(_ cards: [FertilizerInDepthCard]) -> some View {
         ForEach(cards) { card in
-            self.card(title: card.title) {
+            self.card(title: card.title, excerpt: card.lead ?? "") {
                 if let lead = card.lead, !lead.isEmpty {
                     Text(lead)
                         .font(FaloTypography.caption)
@@ -224,18 +232,45 @@ struct MobileFertilizerGuidesView: View {
         }
     }
 
-    private func card<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.small) {
-            Text(title)
-                .font(FaloTypography.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            content()
+    private func card<Content: View>(
+        title: String,
+        excerpt: String = "",
+        systemImage: String = "leaf.circle",
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: FaloSpacing.small) {
+                content()
+            }
+            .padding(.top, FaloSpacing.small)
+            .padding(.bottom, FaloSpacing.xSmall)
+        } label: {
+            HStack(alignment: .top, spacing: FaloSpacing.small) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    if !excerpt.isEmpty {
+                        Text(excerpt)
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                            .lineLimit(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(FaloSpacing.medium)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BonsaiWorldColors.surface, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+        .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
+        }
     }
 
     private func labeled(_ label: String, _ value: String) -> some View {

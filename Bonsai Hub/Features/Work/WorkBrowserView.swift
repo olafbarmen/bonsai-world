@@ -13,6 +13,15 @@ import SwiftUI
 struct WorkBrowserView: View {
     @Environment(AppState.self) private var appState
     @Environment(WorkService.self) private var workService
+    @Environment(TreeService.self) private var treeService
+
+    @State private var addWorkTreeID: UUID?
+
+    private var selectedInCareTreeID: UUID? {
+        let id = appState.selectedTreeID ?? appState.treeWorkspaceTreeID
+        guard let id, treeService.getTree(id: id)?.isInCare == true else { return nil }
+        return id
+    }
 
     var body: some View {
         @Bindable var appState = appState
@@ -27,10 +36,19 @@ struct WorkBrowserView: View {
             } else {
                 List(selection: $appState.selectedWorkTypeID) {
                     Section {
-                        Text("Perform care and styling from Work. Trees only show the resulting history.")
-                            .font(FaloTypography.caption)
-                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        Text(
+                            "This list is Work Types (reference). To register completed care or styling, open a tree in My Trees, then Context Tools → Add Work."
+                        )
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        .listRowBackground(Color.clear)
+
+                        if let treeID = selectedInCareTreeID {
+                            Button("Add Work") {
+                                addWorkTreeID = treeID
+                            }
                             .listRowBackground(Color.clear)
+                        }
                     }
 
                     ForEach(WorkTypeCategory.allCases) { category in
@@ -58,6 +76,14 @@ struct WorkBrowserView: View {
         .faloWorkspaceCanvas()
         .bonsaiWorkspaceNavigationTitle("Work")
         .navigationSplitViewColumnWidth(min: 280, ideal: 360, max: 480)
+        .sheet(isPresented: Binding(
+            get: { addWorkTreeID != nil },
+            set: { if !$0 { addWorkTreeID = nil } }
+        )) {
+            if let treeID = addWorkTreeID {
+                AddWorkSheet(treeID: treeID)
+            }
+        }
     }
 }
 

@@ -93,12 +93,12 @@ enum SeedStratificationKnowledge {
     ]
 
     static let coldTemperatureCopy = [
-        "Many temperate species are treated in a cool band often described around approximately 1–5 °C. That is a common reference range in horticultural practice — not a universal rule for every species.",
-        "The authoritative temperature band must come from the species stratification profile once the database is connected. Until then, treat any number on this page as educational context only."
+        "Many woody seeds that need cold moist stratification are held near refrigerator temperatures. The USDA Woody Plant Seed Manual describes prechilling at 0–3 °C for many forest seed protocols, but the required temperature and duration vary by species and seed lot.",
+        "Treat this as background, not a species prescription. Prevent freezing unless the species protocol calls for it, keep the medium moist rather than waterlogged, and use the cited species or seed-lot guidance where available."
     ]
 
     static let coldDurationCopy = [
-        "Duration is species-dependent and can range considerably. Profiles should store minimum and maximum days (for example 60–120), not a single false-precision number.",
+        "Duration is species- and seed-lot-dependent and can range from days to many months. A profile should store a sourced range and its conditions, not a single false-precision number.",
         "When both bounds exist, Bonsai Hub can later show the recommended range and optionally a suggested starting midpoint — always secondary to the range."
     ]
 
@@ -149,6 +149,6 @@ enum SeedStratificationKnowledge {
     static let startActionPlaceholder =
         "Start Stratification will connect to Propagation / batch tracking in a later task."
 
-    static let educationalColdGlanceTemperature = "often ~1–5 °C (species-dependent)"
-    static let educationalColdGlanceDuration = "species range (e.g. weeks to months)"
+    static let educationalColdGlanceTemperature = "near-freezing; USDA describes 0–3 °C for many forest-seed protocols"
+    static let educationalColdGlanceDuration = "species and seed-lot range; days to many months"
 }

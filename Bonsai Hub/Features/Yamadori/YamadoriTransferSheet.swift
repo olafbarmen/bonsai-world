@@ -7,6 +7,9 @@ import SwiftUI
 
 struct YamadoriTransferSheet: View {
     let findID: UUID
+    var nurseryTreeID: UUID?
+    /// Nursery tree whose Find is gone. Does not update any other tree's Find.
+    var movesTreeWithoutFind: Bool = false
     var onTransferred: ((Tree) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
@@ -22,7 +25,17 @@ struct YamadoriTransferSheet: View {
     @State private var errorMessage: String?
 
     private var find: YamadoriFind? {
-        yamadoriService.getFind(id: findID)
+        guard !movesTreeWithoutFind else { return nil }
+        return yamadoriService.getFind(id: findID)
+    }
+
+    private var orphanTree: Tree? {
+        guard movesTreeWithoutFind else { return nil }
+        return treeService.getTree(id: nurseryTreeID ?? findID)
+    }
+
+    private var resolvedNurseryTreeID: UUID? {
+        nurseryTreeID ?? yamadoriService.nurseryTreeID(forFindID: findID)
     }
 
     private var acquisitionMethodID: UUID? {
@@ -35,7 +48,7 @@ struct YamadoriTransferSheet: View {
     private var treeStageID: UUID? {
         referenceData.treeStages.first {
             $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                .caseInsensitiveCompare(TreeStageFertilizerMapping.newlyCollectedYamadoriName) == .orderedSame
+                .caseInsensitiveCompare(TreeStageFertilizerMapping.defaultYamadoriTreeStageName) == .orderedSame
         }?.id
     }
 
@@ -52,21 +65,24 @@ struct YamadoriTransferSheet: View {
                         Text("Assigns a new Bonsai Name and moves this Yamadori Tree to My Trees. The YAM code stays on the Find as history.")
                     }
 
-                    Section("My Trees") {
-                        if find.linkedTreeID != nil {
-                            LabeledContent("Current Name", value: find.yamadoriCode)
-                        }
-                        Picker("Location", selection: $locationID) {
-                            Text("Keep Current Location").tag(Optional<UUID>.none)
-                            ForEach(referenceData.locations) { location in
-                                Text(location.name).tag(Optional(location.id))
-                            }
-                        }
-                        TextField("Nickname", text: $nickname)
-                        Toggle("Copy Photos", isOn: $copyImages)
-                        TextField("Transfer Notes", text: $transferNotes, axis: .vertical)
-                            .lineLimit(2...4)
+                    myTreesSection(
+                        keepsCurrentLocation: find.linkedTreeID != nil
+                            && treeService.getTree(id: find.linkedTreeID!) != nil,
+                        currentName: find.yamadoriCode,
+                        showsCopyPhotos: true
+                    )
+                } else if let orphanTree {
+                    Section {
+                        LabeledContent("Code", value: orphanTree.bonsaiName)
+                    } footer: {
+                        Text("Assigns a new Bonsai Name and moves this Yamadori Tree to My Trees.")
                     }
+
+                    myTreesSection(
+                        keepsCurrentLocation: referenceData.locations.contains { $0.id == orphanTree.locationID },
+                        currentName: orphanTree.bonsaiName,
+                        showsCopyPhotos: false
+                    )
                 }
             }
             .formStyle(.grouped)
@@ -89,10 +105,63 @@ struct YamadoriTransferSheet: View {
             }
         }
         .frame(minWidth: 440, minHeight: 420)
+        .onAppear {
+            if let findID = find?.id {
+                _ = try? yamadoriService.healOrphanTreeLink(
+                    id: findID,
+                    preferredNurseryTreeID: resolvedNurseryTreeID
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func myTreesSection(
+        keepsCurrentLocation: Bool,
+        currentName: String,
+        showsCopyPhotos: Bool
+    ) -> some View {
+        Section("My Trees") {
+            if keepsCurrentLocation {
+                LabeledContent("Current Name", value: currentName)
+            }
+            Picker("Location", selection: $locationID) {
+                if keepsCurrentLocation {
+                    Text("Keep Current Location").tag(Optional<UUID>.none)
+                } else {
+                    Text("Select Location").tag(Optional<UUID>.none)
+                }
+                ForEach(referenceData.locations) { location in
+                    Text(location.name).tag(Optional(location.id))
+                }
+            }
+            TextField("Nickname", text: $nickname)
+            if showsCopyPhotos {
+                Toggle("Copy Photos", isOn: $copyImages)
+            }
+            TextField("Transfer Notes", text: $transferNotes, axis: .vertical)
+                .lineLimit(2...4)
+        }
     }
 
     private func transfer() {
-        guard let find else { return }
+        if movesTreeWithoutFind {
+            transferOrphanTree()
+            return
+        }
+        guard let find else {
+            errorMessage = "Could not find the Yamadori Find linked to this tree."
+            return
+        }
+        let linkedExists = find.linkedTreeID.flatMap { treeService.getTree(id: $0) } != nil
+        if !linkedExists, locationID == nil {
+            errorMessage = YamadoriServiceError.locationRequired.localizedDescription
+            return
+        }
+        guard find.genusID != nil, find.speciesID != nil else {
+            errorMessage = YamadoriServiceError.genusAndSpeciesRequired.localizedDescription
+            return
+        }
         guard let acquisitionMethodID else {
             errorMessage = YamadoriServiceError.acquisitionMethodRequired.localizedDescription
             return
@@ -135,7 +204,8 @@ struct YamadoriTransferSheet: View {
                 genusName: genusName,
                 speciesName: speciesName,
                 cultivarName: cultivarName,
-                validLocationIDs: Set(referenceData.locations.map(\.id))
+                validLocationIDs: Set(referenceData.locations.map(\.id)),
+                preferredNurseryTreeID: resolvedNurseryTreeID
             )
             if let beforeFind, let afterFind = yamadoriService.getFind(id: find.id) {
                 appState.libraryUndo.noteTransfer(
@@ -146,6 +216,70 @@ struct YamadoriTransferSheet: View {
                 )
             }
             onTransferred?(tree)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func transferOrphanTree() {
+        guard let tree = orphanTree else {
+            errorMessage = "Could not find the Yamadori Tree."
+            return
+        }
+        let keepsLocation = referenceData.locations.contains { $0.id == tree.locationID }
+        if !keepsLocation, locationID == nil {
+            errorMessage = YamadoriServiceError.locationRequired.localizedDescription
+            return
+        }
+        guard tree.genusID != nil, tree.speciesID != nil else {
+            errorMessage = YamadoriServiceError.genusAndSpeciesRequired.localizedDescription
+            return
+        }
+        guard let acquisitionMethodID else {
+            errorMessage = YamadoriServiceError.acquisitionMethodRequired.localizedDescription
+            return
+        }
+        guard let treeStageID else {
+            errorMessage = YamadoriServiceError.treeStageRequired.localizedDescription
+            return
+        }
+
+        let genusName = tree.genusID.flatMap { referenceData.genus(id: $0)?.name } ?? ""
+        let speciesName: String = {
+            guard let species = tree.speciesID.flatMap({ referenceData.species(id: $0) }) else {
+                return ""
+            }
+            let epithet = species.epithet
+            return epithet.isEmpty ? species.name : epithet
+        }()
+        let cultivarName = tree.cultivarID.flatMap { referenceData.cultivar(id: $0)?.name }
+
+        var draft = YamadoriTransferDraft()
+        draft.locationID = locationID
+        draft.nickname = nickname
+        draft.transferNotes = transferNotes
+        draft.copyImages = false
+
+        do {
+            let updated = try yamadoriService.graduateOrphanNurseryTree(
+                treeID: tree.id,
+                draft: draft,
+                acquisitionMethodID: acquisitionMethodID,
+                treeStageID: treeStageID,
+                genusName: genusName,
+                speciesName: speciesName,
+                cultivarName: cultivarName,
+                validLocationIDs: Set(referenceData.locations.map(\.id))
+            )
+            let membership = Set(treeService.collections(for: updated.id).filter(\.isManual).map(\.id))
+            appState.libraryUndo.noteTreeEdit(
+                beforeTree: tree,
+                afterTree: updated,
+                beforeMembership: membership,
+                afterMembership: membership
+            )
+            onTransferred?(updated)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

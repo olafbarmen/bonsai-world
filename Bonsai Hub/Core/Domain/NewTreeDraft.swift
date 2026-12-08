@@ -25,10 +25,15 @@ struct NewTreeDraft: Sendable {
     var sizeClassID: UUID?
     var treeStageID: UUID?
 
-    /// Required — Add Tree cannot save without a chosen Location.
+    /// Required — Add Tree cannot save without a chosen Home Location.
     var locationID: UUID?
+    var winterLocationID: UUID?
+    var placementStrategy: TreePlacementStrategy = .seasonal
+    var seasonPlacement: TreeSeasonPlacement = .summer
     var soilMixID: UUID?
     var potTypeID: UUID?
+    /// Tree Pot Description — grower-written colour. Empty when unset.
+    var potColor: String = ""
     var lightConditionID: UUID?
 
     var acquisitionDate: Date?

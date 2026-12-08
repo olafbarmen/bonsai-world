@@ -9,6 +9,7 @@ struct NewSeedBatchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SeedBatchService.self) private var seedBatchService
     @Environment(SeedStratificationCatalogService.self) private var catalog
+    @Environment(TreeService.self) private var treeService
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(AppState.self) private var appState
 
@@ -22,15 +23,38 @@ struct NewSeedBatchView: View {
     @State private var notes = ""
     @State private var errorMessage: String?
 
-    private var matches: [SpeciesStratificationProfile] {
-        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 2 else { return [] }
-        return Array(catalog.matching(search: trimmed).prefix(40))
+    private var matches: [SeedSpeciesChoice] {
+        let trees = treeService.trees.map {
+            (
+                scientificName: $0.botanicalName,
+                commonName: $0.nickname,
+                speciesID: $0.speciesID
+            )
+        }
+        return SeedSpeciesSearch.matches(
+            search: search,
+            catalogProfiles: catalog.profiles,
+            treeBotanicals: trees
+        )
+    }
+
+    private var selectedChoice: SeedSpeciesChoice? {
+        guard let selectedSpeciesID else { return nil }
+        return matches.first { $0.speciesID == selectedSpeciesID }
+            ?? catalog.profile(speciesID: selectedSpeciesID).map {
+                SeedSpeciesChoice(
+                    speciesID: $0.speciesID,
+                    scientificName: $0.scientificName,
+                    commonName: $0.commonName,
+                    hasCatalogProfile: true
+                )
+            }
     }
 
     private var selectedProfile: SpeciesStratificationProfile? {
         guard let selectedSpeciesID else { return nil }
         return catalog.profile(speciesID: selectedSpeciesID)
+            ?? selectedChoice.flatMap { catalog.profile(matchingScientificName: $0.scientificName) }
     }
 
     var body: some View {
@@ -38,18 +62,24 @@ struct NewSeedBatchView: View {
             Form {
                 Section("Species") {
                     TextField("Search botanical or common name", text: $search)
+                        .onChange(of: search) { _, _ in
+                            if let selected = selectedChoice,
+                               !matches.contains(where: { $0.speciesID == selected.speciesID }) {
+                                selectedSpeciesID = nil
+                            }
+                        }
                     if search.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
-                        Text("Type at least 2 characters to search.")
+                        Text("Type at least 2 characters. Search uses the stratification catalog and species from Trees.")
                             .foregroundStyle(.secondary)
                     } else if matches.isEmpty {
-                        Text("No matching species.")
+                        Text("No matching species in the catalog or Trees.")
                             .foregroundStyle(.secondary)
                     } else {
                         Picker("Species", selection: $selectedSpeciesID) {
                             Text("Select").tag(UUID?.none)
-                            ForEach(matches) { profile in
-                                Text("\(profile.scientificName) — \(profile.commonName)")
-                                    .tag(Optional(profile.speciesID))
+                            ForEach(matches) { choice in
+                                Text(choice.pickerLabel)
+                                    .tag(Optional(choice.speciesID))
                             }
                         }
                     }
@@ -78,6 +108,11 @@ struct NewSeedBatchView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                } else if selectedChoice != nil {
+                    Section {
+                        Text("No stratification profile in the catalog for this species yet. You can still create the batch.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Section("Batch") {
                     TextField("Nickname", text: $nickname)
@@ -103,7 +138,7 @@ struct NewSeedBatchView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { create() }
-                        .disabled(selectedProfile == nil)
+                        .disabled(selectedChoice == nil)
                 }
             }
             .alert("Could Not Create Batch", isPresented: Binding(
@@ -119,7 +154,7 @@ struct NewSeedBatchView: View {
     }
 
     private func create() {
-        guard let profile = selectedProfile else { return }
+        guard let choice = selectedChoice else { return }
         guard let count = Int(seedCount.trimmingCharacters(in: .whitespacesAndNewlines)), count > 0 else {
             errorMessage = "Enter a valid seed count."
             return
@@ -127,9 +162,9 @@ struct NewSeedBatchView: View {
         do {
             let batch = try seedBatchService.createBatch(
                 SeedBatchCreateDraft(
-                    speciesID: profile.speciesID,
-                    botanicalName: profile.scientificName,
-                    commonName: profile.commonName,
+                    speciesID: choice.speciesID,
+                    botanicalName: choice.scientificName,
+                    commonName: choice.commonName,
                     nickname: nickname,
                     initialSeedCount: count,
                     source: source,

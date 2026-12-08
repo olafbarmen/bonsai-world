@@ -46,6 +46,15 @@ struct AddTaskSheet: View {
     @State private var fertilizerTypeID: UUID?
     @State private var newFertilizerDraft: FertilizerTypeDraft?
     @State private var errorMessage: String?
+    @State private var draftSaveTask: Task<Void, Never>?
+    @State private var didRestoreFormDraft = false
+
+    private var formDraftKey: String {
+        if let preselectedTreeID {
+            return "add-task-\(preselectedTreeID.uuidString)"
+        }
+        return "add-task"
+    }
 
     private enum TargetMode: String, CaseIterable, Identifiable {
         case trees
@@ -396,7 +405,10 @@ struct AddTaskSheet: View {
 
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button("Cancel") {
+                    clearFormDraft()
+                    dismiss()
+                }
                     .keyboardShortcut(.cancelAction)
                 Button(isRecurring ? "Save Schedule" : "Save Task") { save() }
                     .keyboardShortcut(.defaultAction)
@@ -408,10 +420,20 @@ struct AddTaskSheet: View {
         .frame(minWidth: 460, minHeight: 520)
         .navigationTitle(isRecurring ? "New Schedule" : "New Task")
         .onAppear {
+            if !didRestoreFormDraft {
+                restoreFormDraftIfNeeded()
+                didRestoreFormDraft = true
+            }
             if trimmedTitle.isEmpty, let workTypeID {
                 title = taskService.workType(id: workTypeID)?.name ?? ""
             }
         }
+        .onChange(of: title) { _, _ in scheduleFormDraftSave() }
+        .onChange(of: notes) { _, _ in scheduleFormDraftSave() }
+        .onChange(of: workTypeID) { _, _ in scheduleFormDraftSave() }
+        .onChange(of: dueDate) { _, _ in scheduleFormDraftSave() }
+        .onChange(of: fertilizerTypeID) { _, _ in scheduleFormDraftSave() }
+        .saveWhenLibraryCloses { flushFormDraftNow() }
         .sheet(item: $newFertilizerDraft) { draft in
             FertilizerTypeEditorSheet(draft: draft) { created in
                 fertilizerTypeID = created.id
@@ -544,6 +566,7 @@ struct AddTaskSheet: View {
                     fertilizerTypeID: requiresFertilizer ? fertilizerTypeID : nil,
                     notes: notes
                 )
+                clearFormDraft()
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription
@@ -589,10 +612,52 @@ struct AddTaskSheet: View {
                     shapingAreaID: preselectedShapingAreaID?.rawValue
                 )
             }
+            clearFormDraft()
             onSave(task)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func scheduleFormDraftSave() {
+        draftSaveTask?.cancel()
+        draftSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            FormDraftStore.save(makeFormDraftPayload(), key: formDraftKey)
+        }
+    }
+
+    private func flushFormDraftNow() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        FormDraftStore.save(makeFormDraftPayload(), key: formDraftKey)
+    }
+
+    private func makeFormDraftPayload() -> AddTaskFormDraftPayload {
+        AddTaskFormDraftPayload(
+            title: title,
+            workTypeID: workTypeID,
+            dueDate: dueDate,
+            notes: notes,
+            fertilizerTypeID: fertilizerTypeID
+        )
+    }
+
+    private func clearFormDraft() {
+        draftSaveTask?.cancel()
+        FormDraftStore.clear(key: formDraftKey)
+    }
+
+    private func restoreFormDraftIfNeeded() {
+        guard let draft = FormDraftStore.load(AddTaskFormDraftPayload.self, key: formDraftKey) else {
+            return
+        }
+        if title.isEmpty { title = draft.title }
+        if workTypeID == nil { workTypeID = draft.workTypeID }
+        dueDate = draft.dueDate
+        if notes.isEmpty { notes = draft.notes }
+        if fertilizerTypeID == nil { fertilizerTypeID = draft.fertilizerTypeID }
     }
 }

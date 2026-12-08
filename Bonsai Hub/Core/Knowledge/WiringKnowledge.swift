@@ -781,6 +781,23 @@ enum WiringKnowledge {
                 callouts: []
             ),
             WiringKnowledgeSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Arnold Arboretum of Harvard University, “Bonsai & Penjing Collection Care” — https://arboretum.harvard.edu/plants/bonsai-penjing-collection-care/. The page describes wiring as a way to position branches and explains the collection’s maintenance practices.",
+                    "Virginia Tech Extension, “The Art of Bonsai” — https://www.pubs.ext.vt.edu/426/426-601/426-601.html. This is a general introductory guide; tool and technique details should be adapted to the tree and the operator’s skill.",
+                    "These references support general wiring principles, not a universal wire gauge, duration or safe bend for every species. Wood flexibility, branch thickness, bark, health, growth rate and climate affect the risk. Inspect wired trees regularly and remove wire before it constricts the branch. Bonsai World presents the material in original wording. Reviewed 16 November 2026."
+                ],
+                bullets: [],
+                callouts: [
+                    WiringKnowledgeCallout(
+                        id: "sources-limit",
+                        title: "Wire needs inspection",
+                        body: "Wire is temporary. Growth can make a safe-looking wrap constrict a branch, so check it frequently and cut it off in sections when removal is needed."
+                    )
+                ]
+            ),
+            WiringKnowledgeSection(
                 id: "philosophy",
                 heading: "Bonsai World philosophy",
                 paragraphs: [

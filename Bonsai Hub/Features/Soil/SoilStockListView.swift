@@ -59,8 +59,6 @@ struct SoilStockListView: View {
     }
 
     var body: some View {
-        @Bindable var appState = appState
-
         VStack(spacing: 0) {
             header
             if !prepHintTasks.isEmpty {
@@ -68,30 +66,54 @@ struct SoilStockListView: View {
                     .padding(.horizontal, FaloSpacing.medium)
                     .padding(.bottom, FaloSpacing.small)
             }
-            Divider()
-            List(rows, selection: $appState.selectedSoilStockID) { item in
-                SoilStockListRow(
-                    item: item,
-                    name: referenceData.soilComponent(id: item.componentID)?.name ?? "Unknown material",
-                    imageService: imageService
+            if soilStock.items.isEmpty {
+                ContentUnavailableView(
+                    "Soil Stock is empty.",
+                    systemImage: "square.stack.3d.up",
+                    description: Text("Add the substrate materials you currently keep.")
                 )
-                .tag(item.id)
-            }
-            .faloScrollSurface()
-            .overlay {
-                if soilStock.items.isEmpty {
-                    ContentUnavailableView(
-                        "Soil Stock is empty.",
-                        systemImage: "square.stack.3d.up",
-                        description: Text("Add the substrate materials you currently keep.")
-                    )
-                } else if rows.isEmpty {
-                    ContentUnavailableView(
-                        "No Matching Stock",
-                        systemImage: "line.3.horizontal.decrease.circle",
-                        description: Text("Try a different search or filter.")
-                    )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if rows.isEmpty {
+                ContentUnavailableView(
+                    "No Matching Stock",
+                    systemImage: "line.3.horizontal.decrease.circle",
+                    description: Text("Try a different search or filter.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(rows) { item in
+                            SoilStockListRow(
+                                item: item,
+                                name: referenceData.soilComponent(id: item.componentID)?.name ?? "Unknown material",
+                                imageService: imageService
+                            )
+                            .padding(FaloSpacing.small)
+                            .background(
+                                item.id == appState.selectedSoilStockID ? BonsaiWorldColors.accentSubtle : Color.clear,
+                                in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                            )
+                            .overlay(alignment: .bottom) {
+                                if item.id != rows.last?.id {
+                                    Rectangle()
+                                        .fill(BonsaiWorldColors.border.opacity(0.55))
+                                        .frame(height: 1)
+                                        .padding(.leading, FaloSpacing.small)
+                                }
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+                            .onTapGesture { appState.selectedSoilStockID = item.id }
+                        }
+                    }
+                    .padding(.horizontal, FaloSpacing.small)
+                    .padding(.top, FaloSpacing.small)
+                    .padding(.bottom, FaloSpacing.medium)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
+                .padding(.horizontal, FaloSpacing.medium)
+                .padding(.bottom, FaloSpacing.medium)
             }
         }
     }

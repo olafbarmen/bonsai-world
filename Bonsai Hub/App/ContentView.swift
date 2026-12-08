@@ -24,9 +24,18 @@ struct ContentView: View {
         appState.selectedSection == .dashboard
     }
 
+    /// Economy overview — sidebar + full-width workspace.
+    private var isEconomySelected: Bool {
+        appState.selectedSection == .economyOverview
+    }
+
     /// Media → Images — sidebar + grid + inspector (Image Workspace windows omit the inspector).
     private var isMediaImagesSelected: Bool {
         appState.selectedSection == .mediaImages
+    }
+
+    private var isMediaImageCollectionSelected: Bool {
+        appState.selectedSection == .mediaImageCollection
     }
 
     /// Trees in the Library uses sidebar + list/detail split (Tree Overview).
@@ -38,6 +47,11 @@ struct ContentView: View {
     /// Nursery → Yamadori uses sidebar + full-width workspace (Trees-style).
     private var isYamadoriSectionSelected: Bool {
         appState.selectedSection == .nurseryYamadori
+    }
+
+    /// Projects — sidebar + list/detail workspace.
+    private var isProjectsSectionSelected: Bool {
+        appState.selectedSection == .projectsList
     }
 
     /// Tasks horizons — sidebar + full-width workspace (no detail column).
@@ -106,10 +120,6 @@ struct ContentView: View {
         appState.selectedSection?.module == .care
     }
 
-    private var isLocationsGardensSelected: Bool {
-        appState.selectedSection == .locationsGardens
-    }
-
     private var selectedMediaLibraryKind: MediaLibraryKind? {
         switch appState.selectedSection {
         case .mediaDocuments: .document
@@ -155,7 +165,7 @@ struct ContentView: View {
             appState.libraryUndo.undoManager = undoManager
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let warning = storageService.foreignWriterWarning {
+            if !LibraryCloudSyncEngine.isEnabled, let warning = storageService.foreignWriterWarning {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
                     Text(warning)
@@ -170,6 +180,7 @@ struct ContentView: View {
             }
         }
         .task(id: appState.selectedSection) {
+            guard !LibraryCloudSyncEngine.isEnabled else { return }
             storageService.refreshForeignWriterWarning()
         }
         .sheet(item: $appState.locationEditor) { mode in
@@ -191,6 +202,11 @@ struct ContentView: View {
                 .environment(appSettings)
                 .environment(potService)
                 .environment(referenceData)
+        }
+        .sheet(item: $appState.displayTableEditor) { _ in
+            NewDisplayTableView()
+                .environment(appState)
+                .environment(appSettings)
         }
         .sheet(item: $appState.soilStockEditor) { _ in
             AddSoilStockView()
@@ -239,12 +255,18 @@ struct ContentView: View {
         if isDashboardSelected {
             DashboardView()
                 .id(appState.dashboardScrollIdentity)
+        } else if isEconomySelected {
+            EconomyOverviewView()
         } else if isMediaImagesSelected {
             mediaImagesContent
+        } else if isMediaImageCollectionSelected {
+            ImageCollectionWorkspaceView()
         } else if isTreesSectionSelected {
             treesContent
         } else if isYamadoriSectionSelected {
             yamadoriContent
+        } else if isProjectsSectionSelected {
+            ProjectsWorkspaceView()
         } else if isTasksSectionSelected {
             tasksContent
         } else if isKnowledgeBonsAISelected {
@@ -280,8 +302,6 @@ struct ContentView: View {
             StockReportView()
         } else if isCareSectionSelected {
             careContent
-        } else if isLocationsGardensSelected {
-            GardensWorkspaceView()
         } else if let mediaKind = selectedMediaLibraryKind {
             MediaLibraryWorkspaceView(kind: mediaKind)
         } else if let knowledgeKind = selectedKnowledgeResourceKind {
@@ -405,14 +425,16 @@ struct ContentView: View {
         case .mediaImages:
             // Unreachable while `isMediaImagesSelected` uses the two-column shell.
             EmptyView()
+        case .mediaImageCollection:
+            // Unreachable while `isMediaImageCollectionSelected` uses the full workspace.
+            EmptyView()
 
         case .mediaDocuments, .mediaNotes, .mediaVideo, .mediaAudio:
             // Unreachable while media catalog routes use the two-column shell.
             EmptyView()
 
         case .locationsGardens:
-            // Unreachable while Gardens uses the two-column shell.
-            EmptyView()
+            GardensWorkspaceView()
         case .locationsPlaces, .locationsMap:
             LocationsListView()
 
@@ -431,6 +453,9 @@ struct ContentView: View {
         case .nurseryYamadori:
             // Unreachable while `isYamadoriSectionSelected` uses the two-column shell.
             EmptyView()
+        case .projectsList:
+            // Unreachable while `isProjectsSectionSelected` uses the two-column shell.
+            EmptyView()
 
         case .careToday, .careWatering, .careFertilizing, .careRepotting, .carePlacement,
              .careTreeHealth, .careSeasonal, .careWinter, .careSpring:
@@ -445,6 +470,8 @@ struct ContentView: View {
 
         case .inventoryPots:
             PotListView()
+        case .inventoryTables:
+            DisplayTableListView()
         case .inventorySoil, .inventorySoilComponents, .inventorySoilMixes:
             SoilWorkspaceView(
                 selectedTab: Binding(
@@ -488,6 +515,9 @@ struct ContentView: View {
             // Unreachable while `isKnowledgeSeedStratificationSelected` uses the two-column shell.
             EmptyView()
 
+        case .economyOverview:
+            // Unreachable while `isEconomySelected` uses the two-column shell.
+            EmptyView()
         case .economyPurchases, .economySales, .economyExpenses, .economyIncome,
              .economyTreeValue, .economyPotValue, .economyInventoryValue, .economyReports:
             // Unreachable while Economy catalog routes use the two-column shell.
@@ -519,18 +549,18 @@ struct ContentView: View {
             EmptyView()
         case .gardenTrees:
             EmptyView()
+        case .locationsGardens:
+            GardenDetailView()
         case .locationsPlaces, .locationsMap:
             LocationDetailView()
         case .gardenCollections:
-            if let treeID = appState.selectedTreeID {
-                TreeDetailView(mode: .edit(treeID), showsCollectionBackButton: true)
-            } else {
-                CollectionDetailView()
-            }
+            CollectionMemberBrowse()
         case .workshopWork:
             WorkTypeDetailView()
         case .inventoryPots:
             PotDetailView()
+        case .inventoryTables:
+            DisplayTableDetailView()
         case .inventorySoil, .inventorySoilComponents, .inventorySoilMixes:
             switch appState.selectedSoilWorkspaceTab {
             case .stock:

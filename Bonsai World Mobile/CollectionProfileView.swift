@@ -3,17 +3,10 @@
 //  Bonsai World
 //
 //  Collection Profile — canonical Collection + canonical Tree rows.
-//  Opens the existing TreeProfileView. Manual Collections can edit identity,
-//  add or remove existing trees, and delete the collection grouping.
+//  Add Existing Tree via toolbar +. Delete lives on Edit Collection.
 //
 
 import SwiftUI
-
-private enum CollectionSoilMixFilter: Hashable {
-    case all
-    case none
-    case mix(UUID)
-}
 
 struct CollectionProfileView: View {
     @Environment(DemoLibrary.self) private var library
@@ -21,8 +14,7 @@ struct CollectionProfileView: View {
     let collectionID: UUID
 
     @State private var isShowingAddTree = false
-    @State private var confirmDelete = false
-    @State private var soilMixFilter: CollectionSoilMixFilter = .all
+    @State private var editSession: CollectionEditSession?
 
     private var collection: Collection? { library.collection(id: collectionID) }
 
@@ -34,10 +26,21 @@ struct CollectionProfileView: View {
                 ContentUnavailableView("Collection not found", systemImage: "square.stack.3d.up")
             }
         }
+        .onChange(of: library.collections.map(\.id)) { _, ids in
+            if !ids.contains(collectionID) {
+                dismiss()
+            }
+        }
+        .sheet(item: $editSession) { session in
+            EditCollectionView(session: session)
+        }
+        .sheet(isPresented: $isShowingAddTree) {
+            CollectionAddTreeView(collectionID: collectionID)
+        }
     }
 
     private func profileList(_ collection: Collection) -> some View {
-        let members = filteredMembers(library.trees(in: collection))
+        let members = library.trees(in: collection)
         let description = collection.description.trimmingCharacters(in: .whitespacesAndNewlines)
         return List {
             Section {
@@ -59,49 +62,18 @@ struct CollectionProfileView: View {
                 .listRowBackground(BonsaiWorldColors.surface)
             }
 
-            Section {
-                Picker("Soil Mix", selection: $soilMixFilter) {
-                    Text("All").tag(CollectionSoilMixFilter.all)
-                    Text("None").tag(CollectionSoilMixFilter.none)
-                    ForEach(library.orderedSoilMixes) { mix in
-                        Text(mix.name).tag(CollectionSoilMixFilter.mix(mix.id))
-                    }
-                }
-                .accessibilityLabel("Soil Mix filter")
-            } header: {
-                Text("Filter")
-            }
-
             Section("Trees") {
                 if members.isEmpty {
-                    Text(soilMixFilter == .all ? "Empty" : "No trees match this Soil Mix.")
+                    Text("Empty")
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .listRowBackground(BonsaiWorldColors.surface)
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            if collection.isManual {
-                                Button("Add") {
-                                    isShowingAddTree = true
-                                }
-                                .tint(BonsaiWorldColors.accent)
-                                .accessibilityLabel("Add Existing Tree")
-                            }
-                        }
                 } else {
                     ForEach(members) { tree in
                         NavigationLink(value: MobileRoute.tree(tree.id)) {
-                            collectionTreeRow(tree)
+                            TreeListCard(tree: tree)
                         }
-                        .listRowBackground(BonsaiWorldColors.surface)
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            if collection.isManual {
-                                Button("Add") {
-                                    isShowingAddTree = true
-                                }
-                                .tint(BonsaiWorldColors.accent)
-                                .accessibilityLabel("Add Existing Tree")
-                            }
-                        }
+                        .mobileTreeListRow()
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             if collection.isManual {
                                 Button("Remove", role: .destructive) {
@@ -111,33 +83,6 @@ struct CollectionProfileView: View {
                             }
                         }
                     }
-                }
-
-                if collection.isManual {
-                    Button("Add Existing Tree") {
-                        isShowingAddTree = true
-                    }
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.accent)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .listRowBackground(BonsaiWorldColors.surface)
-                    .accessibilityLabel("Add Existing Tree")
-                    .accessibilityHint("Add a tree that is already in the library")
-                }
-            }
-
-            if collection.isManual {
-                Section {
-                    Button("Delete Collection", role: .destructive) {
-                        confirmDelete = true
-                    }
-                    .font(FaloTypography.caption)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .listRowBackground(BonsaiWorldColors.surface)
-                    .accessibilityLabel("Delete Collection")
-                    .accessibilityHint("Remove this collection grouping. Trees stay in the library.")
                 }
             }
         }
@@ -149,70 +94,26 @@ struct CollectionProfileView: View {
         .toolbar {
             if collection.isManual {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: MobileRoute.editCollection(collection.id)) {
-                        Text("Edit")
+                    Button {
+                        isShowingAddTree = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Add Existing Tree")
+                    .accessibilityHint("Add a tree that is already in the library")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit") {
+                        editSession = CollectionEditSession(
+                            id: collection.id,
+                            name: collection.name,
+                            collectionDescription: collection.description
+                        )
                     }
                     .accessibilityLabel("Edit Collection")
                 }
             }
         }
-        .sheet(isPresented: $isShowingAddTree) {
-            CollectionAddTreeView(collectionID: collection.id)
-        }
-        .confirmationDialog(
-            "Delete this collection?",
-            isPresented: $confirmDelete,
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                library.deleteCollection(id: collection.id)
-                dismiss()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Trees stay in the library. Only this collection grouping is removed.")
-        }
-    }
-
-    private func filteredMembers(_ trees: [Tree]) -> [Tree] {
-        switch soilMixFilter {
-        case .all:
-            return trees
-        case .none:
-            return trees.filter { $0.soilMixID == nil }
-        case .mix(let id):
-            return trees.filter { $0.soilMixID == id }
-        }
-    }
-
-    private func collectionTreeRow(_ tree: Tree) -> some View {
-        HStack(alignment: .center, spacing: FaloSpacing.medium) {
-            MobileTreeImage(tree: tree, style: .list)
-            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                Text(MobileTreePresentation.title(for: tree))
-                    .font(FaloTypography.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                if !MobileTreePresentation.subtitle(for: tree).isEmpty {
-                    Text(MobileTreePresentation.subtitle(for: tree))
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textSecondary)
-                }
-                if let mixID = tree.soilMixID,
-                   let mixName = library.soilMix(id: mixID)?.name,
-                   !mixName.isEmpty
-                {
-                    Text(mixName)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textTertiary)
-                }
-                Text(tree.healthStatus.title)
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textTertiary)
-            }
-        }
-        .padding(.vertical, FaloSpacing.xSmall)
-        .accessibilityElement(children: .combine)
     }
 }
 

@@ -14,20 +14,19 @@ struct TreeStageTests {
     // MARK: - Fertilization mode mapping
 
     @Test(arguments: [
-        ("Seedling", FertilizerStage.development),
-        ("Cutting", FertilizerStage.development),
-        ("Nursery Stock", FertilizerStage.development),
-        ("Yamadori – Newly Collected", FertilizerStage.establishment),
+        ("Young Plant", FertilizerStage.development),
         ("Pre-Bonsai", FertilizerStage.development),
-        ("In Training", FertilizerStage.development),
+        ("Trunk Development", FertilizerStage.development),
+        ("Primary Branch Development", FertilizerStage.development),
         ("Refinement", FertilizerStage.refinement),
-        ("Exhibition", FertilizerStage.refinement),
+        ("Developed Bonsai", FertilizerStage.refinement),
+        ("Yamadori – Newly Collected", FertilizerStage.establishment),
     ])
     func treeStageMapsToFertilizerStage(name: String, expected: FertilizerStage) {
         #expect(TreeStageFertilizerMapping.fertilizerStage(forTreeStageName: name) == expected)
     }
 
-    // MARK: - Yamadori newly collected safety rule
+    // MARK: - Yamadori newly collected safety rule (legacy custom stage)
 
     @Test func newlyCollectedYamadoriSpringIsNoFeeding() {
         assertNoFeeding(season: .spring, growth: .activeExtension)
@@ -43,10 +42,10 @@ struct TreeStageTests {
     }
 
     @Test func newlyCollectedYamadoriTreePlanIsNoFeedingInSpring() {
-        let tree = makeTree(stageName: TreeStageFertilizerMapping.newlyCollectedYamadoriName)
+        let tree = makeTree(stageName: TreeStageFertilizerMapping.legacyNewlyCollectedYamadoriName)
         let plan = planner.plan(
             for: tree,
-            treeStageName: TreeStageFertilizerMapping.newlyCollectedYamadoriName,
+            treeStageName: TreeStageFertilizerMapping.legacyNewlyCollectedYamadoriName,
             speciesName: "Acer palmatum",
             now: date(year: 2026, month: 4, day: 15)
         )
@@ -59,34 +58,75 @@ struct TreeStageTests {
 
     @Test func yamadoriAcquisitionDoesNotImplyNewlyCollectedStage() {
         let yamadoriMethodID = UUID()
-        var tree = makeTree(stageName: "In Training")
+        var tree = makeTree(stageName: "Trunk Development")
         tree.acquisitionMethodID = yamadoriMethodID
 
         let plan = planner.plan(
             for: tree,
-            treeStageName: "In Training",
+            treeStageName: "Trunk Development",
             speciesName: "Acer palmatum",
             now: date(year: 2026, month: 4, day: 15)
         )
         #expect(plan.recommendation != "No feeding" || plan.advice?.isFeeding == true)
-        #expect(!TreeStageFertilizerMapping.isNewlyCollectedYamadori("In Training"))
+        #expect(!TreeStageFertilizerMapping.isNewlyCollectedYamadori("Trunk Development"))
     }
 
     // MARK: - Legacy migration
 
     @Test(arguments: [
-        ("Frøplante", "Seedling"),
-        ("Stikling", "Cutting"),
-        ("Ungplante", "Nursery Stock"),
+        ("Frøplante", "Young Plant"),
+        ("Stikling", "Young Plant"),
+        ("Ungplante", "Young Plant"),
         ("Prebonsai", "Pre-Bonsai"),
-        ("Under utvikling", "In Training"),
-        ("Bonsai", "In Training"),
-        ("Ferdig bonsai", "Refinement"),
-        ("Yamadori", TreeStageFertilizerMapping.newlyCollectedYamadoriName),
-        ("Seed", "Seedling"),
+        ("Under utvikling", "Trunk Development"),
+        ("Bonsai", "Trunk Development"),
+        ("Ferdig bonsai", "Developed Bonsai"),
+        ("Yamadori", "Young Plant"),
+        ("Yamadori – Newly Collected", "Young Plant"),
+        ("Seed", "Young Plant"),
+        ("Seedling", "Young Plant"),
+        ("Cutting", "Young Plant"),
+        ("Nursery Stock", "Young Plant"),
+        ("In Training", "Trunk Development"),
+        ("Exhibition", "Developed Bonsai"),
+        ("Refinement", "Refinement"),
+        ("Pre-Bonsai", "Pre-Bonsai"),
     ])
     func legacyNamesMigrateToCanonical(legacy: String, canonical: String) {
         #expect(TreeStageLegacyCatalog.canonicalStageName(fromLegacyName: legacy) == canonical)
+    }
+
+    @Test func canonicalSeedHasSixDevelopmentStages() {
+        #expect(TreeStagePreviewData.canonicalNames == [
+            "Young Plant",
+            "Pre-Bonsai",
+            "Trunk Development",
+            "Primary Branch Development",
+            "Refinement",
+            "Developed Bonsai",
+        ])
+        #expect(TreeStagePreviewData.all.count == 6)
+    }
+
+    @Test func mergeKeepsCustomStages() {
+        let custom = TreeStage(
+            id: UUID(),
+            name: "Show Prep",
+            sortOrder: 99,
+            isActive: true
+        )
+        let oldSeed = TreeStage(
+            id: TreeStagePreviewData.previousSeedID(n: 1),
+            name: "Seedling",
+            sortOrder: 1,
+            isActive: true
+        )
+        let merged = TreeStagePreviewData.mergeDevelopmentStages(
+            existing: [oldSeed, custom]
+        )
+        #expect(merged.contains { $0.name == "Show Prep" })
+        #expect(merged.contains { $0.name == "Young Plant" })
+        #expect(!merged.contains { ReferencePreviewSeed.normalized($0.name) == "seedling" })
     }
 
     private let planner = TreeFertilizationPlanner()

@@ -50,6 +50,7 @@ struct TreeDetailDraft: Equatable, Sendable {
     var acquisitionMethodID: UUID?
     var acquisitionSourceName: String
     var purchasePrice: Decimal?
+    var currentValue: Decimal?
     var acquisitionNotes: String
 
     var disposalDate: Date?
@@ -116,6 +117,7 @@ struct TreeDetailDraft: Equatable, Sendable {
             acquisitionMethodID: tree.acquisitionMethodID,
             acquisitionSourceName: tree.acquisitionSourceName,
             purchasePrice: tree.purchasePrice,
+            currentValue: tree.currentValue,
             acquisitionNotes: tree.acquisitionNotes,
             disposalDate: tree.disposalDate,
             disposalMethodID: tree.disposalMethodID,

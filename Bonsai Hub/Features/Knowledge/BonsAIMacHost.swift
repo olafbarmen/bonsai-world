@@ -34,6 +34,11 @@ struct BonsAIMacHost: View {
         let health = healthCause.isEmpty
             ? tree.healthStatus.title
             : "\(tree.healthStatus.title). \(healthCause)"
+        let profile = BonsAIKnowledgeSupport.resolveProfile(
+            speciesID: tree.speciesID,
+            cultivarID: tree.cultivarID,
+            botanicalName: tree.botanicalName
+        )
         return BonsAIContext(tree: BonsAITreeContext(
             name: BonsAIContextText.displayName(
                 nickname: tree.nickname,
@@ -50,8 +55,19 @@ struct BonsAIMacHost: View {
                 trunkDiameterMillimetres: tree.trunkDiameterMillimetres
             ),
             health: health,
+            placement: BonsAIContextText.placement(
+                strategy: tree.placementStrategy,
+                season: tree.seasonPlacement
+            ),
+            location: BonsAIContextText.recorded(
+                referenceData.location(id: tree.locationID)?.name ?? ""
+            ),
+            lastRepot: BonsAIContextText.lastRepot(date: tree.lastRepottedDate),
             history: history(for: tree),
-            workLog: workLog(for: tree.id)
+            workLog: workLog(for: tree.id),
+            speciesKnowledge: profile.map(BonsAIKnowledgeSupport.speciesDigest(for:)) ?? "",
+            speciesID: tree.speciesID,
+            cultivarID: tree.cultivarID
         ))
     }
 

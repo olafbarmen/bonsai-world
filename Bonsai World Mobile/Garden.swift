@@ -24,6 +24,8 @@ struct Garden: Identifiable, Codable, Hashable, Sendable {
     var longitude: Double?
     var isActive: Bool
     var isDefault: Bool
+    /// Last local or synced edit — used for CloudKit last-write-wins. Older files decode as distantPast.
+    var modifiedDate: Date
 
     var climateSummary: String? {
         GardenClimate.summary(hemisphere: hemisphere, season: season)
@@ -44,7 +46,8 @@ struct Garden: Identifiable, Codable, Hashable, Sendable {
         latitude: Double? = nil,
         longitude: Double? = nil,
         isActive: Bool = true,
-        isDefault: Bool = false
+        isDefault: Bool = false,
+        modifiedDate: Date = .now
     ) {
         self.id = id
         self.name = name
@@ -61,6 +64,7 @@ struct Garden: Identifiable, Codable, Hashable, Sendable {
         self.longitude = longitude
         self.isActive = isActive
         self.isDefault = isDefault
+        self.modifiedDate = modifiedDate
     }
 
     static var seedCatalog: [Garden] {
@@ -68,7 +72,8 @@ struct Garden: Identifiable, Codable, Hashable, Sendable {
             Garden(
                 id: CanonicalLocationID.defaultGardenID,
                 name: CanonicalLocationID.defaultGardenName,
-                isDefault: true
+                isDefault: true,
+                modifiedDate: .distantPast
             ),
         ]
     }
@@ -77,7 +82,7 @@ struct Garden: Identifiable, Codable, Hashable, Sendable {
         case id, name, address, postalCode, city, country
         case hemisphere, season
         case region, hardinessZone, elevationMeters
-        case latitude, longitude, isActive, isDefault
+        case latitude, longitude, isActive, isDefault, modifiedDate
     }
 
     init(from decoder: Decoder) throws {
@@ -97,6 +102,7 @@ struct Garden: Identifiable, Codable, Hashable, Sendable {
         longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
         isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
         isDefault = try container.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+        modifiedDate = try container.decodeIfPresent(Date.self, forKey: .modifiedDate) ?? .distantPast
     }
 
     func encode(to encoder: Encoder) throws {
@@ -116,5 +122,6 @@ struct Garden: Identifiable, Codable, Hashable, Sendable {
         try container.encodeIfPresent(longitude, forKey: .longitude)
         try container.encode(isActive, forKey: .isActive)
         try container.encode(isDefault, forKey: .isDefault)
+        try container.encode(modifiedDate, forKey: .modifiedDate)
     }
 }

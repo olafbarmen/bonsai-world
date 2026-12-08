@@ -19,11 +19,7 @@ struct SeedBatchListView: View {
     @Environment(AppState.self) private var appState
     @Environment(SeedBatchService.self) private var seedBatchService
     @Environment(ReferenceDataService.self) private var referenceData
-
-    @State private var tableSelection: Set<UUID> = []
-    @State private var sortOrder: [KeyPathComparator<SeedBatchListRow>] = [
-        .init(\.displayTitle, comparator: .localizedStandard)
-    ]
+    @Environment(ImageService.self) private var imageService
 
     private var activeRows: [SeedBatchListRow] {
         seedBatchService.activeBatches.map(makeRow)
@@ -56,15 +52,7 @@ struct SeedBatchListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .faloWorkspaceCanvas()
-        .onAppear { syncSelectionFromAppState() }
-        .onChange(of: appState.selectedSeedBatchID) { _, _ in
-            syncSelectionFromAppState()
-        }
-        .onChange(of: tableSelection) { _, newValue in
-            let nextID = newValue.first
-            guard appState.selectedSeedBatchID != nextID else { return }
-            appState.selectedSeedBatchID = nextID
-        }
+        .onAppear { adoptSelection() }
     }
 
     private var listScroll: some View {
@@ -109,98 +97,84 @@ struct SeedBatchListView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, FaloSpacing.medium)
             } else if !rows.isEmpty {
-                horizontallyScrollableTable(rows)
+                compactRows(rows)
             }
         }
     }
 
-    private var tableMinimumWidth: CGFloat { 220 + 120 + 70 + 70 + 120 + 24 }
-
-    private func horizontallyScrollableTable(_ rows: [SeedBatchListRow]) -> some View {
-        let height = tableHeight(for: rows.count)
-        return GeometryReader { geo in
-            ScrollView(.horizontal, showsIndicators: true) {
-                batchesTable(rows)
-                    .frame(width: max(geo.size.width, tableMinimumWidth), height: height)
+    private func compactRows(_ rows: [SeedBatchListRow]) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(rows) { row in
+                compactRow(row, showsDivider: row.id != rows.last?.id)
             }
         }
-        .frame(height: height)
+        .padding(.horizontal, FaloSpacing.small)
+        .padding(.top, FaloSpacing.small)
+        .padding(.bottom, FaloSpacing.small)
+        .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
+        .padding(.leading, FaloSpacing.medium)
+        .padding(.trailing, FaloSpacing.medium)
     }
 
-    private func batchesTable(_ rows: [SeedBatchListRow]) -> some View {
-        Table(rows, selection: $tableSelection, sortOrder: $sortOrder) {
-            TableColumn("Seed Batch", value: \.displayTitle, comparator: .localizedStandard) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.displayTitle)
-                        .font(FaloTypography.body)
-                        .lineLimit(1)
-                    Text(row.batchCode)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .padding(.vertical, FaloSpacing.xSmall)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 220, max: .infinity)
-
-            TableColumn("Stage", value: \.stageTitle, comparator: .localizedStandard) { row in
-                Text(row.stageTitle)
-                    .font(FaloTypography.body)
+    private func compactRow(_ row: SeedBatchListRow, showsDivider: Bool) -> some View {
+        let selected = row.id == appState.selectedSeedBatchID
+        return HStack(alignment: .center, spacing: FaloSpacing.small) {
+            TreeListThumbnail(
+                imageID: row.imageID,
+                imageService: imageService,
+                width: 64,
+                height: 80,
+                placeholderSystemImage: "leaf.fill"
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.displayTitle)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 120, max: .infinity)
-
-            TableColumn("Viable", value: \.viableCount) { row in
-                Text("\(row.viableCount)")
-                    .font(FaloTypography.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 70, max: 90)
-
-            TableColumn("Sown", value: \.sownCount) { row in
-                Text("\(row.sownCount)")
-                    .font(FaloTypography.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 70, max: 90)
-
-            TableColumn("Location", value: \.locationName, comparator: .localizedStandard) { row in
-                Text(row.locationName.isEmpty ? "—" : row.locationName)
-                    .font(FaloTypography.body)
+                Text(row.batchCode)
+                    .font(.system(size: 13))
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 120, max: .infinity)
-        }
-        .tableStyle(.inset(alternatesRowBackgrounds: true))
-        .scrollDisabled(true)
-        .contextMenu(forSelectionType: UUID.self) { selection in
-            if selection.count == 1, let id = selection.first {
-                Button("Open") {
-                    openBatchWindow(batchID: id)
+                HStack(spacing: 4) {
+                    Text(row.stageTitle).lineLimit(1)
+                    Text("·")
+                    Text("\(row.viableCount) viable").lineLimit(1)
+                    if !row.locationName.isEmpty {
+                        Text("·")
+                        Text(row.locationName).lineLimit(1)
+                    }
                 }
+                .font(.system(size: 12))
+                .foregroundStyle(BonsaiWorldColors.textTertiary)
             }
-        } primaryAction: { selection in
-            guard let id = selection.first else { return }
-            openBatchWindow(batchID: id)
+            Spacer(minLength: 4)
         }
-    }
-
-    private func tableHeight(for rowCount: Int) -> CGFloat {
-        let headerHeight: CGFloat = 30
-        let rowHeight: CGFloat = 52
-        return headerHeight + CGFloat(rowCount) * rowHeight
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(FaloSpacing.small)
+        .background(
+            selected ? BonsaiWorldColors.accentSubtle : Color.clear,
+            in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+        )
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Rectangle()
+                    .fill(BonsaiWorldColors.border.opacity(0.55))
+                    .frame(height: 1)
+                    .padding(.leading, FaloSpacing.small)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+        .onTapGesture(count: 2) { openBatchWindow(batchID: row.id) }
+        .onTapGesture(count: 1) { appState.selectedSeedBatchID = row.id }
+        .contextMenu {
+            Button("Open") { openBatchWindow(batchID: row.id) }
+        }
     }
 
     private func sorted(_ rows: [SeedBatchListRow]) -> [SeedBatchListRow] {
-        if sortOrder.isEmpty {
-            return rows.sorted {
-                $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
-            }
+        rows.sorted {
+            $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
         }
-        return rows.sorted(using: sortOrder)
     }
 
     private func makeRow(_ batch: SeedBatch) -> SeedBatchListRow {
@@ -216,16 +190,15 @@ struct SeedBatchListView: View {
             stageTitle: batch.stage.title,
             viableCount: batch.viableSeedCount,
             sownCount: batch.sownSeedCount,
-            locationName: location
+            locationName: location,
+            imageID: batch.primaryImageID ?? batch.imageIDs.last
         )
     }
 
-    private func syncSelectionFromAppState() {
-        if let id = appState.selectedSeedBatchID {
-            tableSelection = [id]
-        } else {
-            tableSelection = []
-        }
+    private func adoptSelection() {
+        if let id = appState.selectedSeedBatchID, seedBatchService.batch(id: id) != nil { return }
+        let first = allActiveSorted.first?.id ?? (scope == .all ? allArchivedSorted.first?.id : nil)
+        appState.selectedSeedBatchID = first
     }
 
     private func openBatchWindow(batchID: UUID) {
@@ -241,4 +214,5 @@ private struct SeedBatchListRow: Identifiable, Sendable {
     var viableCount: Int
     var sownCount: Int
     var locationName: String
+    var imageID: UUID?
 }

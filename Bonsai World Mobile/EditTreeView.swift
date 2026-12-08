@@ -23,6 +23,7 @@ struct EditTreeView: View {
     @State private var seasonPlacement: TreeSeasonPlacement = .summer
     @State private var soilMixID: UUID?
     @State private var potTypeID: UUID?
+    @State private var potColor: String = ""
     @State private var lightConditionID: UUID?
     @State private var styleID: UUID?
     @State private var sizeClassID: UUID?
@@ -85,6 +86,7 @@ struct EditTreeView: View {
             || seasonPlacement != tree.seasonPlacement
             || soilMixID != tree.soilMixID
             || potTypeID != tree.potTypeID
+            || potColor != tree.potColor
             || lightConditionID != tree.lightConditionID
             || styleID != tree.styleID
             || sizeClassID != tree.sizeClassID
@@ -147,7 +149,7 @@ struct EditTreeView: View {
                 }
                 .accessibilityLabel("Placement strategy")
 
-                if placementStrategy == .seasonal {
+                if placementStrategy.offersWinterPlace {
                     Picker("Season", selection: $seasonPlacement) {
                         ForEach(TreeSeasonPlacement.allCases) { season in
                             Text(season.title).tag(season)
@@ -163,7 +165,7 @@ struct EditTreeView: View {
                 }
                 .accessibilityLabel("Home")
 
-                if placementStrategy == .seasonal {
+                if placementStrategy.offersWinterPlace {
                     Picker("Winter", selection: $winterLocationID) {
                         Text("Select Winter Location").tag(Optional<UUID>.none)
                         ForEach(locationOptions) { item in
@@ -180,7 +182,7 @@ struct EditTreeView: View {
             } header: {
                 Text("Location")
             } footer: {
-                Text("Always outdoors stays at Home. Seasonal moves Standing now between Home and Winter.")
+                Text("Always indoors stays at Home. Always outdoors stays at Home when Winter is empty, and follows Season when Winter is set. Seasonal moves Standing now between Home and Winter.")
                     .font(FaloTypography.caption)
             }
 
@@ -194,10 +196,17 @@ struct EditTreeView: View {
                 }
                 .accessibilityLabel("Soil Mix")
                 catalogPicker("Pot Type", selection: $potTypeID, items: potTypes)
+                Picker("Pot Colour", selection: $potColor) {
+                    Text("Select Pot Colour").tag("")
+                    ForEach(PotColorPalette.pickerOptions(includingCurrent: potColor), id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .accessibilityLabel("Pot Colour")
             } header: {
                 Text("Growing")
             } footer: {
-                Text("Pot Type is Tree Pot Description. Create mixes in Settings → Soil Mixes or Home → Soil.")
+                Text("Pot Type and Pot Colour are Tree Pot Description. Create mixes in Settings → Soil Mixes or Home → Soil.")
                     .font(FaloTypography.caption)
             }
 
@@ -415,6 +424,7 @@ struct EditTreeView: View {
         seasonPlacement = tree.seasonPlacement
         soilMixID = tree.soilMixID
         potTypeID = tree.potTypeID
+        potColor = tree.potColor
         lightConditionID = tree.lightConditionID
         styleID = tree.styleID
         sizeClassID = tree.sizeClassID
@@ -503,11 +513,12 @@ struct EditTreeView: View {
             nickname: nickname,
             locationID: homeLocationID,
             homeLocationID: homeLocationID,
-            winterLocationID: placementStrategy == .seasonal ? winterLocationID : nil,
+            winterLocationID: placementStrategy.offersWinterPlace ? winterLocationID : nil,
             placementStrategy: placementStrategy,
             seasonPlacement: seasonPlacement,
             soilMixID: soilMixID,
             potTypeID: potTypeID,
+            potColor: potColor,
             lightConditionID: lightConditionID,
             styleID: styleID,
             sizeClassID: sizeClassID,

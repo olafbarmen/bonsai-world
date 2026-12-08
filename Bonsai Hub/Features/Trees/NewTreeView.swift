@@ -25,6 +25,7 @@ struct NewTreeView: View {
     @Environment(TreeMeasurementHistoryStore.self) private var measurementHistory
     @Environment(UserProfileStore.self) private var profile
     @Environment(RepottingCareService.self) private var repottingCare
+    @Environment(ImageImportService.self) private var imageImportService
 
     private let mode: EditorMode = .create
 
@@ -45,10 +46,14 @@ struct NewTreeView: View {
 
     @State private var placementGardenID: UUID?
     @State private var locationID: UUID?
+    @State private var winterLocationID: UUID?
+    @State private var placementStrategy: TreePlacementStrategy = .seasonal
+    @State private var seasonPlacement: TreeSeasonPlacement = .summer
     @State private var isMapPickerPresented = false
     @State private var lightConditionID: UUID?
     @State private var soilMixID: UUID?
     @State private var potTypeID: UUID?
+    @State private var potColor = ""
 
     // MARK: - Acquisition
 
@@ -81,8 +86,17 @@ struct NewTreeView: View {
     @State private var newLocationDraft: LocationReferenceDraft?
     @State private var isNewCollectionPresented = false
 
+    @State private var primaryImageID: UUID?
+    @State private var imageIDs: [UUID] = []
+    @State private var selectedImageID: UUID?
+    @State private var isImportingPhotos = false
+
     @State private var saveFailed = false
     @State private var saveErrorMessage = "Choose a genus, species, and location, then try Save again."
+    @State private var draftSaveTask: Task<Void, Never>?
+    @State private var didRestoreFormDraft = false
+
+    private static let formDraftKey = "new-tree"
 
     /// Generated Botanical Name — always mirrors current Genus / Species / Cultivar.
     @State private var botanicalName = ""
@@ -122,6 +136,16 @@ struct NewTreeView: View {
     var body: some View {
         NavigationStack {
             Form {
+                StockDraftPhotosSection(
+                    primaryImageID: $primaryImageID,
+                    imageIDs: $imageIDs,
+                    selectedImageID: $selectedImageID,
+                    onAddImage: addPhotos,
+                    onDropImageFiles: { sources in
+                        Task { await importDroppedPhotos(sources) }
+                    }
+                )
+
                 Section("General") {
                     TextField("Nickname", text: $nickname)
                         .help("Optional personal name for this tree")
@@ -165,7 +189,7 @@ struct NewTreeView: View {
                                     .font(.body.monospaced())
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .id(bonsaiName)
-                                Button("Change…") {
+                                Button("Set your own name") {
                                     showBonsaiNameOverrideAlert = true
                                 }
                                 .disabled(makeBonsaiNamePreview().isEmpty)
@@ -213,23 +237,55 @@ struct NewTreeView: View {
                     }
                     .pickerStyle(.menu)
 
-                    LabeledContent("Location") {
+                    Picker("Placement strategy", selection: $placementStrategy) {
+                        ForEach(TreePlacementStrategy.allCases) { strategy in
+                            Text(strategy.title).tag(strategy)
+                        }
+                    }
+                    .pickerStyle(.menu)
+
+                    if placementStrategy.offersWinterPlace {
+                        Picker("Season", selection: $seasonPlacement) {
+                            ForEach(TreeSeasonPlacement.allCases) { season in
+                                Text(season.title).tag(season)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+
+                    LabeledContent("Home") {
                         Text(locationDisplayName)
                             .foregroundStyle(locationID == nil ? .secondary : .primary)
                     }
 
-                    Button("Select on Map") {
+                    Button("Select Home on Map") {
                         isMapPickerPresented = true
                     }
                     .disabled(placementGardenID == nil)
-                    .help("Preferred: assign this Tree by choosing a Location on the Garden map.")
+                    .help("Preferred: assign Home by choosing a Location on the Garden map.")
 
                     referenceLocationPicker(
-                        title: "Location (list)",
+                        title: "Home (list)",
                         selection: $locationID,
-                        placeholder: "Select Location",
+                        placeholder: "Select Home",
                         items: locationsForPlacementGarden
                     )
+
+                    if placementStrategy.offersWinterPlace {
+                        Picker("Winter (list)", selection: $winterLocationID) {
+                            Text("Select Winter Location").tag(Optional<UUID>.none)
+                            ForEach(locationsForPlacementGarden) { item in
+                                Text(item.name).tag(Optional(item.id))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+
+                    Button("New Location…") {
+                        presentNewLocation()
+                    }
+                    .disabled(placementGardenID == nil)
+                    .help("Create a Location with Name, Garden, and Location Type.")
 
                     referencePicker(
                         title: "Light Condition",
@@ -251,10 +307,18 @@ struct NewTreeView: View {
                         placeholder: "Select Pot Type",
                         items: referenceData.potTypes
                     )
+
+                    Picker("Pot Colour", selection: $potColor) {
+                        Text("Select Pot Colour").tag("")
+                        ForEach(PotColorPalette.pickerOptions(includingCurrent: potColor), id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    .pickerStyle(.menu)
                 } header: {
                     Text("Growing")
                 } footer: {
-                    Text("Select on Map is preferred. Trees never store coordinates — the Location owns the map position.")
+                    Text("Always indoors stays at Home. Always outdoors stays at Home when Winter is empty, and follows Season when Winter is set. Seasonal moves Standing now between Home and Winter. New Location requires a Location Type. Trees never store coordinates — the Location owns the map position.")
                         .font(FaloTypography.caption)
                 }
 
@@ -296,7 +360,7 @@ struct NewTreeView: View {
 
                     TextField("Purchase Price (\(appSettings.currency.code))", text: $purchasePriceText)
                         .help("Numeric amount only. Display currency is set in Settings → Regional Settings.")
-                    Text("Optional. Saved for later — Economy is not built yet.")
+                    Text("Optional. Shown in Economy. Add Current Value later on the tree.")
                         .font(FaloTypography.caption)
                         .foregroundStyle(.secondary)
 
@@ -362,22 +426,41 @@ struct NewTreeView: View {
                 Text("Bonsai Name is generated as GEN-SPE-CUL-YYYY-NNN from genus, species, cultivar, and acquisition year. After you save, it cannot be changed. Use a custom name only if this tree already has one.")
             }
             .onAppear {
+                if !didRestoreFormDraft {
+                    restoreFormDraftIfNeeded()
+                    didRestoreFormDraft = true
+                }
                 ensureDefaultPlacement()
                 applyPreselectedCollections()
                 refreshAutomaticNames()
             }
             .onChange(of: genusID) { _, _ in
                 refreshAutomaticNames()
+                scheduleFormDraftSave()
             }
             .onChange(of: speciesID) { _, _ in
                 refreshAutomaticNames()
+                scheduleFormDraftSave()
             }
             .onChange(of: cultivarID) { _, _ in
                 refreshAutomaticNames()
+                scheduleFormDraftSave()
             }
             .onChange(of: acquisitionDate) { _, _ in
                 refreshAutomaticNames()
+                scheduleFormDraftSave()
             }
+            .onChange(of: nickname) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: locationID) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: winterLocationID) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: placementStrategy) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: seasonPlacement) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: potColor) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: acquisitionNotes) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: acquisitionSourceName) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: purchasePriceText) { _, _ in scheduleFormDraftSave() }
+            .onChange(of: bonsaiName) { _, _ in scheduleFormDraftSave() }
+            .saveWhenLibraryCloses { flushFormDraftNow() }
             .onChange(of: locationID) { _, newID in
                 if let newID, let gardenID = referenceData.location(id: newID)?.gardenID {
                     placementGardenID = gardenID
@@ -420,7 +503,7 @@ struct NewTreeView: View {
         guard let locationID,
               let name = referenceData.location(id: locationID)?.name
         else {
-            return "Not set — Select on Map"
+            return "Not set — Select Home on Map"
         }
         return name
     }
@@ -503,9 +586,153 @@ struct NewTreeView: View {
         }
     }
 
+    private func addPhotos() {
+        Task { await importPhotosFromFinder() }
+    }
+
+    private func importPhotosFromFinder() async {
+        guard !isImportingPhotos else { return }
+        isImportingPhotos = true
+        defer { isImportingPhotos = false }
+        do {
+            let assets = try await imageImportService.importGalleryImagesFromFinder()
+            attachPhotos(assets)
+        } catch {
+            return
+        }
+    }
+
+    private func importDroppedPhotos(_ sources: [ImageDropSource]) async {
+        guard !sources.isEmpty, !isImportingPhotos else { return }
+        isImportingPhotos = true
+        defer { isImportingPhotos = false }
+        var assets: [ImageAsset] = []
+        assets.reserveCapacity(sources.count)
+        for source in sources {
+            guard let asset = try? await imageImportService.importImage(from: source, asPrimary: false) else { continue }
+            assets.append(asset)
+        }
+        attachPhotos(assets)
+    }
+
+    /// First photo in an empty gallery becomes primary. Later adds keep the current primary.
+    private func attachPhotos(_ assets: [ImageAsset]) {
+        guard !assets.isEmpty else { return }
+        let galleryWasEmpty = primaryImageID == nil
+        for asset in assets where !imageIDs.contains(asset.id) {
+            imageIDs.append(asset.id)
+        }
+        if galleryWasEmpty, let first = assets.first {
+            primaryImageID = first.id
+        }
+        selectedImageID = assets.last?.id
+    }
+
+    private func attachDraftPhotos(to treeID: UUID) {
+        guard !imageIDs.isEmpty else { return }
+        try? treeService.setImageIDs(treeID: treeID, imageIDs: imageIDs)
+        if let primary = primaryImageID ?? imageIDs.first {
+            try? treeService.setPrimaryImage(treeID: treeID, imageID: primary)
+        }
+    }
+
     private func handleCancel() {
+        clearFormDraft()
         dismiss()
         appState.dismissTreeEditor()
+    }
+
+    private func scheduleFormDraftSave() {
+        draftSaveTask?.cancel()
+        draftSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            FormDraftStore.save(makeFormDraftPayload(), key: Self.formDraftKey)
+        }
+    }
+
+    private func flushFormDraftNow() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        FormDraftStore.save(makeFormDraftPayload(), key: Self.formDraftKey)
+    }
+
+    private func clearFormDraft() {
+        draftSaveTask?.cancel()
+        FormDraftStore.clear(key: Self.formDraftKey)
+    }
+
+    private func makeFormDraftPayload() -> NewTreeFormDraftPayload {
+        NewTreeFormDraftPayload(
+            nickname: nickname,
+            genusID: genusID,
+            speciesID: speciesID,
+            cultivarID: cultivarID,
+            styleID: styleID,
+            sizeClassID: sizeClassID,
+            treeStageID: treeStageID,
+            placementGardenID: placementGardenID,
+            locationID: locationID,
+            winterLocationID: winterLocationID,
+            placementStrategyRaw: placementStrategy.rawValue,
+            seasonPlacementRaw: seasonPlacement.rawValue,
+            lightConditionID: lightConditionID,
+            soilMixID: soilMixID,
+            potTypeID: potTypeID,
+            potColor: potColor,
+            acquisitionMethodID: acquisitionMethodID,
+            propagationRaw: propagation?.rawValue,
+            acquisitionDate: acquisitionDate,
+            acquisitionSourceName: acquisitionSourceName,
+            purchasePriceText: purchasePriceText,
+            acquisitionNotes: acquisitionNotes,
+            knowsLastRepotted: knowsLastRepotted,
+            lastRepottedDate: lastRepottedDate,
+            plansRepottingInterval: plansRepottingInterval,
+            repottingIntervalYears: repottingIntervalYears,
+            bonsaiName: bonsaiName,
+            isBonsaiNameOverridden: isBonsaiNameOverridden
+        )
+    }
+
+    private func restoreFormDraftIfNeeded() {
+        guard let draft = FormDraftStore.load(NewTreeFormDraftPayload.self, key: Self.formDraftKey) else {
+            return
+        }
+        nickname = draft.nickname
+        genusID = draft.genusID
+        speciesID = draft.speciesID
+        cultivarID = draft.cultivarID
+        styleID = draft.styleID
+        sizeClassID = draft.sizeClassID
+        treeStageID = draft.treeStageID
+        placementGardenID = draft.placementGardenID
+        locationID = draft.locationID
+        lightConditionID = draft.lightConditionID
+        soilMixID = draft.soilMixID
+        potTypeID = draft.potTypeID
+        potColor = draft.potColor
+        winterLocationID = draft.winterLocationID
+        if let strategy = TreePlacementStrategy(rawValue: draft.placementStrategyRaw) {
+            placementStrategy = strategy
+        }
+        if let season = TreeSeasonPlacement(rawValue: draft.seasonPlacementRaw) {
+            seasonPlacement = season
+        }
+        acquisitionMethodID = draft.acquisitionMethodID
+        if let raw = draft.propagationRaw {
+            propagation = TreePropagation(rawValue: raw)
+        }
+        acquisitionDate = draft.acquisitionDate
+        acquisitionSourceName = draft.acquisitionSourceName
+        purchasePriceText = draft.purchasePriceText
+        acquisitionNotes = draft.acquisitionNotes
+        knowsLastRepotted = draft.knowsLastRepotted
+        lastRepottedDate = draft.lastRepottedDate
+        plansRepottingInterval = draft.plansRepottingInterval
+        repottingIntervalYears = draft.repottingIntervalYears
+        bonsaiName = draft.bonsaiName
+        isBonsaiNameOverridden = draft.isBonsaiNameOverridden
     }
 
     /// Gathers current form state into a draft. TreeService owns validation and
@@ -522,8 +749,12 @@ struct NewTreeView: View {
             sizeClassID: sizeClassID,
             treeStageID: treeStageID,
             locationID: locationID,
+            winterLocationID: winterLocationID,
+            placementStrategy: placementStrategy,
+            seasonPlacement: seasonPlacement,
             soilMixID: soilMixID,
             potTypeID: potTypeID,
+            potColor: potColor,
             lightConditionID: lightConditionID,
             acquisitionDate: acquisitionDate,
             acquisitionMethodID: acquisitionMethodID,
@@ -551,7 +782,9 @@ struct NewTreeView: View {
             }
 
             try? repottingCare.syncSchedule(for: newID)
+            attachDraftPhotos(to: newID)
 
+            clearFormDraft()
             dismiss()
             appState.dismissTreeEditor()
             appState.selectedSection = .gardenTrees
@@ -565,9 +798,11 @@ struct NewTreeView: View {
     }
 
     private func presentNewLocation() {
-        newLocationDraft = referenceDataManager.blankLocationDraft(
+        var draft = referenceDataManager.blankLocationDraft(
             gardenID: placementGardenID ?? profile.defaultGarden?.id
         )
+        draft.locationTypeID = referenceDataManager.locationTypesForPicker().first?.id
+        newLocationDraft = draft
         isNewLocationPresented = true
     }
 

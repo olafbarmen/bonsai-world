@@ -105,6 +105,23 @@ final class InventoryStockService {
         return next
     }
 
+    /// New stock line from an existing one (same catalog, qty, photos, etc.).
+    @discardableResult
+    func copyItem(id: UUID) throws -> InventoryStockItem {
+        guard let source = item(id: id) else {
+            throw InventoryStockRepositoryError.notFound(id)
+        }
+        let now = Date.now
+        var copy = source
+        copy.id = UUID()
+        copy.createdAt = now
+        copy.updatedAt = now
+        try validate(copy)
+        copy = try repository.createItem(copy)
+        reload()
+        return copy
+    }
+
     func deleteItem(id: UUID) throws {
         try repository.deleteItem(id: id)
         reload()

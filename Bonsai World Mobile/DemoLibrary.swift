@@ -12,6 +12,35 @@ import Foundation
 import Observation
 import UIKit
 
+enum TreeProjectMoveError: Error, LocalizedError, Sendable {
+    case notFound
+    case notActive
+    case noLinkedTrees
+    case speciesRequired
+    case mergeMethodMissing
+    case locationRequired
+    case createFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .notFound:
+            return "Project not found."
+        case .notActive:
+            return "Only Active projects can be finished."
+        case .noLinkedTrees:
+            return "Link at least one tree before Move to Tree."
+        case .speciesRequired:
+            return "Set genus and species on the project (or linked trees) for a PRJ code."
+        case .mergeMethodMissing:
+            return "Disposal method “Merged to new tree” is missing from Reference Data."
+        case .locationRequired:
+            return "Linked trees need a location before merge."
+        case .createFailed:
+            return "Could not create the merged tree."
+        }
+    }
+}
+
 @Observable
 final class DemoLibrary: @unchecked Sendable {
     private let store: MobileLibraryStore?
@@ -26,12 +55,18 @@ final class DemoLibrary: @unchecked Sendable {
     private(set) var yamadoriTrips: [Yamadori]
     private(set) var yamadoriFinds: [YamadoriFind]
     private(set) var seedBatches: [SeedBatch]
+    private(set) var journalEntries: [JournalEntry]
+    private(set) var soilStockItems: [SoilStockItem]
+    @ObservationIgnored private var soilStockPreferences = SoilInventoryPreferences()
     private(set) var soilMixes: [SoilMix]
     /// Settings → Reference Data flat lists (standalone; seeded from PreviewData).
     private(set) var referenceCatalog: MobileReferenceCatalog
     private(set) var inventoryStock: [InventoryStockItem]
     private(set) var pots: [Pot]
+    private(set) var displayTables: [DisplayTable]
     private(set) var nurseryPropagationProjects: [NurseryPropagationProject]
+    /// Design / forest Projects (Mac `Database/Projects.json`).
+    private(set) var treeProjects: [TreeProject]
     private(set) var potBrands: [PotBrand]
     private(set) var potMakers: [PotMaker]
     /// Seed version written with Pot Brands & Makers (Mac `LibraryPotBrandsFile`).
@@ -61,6 +96,8 @@ final class DemoLibrary: @unchecked Sendable {
     @ObservationIgnored private var missingImageRetryTimer: Timer?
     /// Ignores our own writes for a moment so a save does not reload the screen.
     @ObservationIgnored private var suppressRefreshUntil: Date?
+    /// Open Field forms (Edit Collection, etc.) — pause disk/iCloud poll so SwiftUI sheets are not remounted mid-typing.
+    @ObservationIgnored private var formEditingDepth = 0
     @ObservationIgnored private var derivativeBackfillTask: Task<Void, Never>?
     @ObservationIgnored private var isDerivativeBackfillRunning = false
     /// Last WriterLease.updatedAt successfully loaded (not merely requested).
@@ -76,6 +113,11 @@ final class DemoLibrary: @unchecked Sendable {
     private(set) var catalogSyncBehindMessage: String?
     /// Incoming catalog that would wipe or shrink memory — grower must choose before adopt.
     private(set) var pendingCatalogAdoption: PendingCatalogAdoption?
+
+    /// P1 CloudKit Tree sync (local working disk + record transport).
+    @ObservationIgnored var cloudSyncApplier: MobileLibraryCloudSyncApplier?
+    @ObservationIgnored private var cloudSyncEngine: LibraryCloudSyncEngine?
+    @ObservationIgnored private var isApplyingCloudKit = false
 
     struct PendingCatalogAdoption: Equatable {
         var incomingTrees: [Tree]
@@ -130,11 +172,16 @@ final class DemoLibrary: @unchecked Sendable {
         self.yamadoriTrips = []
         self.yamadoriFinds = []
         self.seedBatches = []
+        self.journalEntries = []
+        self.soilStockItems = []
+        self.soilStockPreferences = SoilInventoryPreferences()
         self.soilMixes = []
         self.referenceCatalog = .seededFromPreview()
         self.inventoryStock = []
         self.pots = []
+        self.displayTables = []
         self.nurseryPropagationProjects = []
+        self.treeProjects = []
         self.potBrands = []
         self.potMakers = []
         self.potBrandsSeedVersion = nil
@@ -151,6 +198,1259 @@ final class DemoLibrary: @unchecked Sendable {
         }
         startLibraryRefresh()
         startMissingImageRetries()
+        startCloudSyncIfNeeded()
+    }
+
+    private func startCloudSyncIfNeeded() {
+        guard store != nil, cloudSyncApplier == nil else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.cloudSyncApplier == nil else { return }
+            let engine = LibraryCloudSyncEngine()
+            let applier = MobileLibraryCloudSyncApplier(library: self, syncEngine: engine)
+            self.cloudSyncEngine = engine
+            self.cloudSyncApplier = applier
+            applier.start()
+            await self.refreshCloudSyncStatusCache()
+        }
+    }
+
+    /// Cached for UI — engine is MainActor; DemoLibrary is not.
+    @ObservationIgnored private var cachedCloudSyncStatusLine =
+        LibraryCloudSyncEngine.isEnabled ? "CloudKit sync is starting…" : "CloudKit sync is off."
+    @ObservationIgnored private var cachedCloudSyncLastError: String?
+
+    var cloudSyncStatusSummaryLine: String { cachedCloudSyncStatusLine }
+
+    var cloudSyncLastErrorDescription: String? { cachedCloudSyncLastError }
+
+    func refreshCloudSyncStatusCache() async {
+        let line: String
+        let error: String?
+        if let engine = cloudSyncEngine {
+            line = await MainActor.run { engine.statusSummaryLine }
+            error = await MainActor.run { engine.lastErrorDescription }
+        } else {
+            line = LibraryCloudSyncEngine.isEnabled
+                ? "CloudKit sync is starting…"
+                : "CloudKit sync is off."
+            error = nil
+        }
+        cachedCloudSyncStatusLine = line
+        cachedCloudSyncLastError = error
+    }
+
+    func fetchCloudSyncNow() async {
+        if let engine = cloudSyncEngine {
+            await engine.fetchNow()
+        }
+        await refreshCloudSyncStatusCache()
+    }
+
+    var keepFullOriginalsOnPhone: Bool {
+        get { LibraryCloudSyncEngine.keepFullOriginalsOnPhone }
+        set {
+            LibraryCloudSyncEngine.keepFullOriginalsOnPhone = newValue
+            if !newValue {
+                purgeLocalOriginalsKeepingDerivatives()
+            }
+        }
+    }
+
+    /// Removes on-device Originals files; Thumbnails / Previews stay (P2 fewer Originals).
+    func purgeLocalOriginalsKeepingDerivatives() {
+        guard let store else { return }
+        let originals = store.rootURL
+            .appendingPathComponent(MobileLibraryPackageLayout.imagesOriginals, isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: originals,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        for file in files {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// P1 — merge Tree records from CloudKit into the local catalog.
+    func applyCloudKitTreePayloads(_ payloads: [LibraryCloudTreePayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = JSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = trees.firstIndex(where: { $0.id == payload.treeID }) {
+                    trees.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(Tree.self, from: data)
+            else { continue }
+            if let index = trees.firstIndex(where: { $0.id == remote.id }) {
+                // Strict newer — equal stamps skip (no persist / echo storm).
+                if remote.modifiedDate > trees[index].modifiedDate {
+                    trees[index] = remote
+                    changed = true
+                }
+            } else {
+                trees.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        nextTreesPersistReplacesCatalog = true
+        persistAll()
+    }
+
+    // MARK: - CloudKit Garden + Location sync
+
+    func enqueueGardenCloudKitIfNeeded(id: UUID, deleted: Bool) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalGarden(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueLocationCloudKitIfNeeded(id: UUID, deleted: Bool) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalLocation(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueTreeProjectCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalTreeProject(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueCareTaskCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalCareTask(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueCareScheduleCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalCareSchedule(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueWorkCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalWork(id: id, deleted: deleted)
+        }
+    }
+
+    /// Manual Collections + Favorite Trees only — the engine drops other system IDs.
+    func enqueueCollectionCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalCollection(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueuePotCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalPot(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueYamadoriTripCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalYamadori(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueYamadoriFindCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalYamadoriFind(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueSeedBatchCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalSeedBatch(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueNurseryProjectCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalNurseryProject(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueJournalEntryCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalJournalEntry(id: id, deleted: deleted)
+        }
+    }
+
+    /// Newest first — same order as Mac `JournalService.history(for:)`.
+    func journalHistory(for treeID: UUID) -> [JournalEntry] {
+        journalEntries
+            .filter { $0.treeID == treeID }
+            .sorted { $0.recordedAt > $1.recordedAt }
+    }
+
+    @discardableResult
+    func addJournalEntry(
+        treeID: UUID,
+        recordedAt: Date = .now,
+        text: String,
+        isBeforeOwnership: Bool = false
+    ) -> JournalEntry? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let entry = JournalEntry(
+            treeID: treeID,
+            recordedAt: recordedAt,
+            text: trimmed,
+            isBeforeOwnership: isBeforeOwnership
+        )
+        journalEntries.append(entry)
+        persistAll()
+        enqueueJournalEntryCloudKitIfNeeded(id: entry.id)
+        return entry
+    }
+
+    @discardableResult
+    func updateJournalEntry(_ entry: JournalEntry) -> JournalEntry? {
+        let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let index = journalEntries.firstIndex(where: { $0.id == entry.id }) else { return nil }
+        var updated = entry
+        updated.text = trimmed
+        updated.modifiedDate = .now
+        journalEntries[index] = updated
+        persistAll()
+        enqueueJournalEntryCloudKitIfNeeded(id: updated.id)
+        return updated
+    }
+
+    func deleteJournalEntry(id: UUID) {
+        guard journalEntries.contains(where: { $0.id == id }) else { return }
+        journalEntries.removeAll { $0.id == id }
+        persistAll()
+        enqueueJournalEntryCloudKitIfNeeded(id: id, deleted: true)
+    }
+
+    func enqueueSoilStockCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalSoilStock(id: id, deleted: deleted)
+        }
+    }
+
+    func enqueueSoilMixCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            self?.cloudSyncApplier?.noteLocalSoilMix(id: id, deleted: deleted)
+        }
+    }
+
+    /// Enqueues every SeedBatch that was added, changed, or removed since `before`.
+    func enqueueSeedBatchChangesCloudKitIfNeeded(since before: [SeedBatch]) {
+        guard !isApplyingCloudKit else { return }
+        let previous = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentIDs = Set(seedBatches.map(\.id))
+        for batch in seedBatches where previous[batch.id] != batch {
+            enqueueSeedBatchCloudKitIfNeeded(id: batch.id)
+        }
+        for id in previous.keys where !currentIDs.contains(id) {
+            enqueueSeedBatchCloudKitIfNeeded(id: id, deleted: true)
+        }
+    }
+
+    /// Enqueues every NurseryPropagationProject that was added, changed, or removed since `before`.
+    func enqueueNurseryProjectChangesCloudKitIfNeeded(since before: [NurseryPropagationProject]) {
+        guard !isApplyingCloudKit else { return }
+        let previous = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentIDs = Set(nurseryPropagationProjects.map(\.id))
+        for project in nurseryPropagationProjects where previous[project.id] != project {
+            enqueueNurseryProjectCloudKitIfNeeded(id: project.id)
+        }
+        for id in previous.keys where !currentIDs.contains(id) {
+            enqueueNurseryProjectCloudKitIfNeeded(id: id, deleted: true)
+        }
+    }
+
+    /// Enqueues every Care Task that was added, changed, or removed since `before`.
+    func enqueueCareTaskChangesCloudKitIfNeeded(since before: [CareTask]) {
+        guard !isApplyingCloudKit else { return }
+        let previous = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentIDs = Set(careTasks.map(\.id))
+        for task in careTasks where previous[task.id] != task {
+            enqueueCareTaskCloudKitIfNeeded(id: task.id)
+        }
+        for id in previous.keys where !currentIDs.contains(id) {
+            enqueueCareTaskCloudKitIfNeeded(id: id, deleted: true)
+        }
+    }
+
+    /// Enqueues every Care Schedule that was added, changed, or removed since `before`.
+    func enqueueCareScheduleChangesCloudKitIfNeeded(since before: [CareSchedule]) {
+        guard !isApplyingCloudKit else { return }
+        let previous = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentIDs = Set(careSchedules.map(\.id))
+        for schedule in careSchedules where previous[schedule.id] != schedule {
+            enqueueCareScheduleCloudKitIfNeeded(id: schedule.id)
+        }
+        for id in previous.keys where !currentIDs.contains(id) {
+            enqueueCareScheduleCloudKitIfNeeded(id: id, deleted: true)
+        }
+    }
+
+    /// Enqueues every Work record that was added, changed, or removed since `before`.
+    func enqueueWorkChangesCloudKitIfNeeded(since before: [WorkRecord]) {
+        guard !isApplyingCloudKit else { return }
+        let previous = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentIDs = Set(workRecords.map(\.id))
+        for record in workRecords where previous[record.id] != record {
+            enqueueWorkCloudKitIfNeeded(id: record.id)
+        }
+        for id in previous.keys where !currentIDs.contains(id) {
+            enqueueWorkCloudKitIfNeeded(id: id, deleted: true)
+        }
+    }
+
+    private static func cloudKitJSONEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    private static func cloudKitJSONDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    /// Gardens as CloudKit payloads (ISO8601 JSON, same keys as `Gardens.json`).
+    func cloudKitGardenPayloadsForUpload() -> [LibraryCloudGardenPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return gardens.compactMap { garden in
+            guard let data = try? encoder.encode(garden) else { return nil }
+            return LibraryCloudGardenPayload(
+                gardenID: garden.id,
+                modifiedAt: garden.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// Locations as CloudKit payloads (ISO8601 JSON, same keys as Mac `LocationReference`).
+    func cloudKitLocationPayloadsForUpload() -> [LibraryCloudLocationPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return locations.compactMap { location in
+            guard let data = try? encoder.encode(location) else { return nil }
+            return LibraryCloudLocationPayload(
+                locationID: location.id,
+                modifiedAt: location.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// Tree Projects as CloudKit payloads (ISO8601 JSON, same keys as Mac `Projects.json`).
+    func cloudKitTreeProjectPayloadsForUpload() -> [LibraryCloudTreeProjectPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return treeProjects.compactMap { project in
+            guard let data = try? encoder.encode(project) else { return nil }
+            return LibraryCloudTreeProjectPayload(
+                projectID: project.id,
+                modifiedAt: project.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge Tree Project records from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitTreeProjectPayloads(_ payloads: [LibraryCloudTreeProjectPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = treeProjects.firstIndex(where: { $0.id == payload.projectID }) {
+                    treeProjects.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(TreeProject.self, from: data)
+            else { continue }
+            if let index = treeProjects.firstIndex(where: { $0.id == remote.id }) {
+                let local = treeProjects[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                treeProjects[index] = remote
+                changed = true
+            } else {
+                treeProjects.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Care Tasks as CloudKit payloads (ISO8601 JSON, same keys as Mac `Tasks.json`).
+    func cloudKitCareTaskPayloadsForUpload() -> [LibraryCloudCareTaskPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return careTasks.compactMap { task in
+            guard let data = try? encoder.encode(task) else { return nil }
+            return LibraryCloudCareTaskPayload(
+                taskID: task.id,
+                modifiedAt: task.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge Care Task records from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitCareTaskPayloads(_ payloads: [LibraryCloudCareTaskPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = careTasks.firstIndex(where: { $0.id == payload.taskID }) {
+                    careTasks.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(CareTask.self, from: data)
+            else { continue }
+            if let index = careTasks.firstIndex(where: { $0.id == remote.id }) {
+                let local = careTasks[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                careTasks[index] = remote
+                changed = true
+            } else {
+                careTasks.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+        refreshTodayTasksNotification()
+    }
+
+    /// Care Schedules as CloudKit payloads (ISO8601 JSON, same keys as Mac `Schedules.json`).
+    func cloudKitCareSchedulePayloadsForUpload() -> [LibraryCloudCareSchedulePayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return careSchedules.compactMap { schedule in
+            guard let data = try? encoder.encode(schedule) else { return nil }
+            return LibraryCloudCareSchedulePayload(
+                scheduleID: schedule.id,
+                modifiedAt: schedule.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge Care Schedule records from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitCareSchedulePayloads(_ payloads: [LibraryCloudCareSchedulePayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = careSchedules.firstIndex(where: { $0.id == payload.scheduleID }) {
+                    careSchedules.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(CareSchedule.self, from: data)
+            else { continue }
+            if let index = careSchedules.firstIndex(where: { $0.id == remote.id }) {
+                let local = careSchedules[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                careSchedules[index] = remote
+                changed = true
+            } else {
+                careSchedules.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+        refreshTodayTasksNotification()
+    }
+
+    /// Manual Collections + Favorite Trees as CloudKit payloads (ISO8601 JSON, same keys as Mac `Collections.json`).
+    func cloudKitCollectionPayloadsForUpload() -> [LibraryCloudCollectionPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return collections.filter(\.syncsViaCloudKit).compactMap { collection in
+            guard let data = try? encoder.encode(collection) else { return nil }
+            return LibraryCloudCollectionPayload(
+                collectionID: collection.id,
+                modifiedAt: collection.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge Manual Collections + Favorite Trees from CloudKit (last write wins on `modifiedDate`).
+    /// Other system Smart Collections are never touched, and system IDs are never deleted.
+    func applyCloudKitCollectionPayloads(_ payloads: [LibraryCloudCollectionPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                guard !SystemSmartCollections.ids.contains(payload.collectionID),
+                      let index = collections.firstIndex(where: { $0.id == payload.collectionID }),
+                      collections[index].isManual
+                else { continue }
+                collections.remove(at: index)
+                changed = true
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(Collection.self, from: data),
+                  remote.syncsViaCloudKit
+            else { continue }
+            if let index = collections.firstIndex(where: { $0.id == remote.id }) {
+                guard let merged = Collection.cloudKitMerge(local: collections[index], remote: remote) else {
+                    continue
+                }
+                collections[index] = merged
+                changed = true
+            } else {
+                collections.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        ensureSystemSmartCollections()
+        persistAll()
+    }
+
+    /// Yamadori trips as CloudKit payloads (ISO8601 JSON, same keys as Mac `Yamadori.json`).
+    func cloudKitYamadoriPayloadsForUpload() -> [LibraryCloudYamadoriPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return yamadoriTrips.compactMap { trip in
+            guard let data = try? encoder.encode(trip) else { return nil }
+            return LibraryCloudYamadoriPayload(
+                yamadoriID: trip.id,
+                modifiedAt: trip.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge Yamadori trips from CloudKit (last write wins on `modifiedDate`).
+    /// A deleted trip drops its local Finds (same as Mac); the originating device sends those Find deletes too.
+    func applyCloudKitYamadoriPayloads(_ payloads: [LibraryCloudYamadoriPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = yamadoriTrips.firstIndex(where: { $0.id == payload.yamadoriID }) {
+                    yamadoriTrips.remove(at: index)
+                    yamadoriFinds.removeAll { $0.yamadoriID == payload.yamadoriID }
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(Yamadori.self, from: data)
+            else { continue }
+            if let index = yamadoriTrips.firstIndex(where: { $0.id == remote.id }) {
+                let local = yamadoriTrips[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                yamadoriTrips[index] = remote
+                changed = true
+            } else {
+                yamadoriTrips.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Yamadori Finds as CloudKit payloads (ISO8601 JSON, same keys as Mac `Yamadori.json`).
+    func cloudKitYamadoriFindPayloadsForUpload() -> [LibraryCloudYamadoriFindPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return yamadoriFinds.compactMap { find in
+            guard let data = try? encoder.encode(find) else { return nil }
+            return LibraryCloudYamadoriFindPayload(
+                findID: find.id,
+                modifiedAt: find.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge Yamadori Finds from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitYamadoriFindPayloads(_ payloads: [LibraryCloudYamadoriFindPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = yamadoriFinds.firstIndex(where: { $0.id == payload.findID }) {
+                    yamadoriFinds.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(YamadoriFind.self, from: data)
+            else { continue }
+            if let index = yamadoriFinds.firstIndex(where: { $0.id == remote.id }) {
+                let local = yamadoriFinds[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                yamadoriFinds[index] = remote
+                changed = true
+            } else {
+                yamadoriFinds.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Seed batches as CloudKit payloads (ISO8601 JSON; LWW on `updatedAt`).
+    func cloudKitSeedBatchPayloadsForUpload() -> [LibraryCloudSeedBatchPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return seedBatches.compactMap { batch in
+            guard let data = try? encoder.encode(batch) else { return nil }
+            return LibraryCloudSeedBatchPayload(
+                seedBatchID: batch.id,
+                modifiedAt: batch.updatedAt,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge SeedBatches from CloudKit (last write wins on `updatedAt`).
+    func applyCloudKitSeedBatchPayloads(_ payloads: [LibraryCloudSeedBatchPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = seedBatches.firstIndex(where: { $0.id == payload.seedBatchID }) {
+                    seedBatches.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(SeedBatch.self, from: data)
+            else { continue }
+            if let index = seedBatches.firstIndex(where: { $0.id == remote.id }) {
+                let local = seedBatches[index]
+                guard remote.updatedAt >= local.updatedAt else { continue }
+                var comparable = remote
+                comparable.updatedAt = local.updatedAt
+                if comparable == local { continue }
+                seedBatches[index] = remote
+                changed = true
+            } else {
+                seedBatches.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Nursery projects as CloudKit payloads (ISO8601 JSON; LWW on `updatedAt`).
+    func cloudKitNurseryProjectPayloadsForUpload() -> [LibraryCloudNurseryProjectPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return nurseryPropagationProjects.compactMap { project in
+            guard let data = try? encoder.encode(project) else { return nil }
+            return LibraryCloudNurseryProjectPayload(
+                nurseryProjectID: project.id,
+                modifiedAt: project.updatedAt,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge NurseryPropagationProjects from CloudKit (last write wins on `updatedAt`).
+    func applyCloudKitNurseryProjectPayloads(_ payloads: [LibraryCloudNurseryProjectPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = nurseryPropagationProjects.firstIndex(where: { $0.id == payload.nurseryProjectID }) {
+                    nurseryPropagationProjects.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(NurseryPropagationProject.self, from: data)
+            else { continue }
+            if let index = nurseryPropagationProjects.firstIndex(where: { $0.id == remote.id }) {
+                let local = nurseryPropagationProjects[index]
+                guard remote.updatedAt >= local.updatedAt else { continue }
+                var comparable = remote
+                comparable.updatedAt = local.updatedAt
+                if comparable == local { continue }
+                nurseryPropagationProjects[index] = remote
+                changed = true
+            } else {
+                nurseryPropagationProjects.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Journal entries as CloudKit payloads (ISO8601 JSON; LWW on `modifiedDate`).
+    func cloudKitJournalEntryPayloadsForUpload() -> [LibraryCloudJournalEntryPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return journalEntries.compactMap { entry in
+            guard let data = try? encoder.encode(entry) else { return nil }
+            return LibraryCloudJournalEntryPayload(
+                journalEntryID: entry.id,
+                modifiedAt: entry.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge Journal entries from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitJournalEntryPayloads(_ payloads: [LibraryCloudJournalEntryPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = journalEntries.firstIndex(where: { $0.id == payload.journalEntryID }) {
+                    journalEntries.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(JournalEntry.self, from: data)
+            else { continue }
+            if let index = journalEntries.firstIndex(where: { $0.id == remote.id }) {
+                let local = journalEntries[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                journalEntries[index] = remote
+                changed = true
+            } else {
+                journalEntries.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Soil stock as CloudKit payloads (ISO8601 JSON; LWW on `updatedAt`).
+    func cloudKitSoilStockPayloadsForUpload() -> [LibraryCloudSoilStockPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return soilStockItems.compactMap { item in
+            guard let data = try? encoder.encode(item) else { return nil }
+            return LibraryCloudSoilStockPayload(
+                soilStockID: item.id,
+                modifiedAt: item.updatedAt,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge SoilStockItem from CloudKit (last write wins on `updatedAt`).
+    func applyCloudKitSoilStockPayloads(_ payloads: [LibraryCloudSoilStockPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = soilStockItems.firstIndex(where: { $0.id == payload.soilStockID }) {
+                    soilStockItems.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(SoilStockItem.self, from: data)
+            else { continue }
+            if let index = soilStockItems.firstIndex(where: { $0.id == remote.id }) {
+                let local = soilStockItems[index]
+                guard remote.updatedAt >= local.updatedAt else { continue }
+                var comparable = remote
+                comparable.updatedAt = local.updatedAt
+                if comparable == local { continue }
+                soilStockItems[index] = remote
+                changed = true
+            } else {
+                soilStockItems.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Soil mixes as CloudKit payloads (ISO8601 JSON; LWW on `modifiedDate`).
+    func cloudKitSoilMixPayloadsForUpload() -> [LibraryCloudSoilMixPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return soilMixes.compactMap { mix in
+            guard let data = try? encoder.encode(mix) else { return nil }
+            return LibraryCloudSoilMixPayload(
+                soilMixID: mix.id,
+                modifiedAt: mix.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge SoilMix from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitSoilMixPayloads(_ payloads: [LibraryCloudSoilMixPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = soilMixes.firstIndex(where: { $0.id == payload.soilMixID }) {
+                    soilMixes.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(SoilMix.self, from: data)
+            else { continue }
+            if let index = soilMixes.firstIndex(where: { $0.id == remote.id }) {
+                let local = soilMixes[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                soilMixes[index] = remote
+                changed = true
+            } else {
+                soilMixes.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Pots as CloudKit payloads (ISO8601 JSON, same keys as Mac `Pots.json`).
+    func cloudKitPotPayloadsForUpload() -> [LibraryCloudPotPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return pots.compactMap { pot in
+            do {
+                let data = try encoder.encode(pot)
+                return LibraryCloudPotPayload(
+                    potID: pot.id,
+                    modifiedAt: pot.modifiedDate,
+                    deleted: false,
+                    jsonData: data
+                )
+            } catch {
+                print("CloudKit pot encode failed id=\(pot.id) name=\(pot.name): \(error)")
+                return nil
+            }
+        }
+    }
+
+    /// Bumps every pot `modifiedDate` before a one-shot CloudKit resync upload.
+    func bumpAllPotModifiedDatesForCloudResync() {
+        let now = Date.now
+        guard !pots.isEmpty else { return }
+        for index in pots.indices {
+            pots[index].modifiedDate = now
+        }
+        persistAll()
+    }
+
+    /// P1 — merge Pots from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitPotPayloads(_ payloads: [LibraryCloudPotPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        let obsolete = LibraryCloudKitSchema.obsoletePotIDs
+        var changed = false
+        for payload in payloads {
+            if payload.deleted || obsolete.contains(payload.potID) {
+                if let index = pots.firstIndex(where: { $0.id == payload.potID }) {
+                    pots.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(Pot.self, from: data)
+            else { continue }
+            if obsolete.contains(remote.id) { continue }
+            if let index = pots.firstIndex(where: { $0.id == remote.id }) {
+                let local = pots[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                pots[index] = remote
+                changed = true
+            } else {
+                pots.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// Work records as CloudKit payloads (ISO8601 JSON, same keys as Mac `Work.json`).
+    func cloudKitWorkPayloadsForUpload() -> [LibraryCloudWorkPayload] {
+        let encoder = Self.cloudKitJSONEncoder()
+        return workRecords.compactMap { record in
+            guard let data = try? encoder.encode(record) else { return nil }
+            return LibraryCloudWorkPayload(
+                workID: record.id,
+                modifiedAt: record.modifiedDate,
+                deleted: false,
+                jsonData: data
+            )
+        }
+    }
+
+    /// P1 — merge Work records from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitWorkPayloads(_ payloads: [LibraryCloudWorkPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = workRecords.firstIndex(where: { $0.id == payload.workID }) {
+                    workRecords.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(WorkRecord.self, from: data)
+            else { continue }
+            if let index = workRecords.firstIndex(where: { $0.id == remote.id }) {
+                let local = workRecords[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                workRecords[index] = remote
+                changed = true
+            } else {
+                workRecords.insert(remote, at: 0)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// P1 — merge Garden records from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitGardenPayloads(_ payloads: [LibraryCloudGardenPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                // Never remove the last Garden.
+                if gardens.count > 1, let index = gardens.firstIndex(where: { $0.id == payload.gardenID }) {
+                    gardens.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(Garden.self, from: data)
+            else { continue }
+            if let index = gardens.firstIndex(where: { $0.id == remote.id }) {
+                let local = gardens[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                gardens[index] = remote
+                changed = true
+            } else {
+                gardens.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        resolveDefaultGardenAfterCloudKitMerge()
+        ensureOneDefaultGarden()
+        persistAll()
+        syncSpeciesCare()
+    }
+
+    /// Two devices may each mark a different Garden default — keep the most recently edited one.
+    private func resolveDefaultGardenAfterCloudKitMerge() {
+        let defaults = gardens.filter(\.isDefault)
+        guard defaults.count > 1 else { return }
+        let winner = defaults.max { lhs, rhs in
+            if lhs.modifiedDate != rhs.modifiedDate { return lhs.modifiedDate < rhs.modifiedDate }
+            return lhs.id.uuidString > rhs.id.uuidString
+        }
+        guard let winner else { return }
+        applyDefaultGarden(id: winner.id)
+    }
+
+    /// P1 — merge Location records from CloudKit (last write wins on `modifiedDate`).
+    func applyCloudKitLocationPayloads(_ payloads: [LibraryCloudLocationPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = Self.cloudKitJSONDecoder()
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                if let index = locations.firstIndex(where: { $0.id == payload.locationID }) {
+                    locations.remove(at: index)
+                    changed = true
+                }
+                continue
+            }
+            guard let data = payload.jsonData,
+                  let remote = try? decoder.decode(Location.self, from: data)
+            else { continue }
+            if let index = locations.firstIndex(where: { $0.id == remote.id }) {
+                let local = locations[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                locations[index] = remote
+                changed = true
+            } else {
+                locations.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        persistAll()
+    }
+
+    /// P1 — merge Image catalog + Thumbnail bytes from CloudKit.
+    func applyCloudKitImagePayloads(_ payloads: [LibraryCloudImagePayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                discardImageAsset(id: payload.imageID, enqueueCloudKit: false)
+                changed = true
+                continue
+            }
+            if let jpeg = payload.thumbnailJPEG, !jpeg.isEmpty {
+                MobileLocalDerivativeStore.save(id: payload.imageID, kind: .thumbnail, data: jpeg)
+                MobileImageThumbnail.seedCache(imageID: payload.imageID, data: jpeg)
+                if let store, !store.isICloudDrive {
+                    try? store.saveImageData(
+                        jpeg,
+                        relativePath: MobileImageDerivativeKind.thumbnail.relativePath(id: payload.imageID)
+                    )
+                }
+                changed = true
+            }
+            guard let json = payload.jsonData,
+                  let remote = try? decoder.decode(ImageAsset.self, from: json)
+            else { continue }
+            if let local = imageAssets[remote.id], remote.modifiedDate < local.modifiedDate {
+                continue
+            }
+            imageAssets[remote.id] = remote
+            changed = true
+        }
+        guard changed else { return }
+        if let store {
+            try? persistImageCatalogIfSafe(store)
+        }
+        imageRevision += 1
+        NotificationCenter.default.post(name: Self.missingImageRetry, object: nil)
+    }
+
+    /// P1 — merge Preview JPEG bytes from CloudKit.
+    func applyCloudKitPreviewPayloads(_ payloads: [LibraryCloudPreviewPayload]) {
+        guard !payloads.isEmpty else { return }
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        var changed = false
+        for payload in payloads {
+            if payload.deleted {
+                try? FileManager.default.removeItem(
+                    at: MobileLocalDerivativeStore.fileURL(id: payload.imageID, kind: .preview)
+                )
+                if let store, !store.isICloudDrive {
+                    try? store.deleteImageData(
+                        relativePath: MobileImageDerivativeKind.preview.relativePath(id: payload.imageID)
+                    )
+                }
+                changed = true
+                continue
+            }
+            guard let jpeg = payload.previewJPEG, !jpeg.isEmpty else { continue }
+            MobileLocalDerivativeStore.save(id: payload.imageID, kind: .preview, data: jpeg)
+            MobileImageThumbnail.seedCache(imageID: payload.imageID, data: jpeg)
+            // List prefers Thumbnail — build one when CloudKit only sent Preview.
+            if !MobileLocalDerivativeStore.exists(id: payload.imageID, kind: .thumbnail),
+               let thumb = MobileImageDerivativeEncoder.jpegData(from: jpeg, kind: .thumbnail) {
+                MobileLocalDerivativeStore.save(id: payload.imageID, kind: .thumbnail, data: thumb)
+                MobileImageThumbnail.seedCache(imageID: payload.imageID, data: thumb)
+            }
+            if let store, !store.isICloudDrive {
+                try? store.saveImageData(
+                    jpeg,
+                    relativePath: MobileImageDerivativeKind.preview.relativePath(id: payload.imageID)
+                )
+            }
+            changed = true
+        }
+        guard changed else { return }
+        imageRevision += 1
+        NotificationCenter.default.post(name: Self.missingImageRetry, object: nil)
+    }
+
+    func cloudKitImageIDsForUpload() -> [UUID] {
+        let treePhotoIDs = Set(trees.flatMap(\.imageIDs))
+        var ordered: [UUID] = []
+        var seen = Set<UUID>()
+        for tree in trees {
+            if let primary = tree.primaryImageID, seen.insert(primary).inserted {
+                ordered.append(primary)
+            }
+        }
+        for id in treePhotoIDs where seen.insert(id).inserted {
+            ordered.append(id)
+        }
+        for id in imageAssets.keys where seen.insert(id).inserted {
+            ordered.append(id)
+        }
+        return ordered
+    }
+
+    func cloudKitImagePayload(for imageID: UUID) -> LibraryCloudImagePayload? {
+        guard let asset = imageAssets[imageID] else { return nil }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let json = try? encoder.encode(asset)
+        let thumb = MobileLocalDerivativeStore.load(id: imageID, kind: .thumbnail)
+            ?? (store.flatMap { store in
+                store.residentImageData(
+                    relativePath: MobileImageDerivativeKind.thumbnail.relativePath(id: imageID)
+                )
+            })
+        return LibraryCloudImagePayload(
+            imageID: imageID,
+            modifiedAt: asset.modifiedDate,
+            deleted: false,
+            jsonData: json,
+            thumbnailJPEG: thumb
+        )
+    }
+
+    func cloudKitPreviewJPEG(for imageID: UUID) -> Data? {
+        if let data = MobileLocalDerivativeStore.load(id: imageID, kind: .preview), !data.isEmpty {
+            return data
+        }
+        if let store,
+           let data = store.residentImageData(
+            relativePath: MobileImageDerivativeKind.preview.relativePath(id: imageID)
+           ),
+           !data.isEmpty {
+            return data
+        }
+        return nil
+    }
+
+    func fetchCloudKitChangesNow() async {
+        await cloudSyncEngine?.fetchNow()
     }
 
     private func scheduleImmediateCloudCatalogPull() {
@@ -174,11 +1474,75 @@ final class DemoLibrary: @unchecked Sendable {
 
     private func startMissingImageRetries() {
         guard store != nil, missingImageRetryTimer == nil else { return }
-        let timer = Timer(timeInterval: 10 * 60, repeats: true) { [weak self] _ in
-            self?.retryMissingImages()
+        // CloudDocs often needs repeated nudges — 10 minutes left every list blank.
+        let timer = Timer(timeInterval: 12, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if !self.pendingImagePaths.isEmpty || self.store?.isICloudDrive == true {
+                self.retryMissingImages()
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         missingImageRetryTimer = timer
+    }
+
+    /// After trees land: list Images folders and request every thumbnail/preview the list needs.
+    /// Metadata query alone is too slow / incomplete on a cold iPhone.
+    private func hydrateTreePhotosFromCloud() {
+        guard let store, store.isICloudDrive else { return }
+        var ids = Set<UUID>()
+        for tree in trees {
+            if let primary = tree.primaryImageID { ids.insert(primary) }
+            ids.formUnion(tree.imageIDs)
+        }
+        for assetID in imageAssets.keys {
+            ids.insert(assetID)
+        }
+        guard !ids.isEmpty else { return }
+
+        let root = store.rootURL
+        let idList = Array(ids)
+        Task.detached(priority: .utility) { [weak self] in
+            CloudDownload.requestLibraryMaterialize(
+                libraryRoot: root,
+                includeOriginals: LibraryCloudSyncEngine.keepFullOriginalsOnPhone
+            )
+            CloudDownload.requestFolders(
+                under: root,
+                relativeFolders: [
+                    "Images",
+                    MobileLibraryPackageLayout.imagesThumbnails,
+                    MobileLibraryPackageLayout.imagesPreviews,
+                    MobileLibraryPackageLayout.imagesOriginals
+                ]
+            )
+            for folder in [
+                MobileLibraryPackageLayout.imagesThumbnails,
+                MobileLibraryPackageLayout.imagesPreviews,
+                MobileLibraryPackageLayout.imagesOriginals
+            ] {
+                _ = try? FileManager.default.contentsOfDirectory(
+                    atPath: root.appendingPathComponent(folder, isDirectory: true).path
+                )
+            }
+
+            var paths: [String] = []
+            paths.reserveCapacity(idList.count * 4)
+            for id in idList {
+                paths.append(MobileImageDerivativeKind.thumbnail.relativePath(id: id))
+                paths.append(MobileImageDerivativeKind.preview.relativePath(id: id))
+                paths.append(ImageAsset.originalsRelativePath(id: id, fileExtension: "jpeg"))
+                paths.append(ImageAsset.originalsRelativePath(id: id, fileExtension: "jpg"))
+            }
+            for path in paths {
+                CloudDownload.forceRequest(root.appendingPathComponent(path, isDirectory: false))
+            }
+            print("Bonsai World: hydrating \(idList.count) photos (\(paths.count) download requests)")
+            await MainActor.run {
+                guard let self else { return }
+                self.pendingImagePaths.formUnion(paths)
+                self.retryMissingImages()
+            }
+        }
     }
 
     /// In-memory only (previews / isolated fixtures). Does not touch disk.
@@ -198,11 +1562,16 @@ final class DemoLibrary: @unchecked Sendable {
         self.yamadoriTrips = []
         self.yamadoriFinds = []
         self.seedBatches = []
+        self.journalEntries = []
+        self.soilStockItems = []
+        self.soilStockPreferences = SoilInventoryPreferences()
         self.soilMixes = []
         self.referenceCatalog = .seededFromPreview()
         self.inventoryStock = []
         self.pots = []
+        self.displayTables = []
         self.nurseryPropagationProjects = []
+        self.treeProjects = []
         self.potBrands = PotBrandPreviewData.all
         self.potMakers = PotBrandPreviewData.makers
         self.potBrandsSeedVersion = PotBrandPreviewData.seedVersion
@@ -251,15 +1620,11 @@ final class DemoLibrary: @unchecked Sendable {
             }
     }
 
-    /// Trees graduated from Yamadori (Find Transferred).
+    /// Mac Transferred Trees: in care, source Yamadori, not nursery.
+    /// The Tree record is enough — CloudKit does not sync the Find.
     var transferredYamadoriTrees: [Tree] {
-        let ids = Set(
-            yamadoriFinds
-                .filter { $0.status == .transferred }
-                .compactMap(\.linkedTreeID)
-        )
-        return trees
-            .filter { ids.contains($0.id) && $0.isInCare && !$0.yamadoriNursery }
+        trees
+            .filter { $0.isInCare && !$0.yamadoriNursery && $0.sourceYamadoriID != nil }
             .sorted {
                 MobileTreePresentation.title(for: $0)
                     .localizedStandardCompare(MobileTreePresentation.title(for: $1)) == .orderedAscending
@@ -291,6 +1656,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         collections.append(collection)
         persistAll()
+        enqueueCollectionCloudKitIfNeeded(id: collection.id)
         return collection
     }
 
@@ -301,7 +1667,9 @@ final class DemoLibrary: @unchecked Sendable {
         guard !trimmedName.isEmpty else { return }
         collections[index].name = trimmedName
         collections[index].description = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        collections[index].modifiedDate = .now
         persistAll()
+        enqueueCollectionCloudKitIfNeeded(id: id)
     }
 
     /// Adds membership only — does not create or delete the Tree.
@@ -311,7 +1679,9 @@ final class DemoLibrary: @unchecked Sendable {
         guard tree(id: treeID) != nil else { return }
         guard !collections[index].treeIDs.contains(treeID) else { return }
         collections[index].treeIDs.append(treeID)
+        collections[index].modifiedDate = .now
         persistAll()
+        enqueueCollectionCloudKitIfNeeded(id: collectionID)
     }
 
     /// Removes membership only — the Tree remains in the library.
@@ -320,7 +1690,9 @@ final class DemoLibrary: @unchecked Sendable {
         guard collections[index].isManual else { return }
         guard collections[index].treeIDs.contains(treeID) else { return }
         collections[index].treeIDs.removeAll { $0 == treeID }
+        collections[index].modifiedDate = .now
         persistAll()
+        enqueueCollectionCloudKitIfNeeded(id: collectionID)
     }
 
     /// Deletes a Manual Collection. Trees stay in the library.
@@ -329,6 +1701,7 @@ final class DemoLibrary: @unchecked Sendable {
         guard collections[index].isManual else { return }
         collections.remove(at: index)
         persistAll()
+        enqueueCollectionCloudKitIfNeeded(id: id, deleted: true)
     }
 
     /// Test helper — persist a Collection catalog change through the store.
@@ -378,7 +1751,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
     }
 
-    /// Creates a Garden. Map fields stay empty.
+    /// Creates a Garden. Optional map pin is stored locally (iPhone-only works without sync).
     @discardableResult
     func addGarden(
         name: String,
@@ -388,7 +1761,9 @@ final class DemoLibrary: @unchecked Sendable {
         city: String = "",
         country: String = "",
         hemisphere: GardenHemisphere? = nil,
-        season: GardenSeason? = nil
+        season: GardenSeason? = nil,
+        latitude: Double? = nil,
+        longitude: Double? = nil
     ) -> Garden? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }
@@ -400,7 +1775,10 @@ final class DemoLibrary: @unchecked Sendable {
             country: country.trimmingCharacters(in: .whitespacesAndNewlines),
             hemisphere: hemisphere,
             season: season,
-            isDefault: isDefault || gardens.isEmpty
+            latitude: latitude,
+            longitude: longitude,
+            isDefault: isDefault || gardens.isEmpty,
+            modifiedDate: .now
         )
         gardens.append(garden)
         if garden.isDefault {
@@ -409,6 +1787,7 @@ final class DemoLibrary: @unchecked Sendable {
             ensureOneDefaultGarden()
         }
         persistAll()
+        enqueueGardenCloudKitIfNeeded(id: garden.id, deleted: false)
         return gardens.first { $0.id == garden.id }
     }
 
@@ -445,6 +1824,7 @@ final class DemoLibrary: @unchecked Sendable {
             gardens[index].latitude = latitude
             gardens[index].longitude = longitude
         }
+        gardens[index].modifiedDate = .now
         if isDefault {
             applyDefaultGarden(id: id)
         } else {
@@ -452,6 +1832,7 @@ final class DemoLibrary: @unchecked Sendable {
             ensureOneDefaultGarden()
         }
         persistAll()
+        enqueueGardenCloudKitIfNeeded(id: id, deleted: false)
         if includeClimate {
             syncSpeciesCare()
         }
@@ -469,6 +1850,7 @@ final class DemoLibrary: @unchecked Sendable {
             ensureOneDefaultGarden()
         }
         persistAll()
+        enqueueGardenCloudKitIfNeeded(id: id, deleted: true)
     }
 
     private func applyDefaultGarden(id: UUID) {
@@ -507,6 +1889,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         locations.append(location)
         persistAll()
+        enqueueLocationCloudKitIfNeeded(id: location.id, deleted: false)
         return location
     }
 
@@ -519,7 +1902,8 @@ final class DemoLibrary: @unchecked Sendable {
         gardenID: UUID,
         locationTypeID: UUID,
         geographicPosition: GeographicPosition? = nil,
-        environmentSetting: LocationEnvironmentSetting? = nil
+        environmentSetting: LocationEnvironmentSetting? = nil,
+        environment: LocationEnvironmentProfile? = nil
     ) {
         guard let index = locations.firstIndex(where: { $0.id == id }) else { return }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -530,8 +1914,14 @@ final class DemoLibrary: @unchecked Sendable {
         locations[index].gardenID = gardenID
         locations[index].locationTypeID = locationTypeID
         locations[index].geographicPosition = geographicPosition
-        locations[index].environment.setting = environmentSetting
+        if let environment {
+            locations[index].environment = environment
+        } else {
+            locations[index].environment.setting = environmentSetting
+        }
+        locations[index].modifiedDate = .now
         persistAll()
+        enqueueLocationCloudKitIfNeeded(id: id, deleted: false)
     }
 
     /// Deletes a Location. Trees stay in the library; locationID is unchanged.
@@ -539,13 +1929,16 @@ final class DemoLibrary: @unchecked Sendable {
         guard locations.contains(where: { $0.id == id }) else { return }
         locations.removeAll { $0.id == id }
         persistAll()
+        enqueueLocationCloudKitIfNeeded(id: id, deleted: true)
     }
 
     /// Marks (or clears) greenhouse spring heat / vent check year on a Location.
     func setGreenhouseSpringCheckYear(id: UUID, year: Int?) {
         guard let index = locations.firstIndex(where: { $0.id == id }) else { return }
         locations[index].greenhouseSpringCheckYear = year
+        locations[index].modifiedDate = .now
         persistAll()
+        enqueueLocationCloudKitIfNeeded(id: id, deleted: false)
     }
 
     func trees(at locationID: UUID) -> [Tree] {
@@ -564,34 +1957,31 @@ final class DemoLibrary: @unchecked Sendable {
         waitingForICloudLibrary && (trees.isEmpty || Self.isDemoSampleCatalog(trees))
     }
 
-    /// Candidate relative paths for display. Lists: Thumbnail only.
-    /// Hero (`includeOriginal`): preferred derivative → Original. No disk I/O —
+    /// Candidate relative paths for display, same order as Mac: preferred derivative →
+    /// other derivative → Original. Works without a Catalog.json row. No disk I/O —
     /// safe on the main thread. Callers must resolve residency off the main actor.
     func imageDisplayCandidates(
         for imageID: UUID?,
-        preferredMaxPixel: CGFloat = 512,
-        includeOriginal: Bool = true
+        preferredMaxPixel: CGFloat = 512
     ) -> (root: URL, paths: [String])? {
         guard let imageID, let store else { return nil }
         let preferred = MobileImageDerivativeKind.preferred(forMaxPixel: preferredMaxPixel)
-        if !includeOriginal {
-            // List / grid / thumbnail — never fall through to Preview (~800 KB) or Original.
-            return (store.rootURL, [MobileImageDerivativeKind.thumbnail.relativePath(id: imageID)])
-        }
-        let originalPath = imageAssets[imageID]?.relativePath
-            ?? (trees.contains { $0.imageIDs.contains(imageID) }
-                ? ImageAsset.originalsRelativePath(id: imageID, fileExtension: "jpg")
-                : nil)
-        guard let originalPath else { return nil }
         let fallback: MobileImageDerivativeKind = preferred == .thumbnail ? .preview : .thumbnail
         return (
             store.rootURL,
-            [
-                preferred.relativePath(id: imageID),
-                fallback.relativePath(id: imageID),
-                originalPath
-            ]
+            [preferred.relativePath(id: imageID), fallback.relativePath(id: imageID)]
+                + originalCandidatePaths(for: imageID)
         )
+    }
+
+    /// Catalog path when known; otherwise the extensions Mac writes (mostly `.jpeg`).
+    private func originalCandidatePaths(for imageID: UUID) -> [String] {
+        if let path = imageAssets[imageID]?.relativePath {
+            return [path]
+        }
+        return ["jpeg", "jpg", "png"].map {
+            ImageAsset.originalsRelativePath(id: imageID, fileExtension: $0)
+        }
     }
 
     /// Remember a path that failed to load so the refresh timer can promote it later.
@@ -615,16 +2005,34 @@ final class DemoLibrary: @unchecked Sendable {
         return nil
     }
 
+    /// Original bytes when resident. Otherwise asks iCloud for the Original and returns the
+    /// best resident Preview / Thumbnail (not cached, so the Original replaces it later).
     func jpegData(for imageID: UUID?) -> Data? {
         guard let imageID else { return nil }
         if let cached = imageJPEGData[imageID] { return cached }
-        guard let relativePath = imageAssets[imageID]?.relativePath else { return nil }
-        guard let data = store?.residentImageData(relativePath: relativePath), !data.isEmpty else {
-            pendingImagePaths.insert(relativePath)
-            return nil
+        if let data = MobileLocalDerivativeStore.load(id: imageID, kind: .preview), !data.isEmpty {
+            return data
         }
-        rememberJPEG(imageID, data: data)
-        return data
+        if let data = MobileLocalDerivativeStore.load(id: imageID, kind: .thumbnail), !data.isEmpty {
+            return data
+        }
+        guard let store else { return nil }
+        let originals = originalCandidatePaths(for: imageID)
+        for relativePath in originals {
+            if let data = store.residentImageData(relativePath: relativePath), !data.isEmpty {
+                rememberJPEG(imageID, data: data)
+                return data
+            }
+        }
+        pendingImagePaths.formUnion(originals)
+        for kind in [MobileImageDerivativeKind.preview, .thumbnail] {
+            let relativePath = kind.relativePath(id: imageID)
+            if let data = store.residentImageData(relativePath: relativePath), !data.isEmpty {
+                return data
+            }
+            pendingImagePaths.insert(relativePath)
+        }
+        return nil
     }
 
     func asset(id: UUID) -> ImageAsset? {
@@ -821,6 +2229,7 @@ final class DemoLibrary: @unchecked Sendable {
             trees[index].modifiedDate = .now
         }
         persistAll()
+        enqueueWorkCloudKitIfNeeded(id: record.id)
         if repotting {
             syncAutoRepottingSchedule(for: treeID)
             persistAll()
@@ -932,6 +2341,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         careTasks.append(task)
         persistAll()
+        enqueueCareTaskCloudKitIfNeeded(id: task.id)
         refreshTodayTasksNotification()
         return careTasks.first { $0.id == task.id }
     }
@@ -962,6 +2372,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         careSchedules.append(schedule)
         persistAll()
+        enqueueCareScheduleCloudKitIfNeeded(id: schedule.id)
         refreshTodayTasksNotification()
         return schedule
     }
@@ -1156,6 +2567,8 @@ final class DemoLibrary: @unchecked Sendable {
             trees[treeIndex].modifiedDate = .now
         }
         persistAll()
+        enqueueWorkCloudKitIfNeeded(id: record.id)
+        enqueueCareTaskCloudKitIfNeeded(id: id)
         refreshTodayTasksNotification()
         return record
     }
@@ -1188,6 +2601,7 @@ final class DemoLibrary: @unchecked Sendable {
                 careSchedules[index].plannedPotByTreeID.removeValue(forKey: treeID)
                 careSchedules[index].modifiedDate = .now
                 persistAll()
+                enqueueCareScheduleCloudKitIfNeeded(id: scheduleID)
             }
         }
         clearSchedulePostpone(scheduleID: scheduleID, treeID: treeID)
@@ -1209,6 +2623,7 @@ final class DemoLibrary: @unchecked Sendable {
         careTasks[index].resultingWorkRecordID = resultingWorkRecordID
         careTasks[index].modifiedDate = .now
         persistAll()
+        enqueueCareTaskCloudKitIfNeeded(id: id)
         refreshTodayTasksNotification()
     }
 
@@ -1219,6 +2634,7 @@ final class DemoLibrary: @unchecked Sendable {
         careTasks[index].dueDate = Calendar.current.startOfDay(for: date)
         careTasks[index].modifiedDate = .now
         persistAll()
+        enqueueCareTaskCloudKitIfNeeded(id: id)
         refreshTodayTasksNotification()
     }
 
@@ -1233,6 +2649,7 @@ final class DemoLibrary: @unchecked Sendable {
             careSchedules[index].postponedDueByTreeID[item.treeID] = due
             careSchedules[index].modifiedDate = .now
             persistAll()
+            enqueueCareScheduleCloudKitIfNeeded(id: scheduleID)
             refreshTodayTasksNotification()
         }
     }
@@ -1242,6 +2659,7 @@ final class DemoLibrary: @unchecked Sendable {
         guard careSchedules[index].postponedDueByTreeID.removeValue(forKey: treeID) != nil else { return }
         careSchedules[index].modifiedDate = .now
         persistAll()
+        enqueueCareScheduleCloudKitIfNeeded(id: scheduleID)
     }
 
     /// Mac SpeciesCareService.sync — pending pinch/cut jobs from garden climate.
@@ -1249,6 +2667,7 @@ final class DemoLibrary: @unchecked Sendable {
         let hemisphere = defaultGarden?.hemisphere
         let season = defaultGarden?.season
 
+        let tasksBefore = careTasks
         var changed = false
         for tree in trees where tree.isInCare {
             guard let job = SpeciesCareJob.job(
@@ -1318,6 +2737,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         if changed {
             persistAll()
+            enqueueCareTaskChangesCloudKitIfNeeded(since: tasksBefore)
             refreshTodayTasksNotification()
         }
     }
@@ -1362,10 +2782,11 @@ final class DemoLibrary: @unchecked Sendable {
             removePendingSystemTasks(.springCare)
         }
         for kind in CareTaskLibraryInventoryKind.seasonalPrepCases where !CareAutomationStore.isOn(kind.rawValue) {
-            let before = careTasks.count
+            let tasksBefore = careTasks
             careTasks.removeAll { $0.status == .pending && $0.libraryInventoryKind == kind }
-            if careTasks.count != before {
+            if careTasks.count != tasksBefore.count {
                 persistAll()
+                enqueueCareTaskChangesCloudKitIfNeeded(since: tasksBefore)
                 refreshTodayTasksNotification()
             }
         }
@@ -1378,10 +2799,11 @@ final class DemoLibrary: @unchecked Sendable {
     }
 
     private func removePendingSystemTasks(_ kind: CareTaskSystemKind) {
-        let before = careTasks.count
+        let tasksBefore = careTasks
         careTasks.removeAll { $0.status == .pending && $0.systemKind == kind }
-        guard careTasks.count != before else { return }
+        guard careTasks.count != tasksBefore.count else { return }
         persistAll()
+        enqueueCareTaskChangesCloudKitIfNeeded(since: tasksBefore)
         refreshTodayTasksNotification()
     }
 
@@ -1414,6 +2836,7 @@ final class DemoLibrary: @unchecked Sendable {
         careSchedules[index].isActive = isActive
         careSchedules[index].modifiedDate = .now
         persistAll()
+        enqueueCareScheduleCloudKitIfNeeded(id: id)
     }
 
     func updateCareSchedule(
@@ -1433,6 +2856,7 @@ final class DemoLibrary: @unchecked Sendable {
         careSchedules[index].seasonalWindow = seasonalWindow
         careSchedules[index].modifiedDate = .now
         persistAll()
+        enqueueCareScheduleCloudKitIfNeeded(id: id)
     }
 
     func deleteCareSchedule(id: UUID) {
@@ -1443,6 +2867,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         careSchedules.removeAll { $0.id == id }
         persistAll()
+        enqueueCareScheduleCloudKitIfNeeded(id: id, deleted: true)
     }
 
     // MARK: - Yamadori
@@ -1502,6 +2927,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         yamadoriTrips.append(trip)
         persistAll()
+        enqueueYamadoriTripCloudKitIfNeeded(id: trip.id)
         return yamadoriTrips.first { $0.id == trip.id }
     }
 
@@ -1624,6 +3050,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         yamadoriFinds[index] = find
         persistAll()
+        enqueueYamadoriFindCloudKitIfNeeded(id: id)
     }
 
     /// Adds another Find on an existing trip (status Scout).
@@ -1648,6 +3075,8 @@ final class DemoLibrary: @unchecked Sendable {
             yamadoriTrips[tripIndex].modifiedDate = now
         }
         persistAll()
+        enqueueYamadoriTripCloudKitIfNeeded(id: tripID)
+        enqueueYamadoriFindCloudKitIfNeeded(id: find.id)
         return yamadoriFinds.first { $0.id == find.id }
     }
 
@@ -1726,6 +3155,10 @@ final class DemoLibrary: @unchecked Sendable {
             yamadoriTrips[tripIndex].modifiedDate = now
         }
         persistAll()
+        enqueueYamadoriTripCloudKitIfNeeded(id: source.yamadoriID)
+        for find in created {
+            enqueueYamadoriFindCloudKitIfNeeded(id: find.id)
+        }
         return created
     }
 
@@ -1792,20 +3225,24 @@ final class DemoLibrary: @unchecked Sendable {
         }
         yamadoriTrips[index].modifiedDate = .now
         persistAll()
+        enqueueYamadoriTripCloudKitIfNeeded(id: id)
     }
 
     /// Deletes the trip and all Finds on it (same as Mac). Linked Trees stay.
     func deleteYamadoriTrip(id: UUID) {
         guard yamadoriTrips.contains(where: { $0.id == id }) else { return }
-        let findImageIDs = yamadoriFinds
-            .filter { $0.yamadoriID == id }
-            .flatMap(\.imageIDs)
+        let tripFinds = yamadoriFinds.filter { $0.yamadoriID == id }
+        let findImageIDs = tripFinds.flatMap(\.imageIDs)
         yamadoriFinds.removeAll { $0.yamadoriID == id }
         yamadoriTrips.removeAll { $0.id == id }
         for imageID in findImageIDs {
             discardImageAsset(id: imageID)
         }
         persistAll()
+        enqueueYamadoriTripCloudKitIfNeeded(id: id, deleted: true)
+        for find in tripFinds {
+            enqueueYamadoriFindCloudKitIfNeeded(id: find.id, deleted: true)
+        }
     }
 
     /// Deletes one Find. The trip stays (same as Mac). Linked Trees stay.
@@ -1820,6 +3257,8 @@ final class DemoLibrary: @unchecked Sendable {
             discardImageAsset(id: imageID)
         }
         persistAll()
+        enqueueYamadoriTripCloudKitIfNeeded(id: find.yamadoriID)
+        enqueueYamadoriFindCloudKitIfNeeded(id: id, deleted: true)
     }
 
     func updateYamadoriTripSite(id: UUID, latitude: Double?, longitude: Double?) {
@@ -1828,6 +3267,7 @@ final class DemoLibrary: @unchecked Sendable {
         yamadoriTrips[index].longitude = longitude
         yamadoriTrips[index].modifiedDate = .now
         persistAll()
+        enqueueYamadoriTripCloudKitIfNeeded(id: id)
     }
 
     /// Move to My Trees — free-text Bonsai Name (A1). Find → Transferred.
@@ -1885,6 +3325,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         yamadoriFinds[findIndex] = find
         persistAll()
+        enqueueYamadoriFindCloudKitIfNeeded(id: findID)
         return trees.first { $0.id == treeID }
     }
 
@@ -1948,6 +3389,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         yamadoriFinds[findIndex] = find
         persistAll()
+        enqueueYamadoriFindCloudKitIfNeeded(id: findID)
         return trees.first { $0.id == tree.id }
     }
 
@@ -1988,6 +3430,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         yamadoriFinds[index].modifiedDate = now
         persistPhoto(asset, jpegData: jpegData)
+        enqueueYamadoriFindCloudKitIfNeeded(id: findID)
         return asset
     }
 
@@ -2002,6 +3445,7 @@ final class DemoLibrary: @unchecked Sendable {
             imageAssets[id] = asset
         }
         persistAll()
+        enqueueYamadoriFindCloudKitIfNeeded(id: findID)
     }
 
     func removePhoto(fromFind findID: UUID, imageID: UUID) {
@@ -2014,6 +3458,7 @@ final class DemoLibrary: @unchecked Sendable {
         yamadoriFinds[index].modifiedDate = .now
         discardImageAsset(id: imageID)
         persistAll()
+        enqueueYamadoriFindCloudKitIfNeeded(id: findID)
     }
 
     /// Adds a field observation (text + date). Category unused on mobile (A1).
@@ -2029,6 +3474,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         yamadoriFinds[index].modifiedDate = .now
         persistAll()
+        enqueueYamadoriFindCloudKitIfNeeded(id: findID)
         return observation
     }
 
@@ -2039,6 +3485,7 @@ final class DemoLibrary: @unchecked Sendable {
         yamadoriFinds[index].observations.removeAll { $0.id == observationID }
         yamadoriFinds[index].modifiedDate = .now
         persistAll()
+        enqueueYamadoriFindCloudKitIfNeeded(id: findID)
     }
 
     /// Abandon from Scout/Planned; Archive from Abandoned only (B1).
@@ -2069,6 +3516,7 @@ final class DemoLibrary: @unchecked Sendable {
             )
         )
         persistAll()
+        enqueueYamadoriFindCloudKitIfNeeded(id: findID)
         return yamadoriFinds[index]
     }
 
@@ -2102,6 +3550,7 @@ final class DemoLibrary: @unchecked Sendable {
         locationID: UUID? = nil,
         notes: String = ""
     ) -> SeedBatch? {
+        let beforeSeedBatchesForCloudKit = seedBatches
         let botanical = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let speciesText = species.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !botanical.isEmpty else { return nil }
@@ -2131,6 +3580,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         seedBatches.append(batch)
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return seedBatches.first { $0.id == batch.id }
     }
 
@@ -2158,6 +3608,17 @@ final class DemoLibrary: @unchecked Sendable {
         return SeedStratificationCatalogData.all.filter { $0.searchText.contains(query) }
     }
 
+    /// Catalog + Trees botanical names for New Seed Batch (same as Mac).
+    func matchingSeedSpeciesChoices(search: String) -> [SeedSpeciesChoice] {
+        SeedSpeciesSearch.matches(
+            search: search,
+            catalogProfiles: SeedStratificationCatalogData.all,
+            treeBotanicals: trees.map {
+                (scientificName: $0.botanicalName, commonName: $0.nickname, speciesID: $0.speciesID)
+            }
+        )
+    }
+
     /// Mac Start Stratification — builds treatment phases from the catalog.
     @discardableResult
     func startSeedBatchStratification(
@@ -2167,6 +3628,7 @@ final class DemoLibrary: @unchecked Sendable {
         soilMixID: UUID? = nil,
         notes: String = ""
     ) -> SeedBatch? {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return nil }
         let stage = seedBatches[index].stage
         guard stage == .planned || stage == .readyToSow else { return nil }
@@ -2189,6 +3651,7 @@ final class DemoLibrary: @unchecked Sendable {
             )
             seedBatches[index].updatedAt = now
             persistAll()
+            enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
             return seedBatches[index]
         }
 
@@ -2244,12 +3707,14 @@ final class DemoLibrary: @unchecked Sendable {
         )
         seedBatches[index].updatedAt = now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return seedBatches[index]
     }
 
     /// Skip pretreatment — Ready to Sow (Mac).
     @discardableResult
     func skipSeedBatchToReadyToSow(id: UUID) -> SeedBatch? {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return nil }
         guard seedBatches[index].stage == .planned else { return nil }
         seedBatches[index].stage = .readyToSow
@@ -2258,12 +3723,14 @@ final class DemoLibrary: @unchecked Sendable {
         )
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return seedBatches[index]
     }
 
     /// Complete current treatment phase; advances to next or Ready to Sow (Mac).
     @discardableResult
     func completeSeedBatchTreatmentPhase(id: UUID, notes: String = "") -> SeedBatch? {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return nil }
         guard seedBatches[index].stage == .stratifying,
               seedBatches[index].treatmentPhases.indices.contains(seedBatches[index].currentTreatmentPhaseIndex)
@@ -2302,6 +3769,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         seedBatches[index].updatedAt = now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return seedBatches[index]
     }
 
@@ -2350,6 +3818,7 @@ final class DemoLibrary: @unchecked Sendable {
         survivingSeedlingCount: Int? = nil,
         selectedTreeCount: Int? = nil
     ) {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return }
         let botanical = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !botanical.isEmpty else { return }
@@ -2392,30 +3861,36 @@ final class DemoLibrary: @unchecked Sendable {
         }
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
     }
 
     /// Sets or clears location independently of other optional fields.
     func setSeedBatchLocation(id: UUID, locationID: UUID?) {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return }
         seedBatches[index].locationID = locationID
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
     }
 
     /// Advances along Planned → … → Developing. Returns new stage.
     @discardableResult
     func advanceSeedBatchStage(id: UUID) -> SeedBatchStage? {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return nil }
         guard let next = seedBatches[index].stage.nextActiveStage else { return nil }
         seedBatches[index].stage = next
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return next
     }
 
     /// Marks a batch Failed (Mac Seed Work action).
     @discardableResult
     func markSeedBatchFailed(id: UUID, notes: String = "") -> Bool {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return false }
         let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         seedBatches[index].stage = .failed
@@ -2424,6 +3899,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return true
     }
 
@@ -2436,6 +3912,7 @@ final class DemoLibrary: @unchecked Sendable {
         locationID: UUID?,
         containerDescription: String
     ) -> Bool {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return false }
         guard sownCount > 0 else { return false }
         seedBatches[index].sownSeedCount = sownCount
@@ -2466,12 +3943,14 @@ final class DemoLibrary: @unchecked Sendable {
         )
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return true
     }
 
     /// Updates germination count and moves toward Germinating when appropriate.
     @discardableResult
     func recordSeedBatchGermination(id: UUID, germinatedCount: Int) -> Bool {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return false }
         guard germinatedCount >= 0 else { return false }
         seedBatches[index].germinatedSeedCount = germinatedCount
@@ -2483,12 +3962,14 @@ final class DemoLibrary: @unchecked Sendable {
         )
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return true
     }
 
     /// Updates surviving seedling count (Mac Update Survival).
     @discardableResult
     func updateSeedBatchSurvival(id: UUID, survivingCount: Int) -> Bool {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return false }
         guard survivingCount >= 0 else { return false }
         let previous = seedBatches[index].survivingSeedlingCount
@@ -2508,12 +3989,14 @@ final class DemoLibrary: @unchecked Sendable {
         }
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return true
     }
 
     /// Selects seedlings for development (Mac Separate Seedlings).
     @discardableResult
     func separateSeedBatchSeedlings(id: UUID, selectCount: Int) -> Bool {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return false }
         guard selectCount > 0 else { return false }
         guard selectCount <= seedBatches[index].survivingSeedlingCount else { return false }
@@ -2530,6 +4013,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         seedBatches[index].updatedAt = .now
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
         return true
     }
 
@@ -2574,7 +4058,9 @@ final class DemoLibrary: @unchecked Sendable {
         brandID: UUID? = nil,
         makerID: UUID? = nil,
         material: String = "",
+        color: String = "",
         shape: String = "",
+        frostResistance: PotFrostResistance = .unknown,
         notes: String = ""
     ) -> Pot? {
         let now = Date.now
@@ -2584,7 +4070,9 @@ final class DemoLibrary: @unchecked Sendable {
             brandID: brandID,
             makerID: makerID,
             material: material.trimmingCharacters(in: .whitespacesAndNewlines),
+            color: color.trimmingCharacters(in: .whitespacesAndNewlines),
             shape: shape.trimmingCharacters(in: .whitespacesAndNewlines),
+            frostResistance: frostResistance,
             status: .available,
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
             history: [PotHistoryEntry(kind: .created, date: now)],
@@ -2593,7 +4081,523 @@ final class DemoLibrary: @unchecked Sendable {
         )
         pots.append(pot)
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: pot.id)
         return pots.first { $0.id == pot.id }
+    }
+
+    // MARK: - Tree Projects (design / forest — Mac Projects)
+
+    func treeProject(id: UUID) -> TreeProject? {
+        treeProjects.first { $0.id == id }
+    }
+
+    func orderedTreeProjects(status: TreeProjectStatus) -> [TreeProject] {
+        treeProjects
+            .filter { $0.status == status }
+            .sorted {
+                if $0.modifiedDate != $1.modifiedDate { return $0.modifiedDate > $1.modifiedDate }
+                return $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+            }
+    }
+
+    @discardableResult
+    func addTreeProject(
+        title: String,
+        goalNotes: String = "",
+        purpose: TreeProjectPurpose? = nil,
+        styleID: UUID? = nil,
+        treeID: UUID? = nil
+    ) -> TreeProject? {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var project = TreeProject(
+            title: trimmed,
+            goalNotes: goalNotes.trimmingCharacters(in: .whitespacesAndNewlines),
+            purpose: purpose,
+            styleID: styleID,
+            treeIDs: treeID.map { [$0] } ?? []
+        )
+        if let treeID, let tree = tree(id: treeID) {
+            if project.styleID == nil { project.styleID = tree.styleID }
+            project.genusID = tree.genusID
+            project.speciesID = tree.speciesID
+            project.cultivarID = tree.cultivarID
+            if !tree.projectIDs.contains(project.id) {
+                if let index = trees.firstIndex(where: { $0.id == treeID }) {
+                    trees[index].projectIDs.append(project.id)
+                    trees[index].modifiedDate = .now
+                }
+            }
+        }
+        if let code = allocateTreeProjectCode(for: project) {
+            project.projectCode = code
+        }
+        treeProjects.append(project)
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: project.id)
+        return treeProjects.first { $0.id == project.id }
+    }
+
+    func updateTreeProject(_ project: TreeProject) {
+        guard let index = treeProjects.firstIndex(where: { $0.id == project.id }) else { return }
+        var updated = project
+        updated.modifiedDate = .now
+        if updated.projectCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let code = allocateTreeProjectCode(for: updated) {
+            updated.projectCode = code
+        }
+        let previousStyle = treeProjects[index].styleID
+        treeProjects[index] = updated
+        if updated.styleID != previousStyle, updated.treeIDs.count == 1,
+           let treeID = updated.treeIDs.first,
+           let treeIndex = trees.firstIndex(where: { $0.id == treeID }) {
+            trees[treeIndex].styleID = updated.styleID
+            trees[treeIndex].modifiedDate = .now
+        }
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: updated.id)
+    }
+
+    func linkTreeToProject(projectID: UUID, treeID: UUID) {
+        guard let index = treeProjects.firstIndex(where: { $0.id == projectID }) else { return }
+        guard treeProjects[index].status == .active else { return }
+        guard tree(id: treeID) != nil else { return }
+        if !treeProjects[index].treeIDs.contains(treeID) {
+            treeProjects[index].treeIDs.append(treeID)
+        }
+        if let treeIndex = trees.firstIndex(where: { $0.id == treeID }) {
+            if !trees[treeIndex].projectIDs.contains(projectID) {
+                trees[treeIndex].projectIDs.append(projectID)
+            }
+            if treeProjects[index].styleID == nil {
+                treeProjects[index].styleID = trees[treeIndex].styleID
+            }
+            if treeProjects[index].genusID == nil {
+                treeProjects[index].genusID = trees[treeIndex].genusID
+            }
+            if treeProjects[index].speciesID == nil {
+                treeProjects[index].speciesID = trees[treeIndex].speciesID
+            }
+            if treeProjects[index].cultivarID == nil {
+                treeProjects[index].cultivarID = trees[treeIndex].cultivarID
+            }
+            trees[treeIndex].modifiedDate = .now
+        }
+        treeProjects[index].modifiedDate = .now
+        if treeProjects[index].projectCode.isEmpty,
+           let code = allocateTreeProjectCode(for: treeProjects[index]) {
+            treeProjects[index].projectCode = code
+        }
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: projectID)
+    }
+
+    func unlinkTreeFromProject(projectID: UUID, treeID: UUID) {
+        guard let index = treeProjects.firstIndex(where: { $0.id == projectID }) else { return }
+        guard treeProjects[index].status == .active else { return }
+        treeProjects[index].treeIDs.removeAll { $0 == treeID }
+        treeProjects[index].modifiedDate = .now
+        if let treeIndex = trees.firstIndex(where: { $0.id == treeID }) {
+            trees[treeIndex].projectIDs.removeAll { $0 == projectID }
+            trees[treeIndex].modifiedDate = .now
+        }
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: projectID)
+    }
+
+    func discardTreeProject(id: UUID) {
+        guard let index = treeProjects.firstIndex(where: { $0.id == id }) else { return }
+        guard treeProjects[index].status == .active else { return }
+        treeProjects[index].status = .discarded
+        treeProjects[index].discardedDate = .now
+        treeProjects[index].modifiedDate = .now
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: id)
+    }
+
+    /// Move to Tree — one linked tree keeps its name; several merge into a new PRJ tree (Mac BA1).
+    @discardableResult
+    func moveTreeProjectToTree(id: UUID) throws -> Tree {
+        guard let projectIndex = treeProjects.firstIndex(where: { $0.id == id }) else {
+            throw TreeProjectMoveError.notFound
+        }
+        var project = treeProjects[projectIndex]
+        guard project.status == .active else {
+            throw TreeProjectMoveError.notActive
+        }
+        let linked = project.treeIDs.compactMap { tree(id: $0) }
+        guard !linked.isEmpty else {
+            throw TreeProjectMoveError.noLinkedTrees
+        }
+
+        let result: Tree
+        if linked.count == 1, let only = linked.first {
+            result = finishSingleTreeProject(project: &project, tree: only)
+        } else {
+            result = try finishMergeTreeProject(project: &project, sources: linked)
+        }
+
+        project.status = .finished
+        project.finishedDate = .now
+        project.resultTreeID = result.id
+        project.modifiedDate = .now
+        if let resultIndex = trees.firstIndex(where: { $0.id == result.id }),
+           !trees[resultIndex].projectIDs.contains(project.id) {
+            trees[resultIndex].projectIDs.append(project.id)
+            trees[resultIndex].modifiedDate = .now
+        }
+        treeProjects[projectIndex] = project
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: project.id)
+        guard let saved = trees.first(where: { $0.id == result.id }) else {
+            throw TreeProjectMoveError.createFailed
+        }
+        return saved
+    }
+
+    private func finishSingleTreeProject(project: inout TreeProject, tree: Tree) -> Tree {
+        var updated = tree
+        if !updated.projectIDs.contains(project.id) {
+            updated.projectIDs.append(project.id)
+        }
+        var seen = Set(updated.imageIDs)
+        for imageID in project.imageIDs where seen.insert(imageID).inserted {
+            updated.imageIDs.append(imageID)
+        }
+        if updated.primaryImageID == nil {
+            updated.primaryImageID = project.imageIDs.first ?? updated.imageIDs.first
+        }
+        if updated.styleID == nil {
+            updated.styleID = project.styleID
+        }
+        let plan = project.planStepsSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let legacy = project.shapingPlan.trimmingCharacters(in: .whitespacesAndNewlines)
+        let planBlock: String = {
+            if !plan.isEmpty { return "Project plan:\n\(plan)" }
+            if !legacy.isEmpty { return "Project shaping plan:\n\(legacy)" }
+            return ""
+        }()
+        if !planBlock.isEmpty {
+            if updated.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                updated.notes = planBlock
+            } else if !updated.notes.contains(planBlock) {
+                updated.notes += "\n\n" + planBlock
+            }
+        }
+        let note = "Finished project \(project.displayTitle)"
+            + (project.projectCode.isEmpty ? "" : " (\(project.projectCode))")
+            + "."
+        if updated.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            updated.notes = note
+        } else if !updated.notes.contains(note) {
+            updated.notes += "\n\n" + note
+        }
+        updated.modifiedDate = .now
+        if let treeIndex = trees.firstIndex(where: { $0.id == updated.id }) {
+            trees[treeIndex] = updated
+        }
+        return updated
+    }
+
+    private func finishMergeTreeProject(project: inout TreeProject, sources: [Tree]) throws -> Tree {
+        let botanical = resolveTreeProjectBotanical(project: project, sources: sources)
+        guard let genusID = botanical.genusID,
+              let speciesID = botanical.speciesID,
+              let genusName = botanical.genusName,
+              let speciesName = botanical.speciesName
+        else {
+            throw TreeProjectMoveError.speciesRequired
+        }
+
+        var code = project.projectCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if code.isEmpty {
+            code = ProjectCodeService.nextCode(
+                genusName: genusName,
+                speciesName: speciesName,
+                cultivarName: botanical.cultivarName,
+                existing: treeProjects
+            )
+            guard !code.isEmpty else {
+                throw TreeProjectMoveError.speciesRequired
+            }
+            project.projectCode = code
+        }
+
+        guard let mergeMethodID = mergedDisposalMethodID() else {
+            throw TreeProjectMoveError.mergeMethodMissing
+        }
+
+        let locationID = sources.map(\.locationID).first
+            ?? sources.compactMap(\.homeLocationID).first
+        guard let locationID else {
+            throw TreeProjectMoveError.locationRequired
+        }
+
+        let sourceNames = sources.map(\.bonsaiName).filter { !$0.isEmpty }
+        let historySummary = sources.map { source in
+            var line = "• \(source.bonsaiName)"
+            let botanicalName = source.botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !botanicalName.isEmpty { line += " — \(botanicalName)" }
+            let notes = source.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !notes.isEmpty { line += "\n  \(notes)" }
+            let known = source.knownHistory.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !known.isEmpty { line += "\n  History: \(known)" }
+            return line
+        }.joined(separator: "\n")
+
+        var imageIDs = sources.flatMap(\.imageIDs)
+        imageIDs.append(contentsOf: project.imageIDs)
+        var seen = Set<UUID>()
+        imageIDs = imageIDs.filter { seen.insert($0).inserted }
+        let primary = sources.compactMap(\.primaryImageID).first
+            ?? project.imageIDs.first
+            ?? imageIDs.first
+
+        let now = Date.now
+        var mergeNotes = "Merged project \(project.displayTitle) (\(code)). Sources: \(sourceNames.joined(separator: ", "))."
+        let plan = project.planStepsSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let legacy = project.shapingPlan.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !plan.isEmpty {
+            mergeNotes += "\n\nProject plan:\n\(plan)"
+        } else if !legacy.isEmpty {
+            mergeNotes += "\n\nProject shaping plan:\n\(legacy)"
+        }
+
+        let botanicalName = TreeNamingService.makeBotanicalName(
+            genus: genusName,
+            species: speciesName,
+            cultivar: botanical.cultivarName
+        )
+        guard let created = createTree(
+            botanicalName: botanicalName,
+            nickname: "",
+            bonsaiName: code,
+            locationID: locationID,
+            genusID: genusID,
+            speciesID: speciesID,
+            cultivarID: botanical.cultivarID,
+            styleID: project.styleID ?? sources.compactMap(\.styleID).first,
+            homeLocationID: sources.compactMap(\.homeLocationID).first ?? locationID,
+            winterLocationID: sources.compactMap(\.winterLocationID).first,
+            propagation: sources.first?.propagation,
+            acquisitionDate: sources.compactMap(\.acquisitionDate).min() ?? now,
+            acquisitionNotes: "Created from project \(code)."
+        ) else {
+            throw TreeProjectMoveError.createFailed
+        }
+
+        if let createdIndex = trees.firstIndex(where: { $0.id == created.id }) {
+            trees[createdIndex].notes = mergeNotes
+            trees[createdIndex].knownHistory = "Merged from:\n\(historySummary)"
+            trees[createdIndex].primaryImageID = primary
+            trees[createdIndex].imageIDs = imageIDs
+            trees[createdIndex].projectIDs = [project.id]
+            trees[createdIndex].modifiedDate = now
+        }
+
+        for source in sources {
+            guard let sourceIndex = trees.firstIndex(where: { $0.id == source.id }) else { continue }
+            trees[sourceIndex].disposalMethodID = mergeMethodID
+            trees[sourceIndex].disposalDate = now
+            trees[sourceIndex].disposalPartyName = code
+            let mergeNote = "Merged to new tree \(code)."
+            let existing = trees[sourceIndex].disposalNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            trees[sourceIndex].disposalNotes = existing.isEmpty ? mergeNote : existing + "\n" + mergeNote
+            if !trees[sourceIndex].projectIDs.contains(project.id) {
+                trees[sourceIndex].projectIDs.append(project.id)
+            }
+            trees[sourceIndex].modifiedDate = now
+        }
+
+        return trees.first { $0.id == created.id } ?? created
+    }
+
+    private struct TreeProjectBotanicalResolution {
+        var genusID: UUID?
+        var speciesID: UUID?
+        var cultivarID: UUID?
+        var genusName: String?
+        var speciesName: String?
+        var cultivarName: String?
+    }
+
+    private func resolveTreeProjectBotanical(
+        project: TreeProject,
+        sources: [Tree]
+    ) -> TreeProjectBotanicalResolution {
+        let genusID = project.genusID ?? sources.compactMap(\.genusID).first
+        let speciesID = project.speciesID ?? sources.compactMap(\.speciesID).first
+        let cultivarID = project.cultivarID ?? sources.compactMap(\.cultivarID).first
+        let genusName = genusID.flatMap { id in GenusPreviewData.all.first { $0.id == id }?.name }
+        let species = speciesID.flatMap { id in SpeciesPreviewData.all.first { $0.id == id } }
+        let speciesName = species.map { $0.epithet.isEmpty ? $0.name : $0.epithet }
+        let cultivarName = cultivarID.flatMap { id in CultivarPreviewData.all.first { $0.id == id }?.name }
+        return TreeProjectBotanicalResolution(
+            genusID: genusID,
+            speciesID: speciesID,
+            cultivarID: cultivarID,
+            genusName: genusName,
+            speciesName: speciesName,
+            cultivarName: cultivarName
+        )
+    }
+
+    private func mergedDisposalMethodID() -> UUID? {
+        referenceCatalog.disposalMethods.first {
+            $0.outcome == .merged
+                || $0.name.caseInsensitiveCompare("Merged to new tree") == .orderedSame
+        }?.id
+    }
+
+    func saveTreeProjectPlanStep(projectID: UUID, step: TreeProjectPlanStep, isNew: Bool) {
+        guard let index = treeProjects.firstIndex(where: { $0.id == projectID }) else { return }
+        guard treeProjects[index].status == .active else { return }
+        if isNew {
+            var next = step
+            next.sortOrder = (treeProjects[index].planSteps.map(\.sortOrder).max() ?? -1) + 1
+            treeProjects[index].planSteps.append(next)
+        } else if let stepIndex = treeProjects[index].planSteps.firstIndex(where: { $0.id == step.id }) {
+            treeProjects[index].planSteps[stepIndex] = step
+        }
+        treeProjects[index].modifiedDate = .now
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: projectID)
+    }
+
+    func deleteTreeProjectPlanStep(projectID: UUID, stepID: UUID) {
+        guard let index = treeProjects.firstIndex(where: { $0.id == projectID }) else { return }
+        treeProjects[index].planSteps.removeAll { $0.id == stepID }
+        treeProjects[index].modifiedDate = .now
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: projectID)
+    }
+
+    func toggleTreeProjectPlanStepDone(projectID: UUID, stepID: UUID) {
+        guard let projectIndex = treeProjects.firstIndex(where: { $0.id == projectID }) else { return }
+        guard treeProjects[projectIndex].status == .active else { return }
+        guard let stepIndex = treeProjects[projectIndex].planSteps.firstIndex(where: { $0.id == stepID }) else {
+            return
+        }
+        let current = treeProjects[projectIndex].planSteps[stepIndex].status
+        treeProjects[projectIndex].planSteps[stepIndex].status = current == .done ? .planned : .done
+        treeProjects[projectIndex].modifiedDate = .now
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: projectID)
+    }
+
+    /// Inspiration photos are the project hero (Mac). Newest is shown first.
+    @discardableResult
+    func addPhoto(
+        toTreeProject projectID: UUID,
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String,
+        inspiration: Bool = true
+    ) -> ImageAsset? {
+        guard let index = treeProjects.firstIndex(where: { $0.id == projectID }) else { return nil }
+        guard treeProjects[index].status == .active else { return nil }
+        guard !jpegData.isEmpty else { return nil }
+
+        let id = UUID()
+        let now = Date.now
+        let asset = ImageAsset(
+            id: id,
+            fileName: fileName,
+            relativePath: ImageAsset.originalsRelativePath(id: id, fileExtension: "jpg"),
+            createdDate: now,
+            modifiedDate: now,
+            fileSize: Int64(jpegData.count),
+            width: width,
+            height: height,
+            isPrimary: true,
+            photoDate: now
+        )
+        imageAssets[id] = asset
+        imageJPEGData[id] = jpegData
+        if inspiration {
+            treeProjects[index].inspirationImageIDs.removeAll { $0 == id }
+            treeProjects[index].inspirationImageIDs.insert(id, at: 0)
+        } else if !treeProjects[index].imageIDs.contains(id) {
+            treeProjects[index].imageIDs.append(id)
+        }
+        treeProjects[index].modifiedDate = now
+        persistPhoto(asset, jpegData: jpegData)
+        enqueueTreeProjectCloudKitIfNeeded(id: projectID)
+        return asset
+    }
+
+    func removePhoto(fromTreeProject projectID: UUID, imageID: UUID) {
+        guard let index = treeProjects.firstIndex(where: { $0.id == projectID }) else { return }
+        let hadInspiration = treeProjects[index].inspirationImageIDs.contains(imageID)
+        let hadProject = treeProjects[index].imageIDs.contains(imageID)
+        guard hadInspiration || hadProject else { return }
+        treeProjects[index].inspirationImageIDs.removeAll { $0 == imageID }
+        treeProjects[index].imageIDs.removeAll { $0 == imageID }
+        treeProjects[index].modifiedDate = .now
+        discardImageAsset(id: imageID)
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: projectID)
+    }
+
+    /// Optional Add to Tasks (CH3/CI1) — grower supplies Work Type.
+    @discardableResult
+    func addTaskFromTreeProjectStep(
+        projectID: UUID,
+        stepID: UUID,
+        workTypeID: UUID
+    ) -> CareTask? {
+        guard let projectIndex = treeProjects.firstIndex(where: { $0.id == projectID }) else { return nil }
+        guard let stepIndex = treeProjects[projectIndex].planSteps.firstIndex(where: { $0.id == stepID }) else {
+            return nil
+        }
+        let project = treeProjects[projectIndex]
+        var step = project.planSteps[stepIndex]
+        guard step.taskID == nil else { return careTasks.first { $0.id == step.taskID } }
+        let treeIDs = project.treeIDs.filter { tree(id: $0) != nil }
+        guard !treeIDs.isEmpty else { return nil }
+        let due = step.timelineDate ?? step.dueDate ?? Date.now
+        let stepTitle = step.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stepNotes = step.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        var notes = "From project \(project.displayTitle)"
+        if !stepNotes.isEmpty { notes += "\n\n\(stepNotes)" }
+        let task = CareTask(
+            title: stepTitle.isEmpty ? "Project step" : stepTitle,
+            workTypeID: workTypeID,
+            treeIDs: treeIDs,
+            dueDate: due,
+            notes: notes
+        )
+        careTasks.append(task)
+        step.taskID = task.id
+        if step.dueDate == nil { step.dueDate = due }
+        treeProjects[projectIndex].planSteps[stepIndex] = step
+        treeProjects[projectIndex].modifiedDate = .now
+        persistAll()
+        enqueueTreeProjectCloudKitIfNeeded(id: projectID)
+        enqueueCareTaskCloudKitIfNeeded(id: task.id)
+        refreshTodayTasksNotification()
+        return careTasks.first { $0.id == task.id }
+    }
+
+    private func allocateTreeProjectCode(for project: TreeProject) -> String? {
+        let genusID = project.genusID ?? project.treeIDs.compactMap { tree(id: $0)?.genusID }.first
+        let speciesID = project.speciesID ?? project.treeIDs.compactMap { tree(id: $0)?.speciesID }.first
+        let cultivarID = project.cultivarID ?? project.treeIDs.compactMap { tree(id: $0)?.cultivarID }.first
+        guard let genusID, let speciesID else { return nil }
+        let genusName = GenusPreviewData.all.first { $0.id == genusID }?.name ?? ""
+        let speciesName = SpeciesPreviewData.all.first { $0.id == speciesID }?.name ?? ""
+        guard !genusName.isEmpty, !speciesName.isEmpty else { return nil }
+        let cultivarName = cultivarID.flatMap { id in
+            CultivarPreviewData.all.first { $0.id == id }?.name
+        }
+        let code = ProjectCodeService.nextCode(
+            genusName: genusName,
+            speciesName: speciesName,
+            cultivarName: cultivarName,
+            existing: treeProjects
+        )
+        return code.isEmpty ? nil : code
     }
 
     // MARK: - Nursery Propagation (Cuttings / Air Layers)
@@ -2627,6 +4631,7 @@ final class DemoLibrary: @unchecked Sendable {
         airLayerStartedAt: Date? = nil,
         airLayerMethod: NurseryAirLayerMethod? = nil
     ) -> NurseryPropagationProject? {
+        let beforeNurseryProjectsForCloudKit = nurseryPropagationProjects
         let botanical = botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !botanical.isEmpty else { return nil }
         if kind == .airLayer, parentTreeID == nil { return nil }
@@ -2675,6 +4680,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         nurseryPropagationProjects.append(project)
         persistAll()
+        enqueueNurseryProjectChangesCloudKitIfNeeded(since: beforeNurseryProjectsForCloudKit)
         return nurseryPropagationProjects.first { $0.id == project.id }
     }
 
@@ -2691,6 +4697,7 @@ final class DemoLibrary: @unchecked Sendable {
         airLayerSeparationDate: Date? = nil,
         airLayerSeparationNotes: String? = nil
     ) {
+        let beforeNurseryProjectsForCloudKit = nurseryPropagationProjects
         guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == id }) else { return }
         let botanical = botanicalName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !botanical.isEmpty else { return }
@@ -2746,6 +4753,55 @@ final class DemoLibrary: @unchecked Sendable {
         }
         nurseryPropagationProjects[index].updatedAt = .now
         persistAll()
+        enqueueNurseryProjectChangesCloudKitIfNeeded(since: beforeNurseryProjectsForCloudKit)
+    }
+
+    /// Adds a JPEG original to a Cutting, Air Layer, or Graft. Newest photo shows in the box and the list.
+    @discardableResult
+    func addPhoto(
+        toNurseryProject projectID: UUID,
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String
+    ) -> ImageAsset? {
+        guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == projectID }) else { return nil }
+        guard !jpegData.isEmpty else { return nil }
+
+        let id = UUID()
+        let now = Date.now
+        let asset = ImageAsset(
+            id: id,
+            fileName: fileName,
+            relativePath: ImageAsset.originalsRelativePath(id: id, fileExtension: "jpg"),
+            createdDate: now,
+            modifiedDate: now,
+            fileSize: Int64(jpegData.count),
+            width: width,
+            height: height,
+            isPrimary: true,
+            photoDate: now
+        )
+        imageAssets[id] = asset
+        imageJPEGData[id] = jpegData
+        if !nurseryPropagationProjects[index].imageIDs.contains(id) {
+            nurseryPropagationProjects[index].imageIDs.append(id)
+        }
+        nurseryPropagationProjects[index].updatedAt = now
+        persistPhoto(asset, jpegData: jpegData)
+        enqueueNurseryProjectCloudKitIfNeeded(id: projectID)
+        return asset
+    }
+
+    func removePhoto(fromNurseryProject projectID: UUID, imageID: UUID) {
+        let beforeNurseryProjectsForCloudKit = nurseryPropagationProjects
+        guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == projectID }) else { return }
+        guard nurseryPropagationProjects[index].imageIDs.contains(imageID) else { return }
+        nurseryPropagationProjects[index].imageIDs.removeAll { $0 == imageID }
+        nurseryPropagationProjects[index].updatedAt = .now
+        discardImageAsset(id: imageID)
+        persistAll()
+        enqueueNurseryProjectChangesCloudKitIfNeeded(since: beforeNurseryProjectsForCloudKit)
     }
 
     /// Creates trees from a nursery project (Mac Transfer to Tree).
@@ -2755,6 +4811,7 @@ final class DemoLibrary: @unchecked Sendable {
         count: Int,
         locationID: UUID
     ) -> [Tree] {
+        let beforeNurseryProjectsForCloudKit = nurseryPropagationProjects
         guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == projectID }) else {
             return []
         }
@@ -2803,11 +4860,13 @@ final class DemoLibrary: @unchecked Sendable {
         project.updatedAt = .now
         nurseryPropagationProjects[index] = project
         persistAll()
+        enqueueNurseryProjectChangesCloudKitIfNeeded(since: beforeNurseryProjectsForCloudKit)
         return created
     }
 
     @discardableResult
     func advanceNurseryPropagationStage(id: UUID) -> NurseryPropagationStage? {
+        let beforeNurseryProjectsForCloudKit = nurseryPropagationProjects
         guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == id }) else { return nil }
         let kind = nurseryPropagationProjects[index].kind
         var stage = nurseryPropagationProjects[index].stage
@@ -2835,11 +4894,13 @@ final class DemoLibrary: @unchecked Sendable {
         )
         nurseryPropagationProjects[index].updatedAt = .now
         persistAll()
+        enqueueNurseryProjectChangesCloudKitIfNeeded(since: beforeNurseryProjectsForCloudKit)
         return stage
     }
 
     @discardableResult
     func markNurseryPropagationFailed(id: UUID, notes: String = "") -> Bool {
+        let beforeNurseryProjectsForCloudKit = nurseryPropagationProjects
         guard let index = nurseryPropagationProjects.firstIndex(where: { $0.id == id }) else { return false }
         let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         nurseryPropagationProjects[index].stage = .failed
@@ -2851,11 +4912,14 @@ final class DemoLibrary: @unchecked Sendable {
         )
         nurseryPropagationProjects[index].updatedAt = .now
         persistAll()
+        enqueueNurseryProjectChangesCloudKitIfNeeded(since: beforeNurseryProjectsForCloudKit)
         return true
     }
 
     func deleteNurseryPropagationProject(id: UUID) {
+        let beforeNurseryProjectsForCloudKit = nurseryPropagationProjects
         nurseryPropagationProjects.removeAll { $0.id == id }
+        let tasksBefore = careTasks
         careTasks = careTasks.compactMap { task in
             var next = task
             next.nurseryPropagationProjectIDs.removeAll { $0 == id }
@@ -2867,6 +4931,8 @@ final class DemoLibrary: @unchecked Sendable {
             return hasOtherTargets ? next : nil
         }
         persistAll()
+        enqueueNurseryProjectChangesCloudKitIfNeeded(since: beforeNurseryProjectsForCloudKit)
+        enqueueCareTaskChangesCloudKitIfNeeded(since: tasksBefore)
     }
 
     private func nextNurseryPropagationCode(kind: NurseryPropagationKind) -> String {
@@ -2909,46 +4975,63 @@ final class DemoLibrary: @unchecked Sendable {
         (referenceCatalog.records(in: category).map(\.sortOrder).max() ?? -1) + 1
     }
 
-    /// Active styles for pickers (Settings catalog, not PreviewData).
+    /// Active styles for pickers (Settings catalog, not PreviewData). A→Å by name.
     var orderedStyles: [Style] {
-        referenceCatalog.styles.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        referenceCatalog.styles.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
+    /// Size Class stays in cm-interval order (seed sortOrder), not A→Å.
     var orderedSizeClasses: [SizeClass] {
-        referenceCatalog.sizeClasses.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        referenceCatalog.sizeClasses.filter(\.isActive).sorted {
+            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     var orderedTreeStages: [TreeStage] {
-        referenceCatalog.treeStages.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        referenceCatalog.treeStages.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     var orderedLightConditions: [LightCondition] {
-        referenceCatalog.lightConditions.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        referenceCatalog.lightConditions.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     var orderedPotTypes: [PotType] {
-        referenceCatalog.potTypes.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        referenceCatalog.potTypes.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     var orderedAcquisitionMethods: [AcquisitionMethod] {
-        referenceCatalog.acquisitionMethods.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        referenceCatalog.acquisitionMethods.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     var orderedWorkTypes: [WorkType] {
-        referenceCatalog.workTypes.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        referenceCatalog.workTypes.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     var orderedFertilizerTypes: [FertilizerType] {
-        referenceCatalog.fertilizerTypes.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        referenceCatalog.fertilizerTypes.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
-    /// Active soil components for the mix picker, same order as Mac.
+    /// Active soil components for the mix picker, same order as Mac (A→Å).
     var orderedSoilComponents: [SoilComponent] {
         referenceCatalog.soilComponents
             .filter(\.isActive)
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
@@ -2964,12 +5047,45 @@ final class DemoLibrary: @unchecked Sendable {
         }
     }
 
+    /// One-time upgrade to development-only Tree Stages (Young Plant … Developed Bonsai).
+    private func migrateTreeStagesVocabularyIfNeeded() {
+        let key = "bonsai.world.migration.treeStage.v2"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+
+        let merged = TreeStagePreviewData.mergeDevelopmentStages(
+            existing: referenceCatalog.treeStages
+        )
+        referenceCatalog.treeStages = merged
+
+        var remapped = 0
+        for index in trees.indices {
+            guard let originalID = trees[index].treeStageID else { continue }
+            if let newID = TreeStagePreviewData.remappedStageID(from: originalID, stages: merged),
+               newID != originalID {
+                trees[index].treeStageID = newID
+                remapped += 1
+            }
+        }
+
+        persistReferenceCatalog()
+        if remapped > 0, let store {
+            do {
+                try saveTreesAllowingForeignLeaseRetry(store: store, replaceEntireCatalog: false)
+                lastSaveError = nil
+                noteLocalWrite()
+            } catch {
+                lastSaveError = "Bonsai World could not save Trees after Tree Stage migration: \(error.localizedDescription)"
+                print(lastSaveError ?? "")
+            }
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
     // MARK: - Pot Brands & Makers
 
     var orderedPotBrands: [PotBrand] {
         potBrands.sorted {
-            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }
 
@@ -2996,8 +5112,7 @@ final class DemoLibrary: @unchecked Sendable {
             branded = []
         }
         return (branded + independents).sorted {
-            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }
 
@@ -3005,8 +5120,7 @@ final class DemoLibrary: @unchecked Sendable {
         potMakers
             .filter { $0.isActive && $0.brandID == brandID }
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
@@ -3014,8 +5128,7 @@ final class DemoLibrary: @unchecked Sendable {
         potMakers
             .filter { $0.brandID == nil }
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
@@ -3112,17 +5225,23 @@ final class DemoLibrary: @unchecked Sendable {
     func updatePot(
         id: UUID,
         name: String,
+        countryOrigin: String = "",
         material: String,
+        color: String = "",
         shape: String,
         condition: String,
+        frostResistance: PotFrostResistance = .unknown,
         notes: String,
         status: PotStatus
     ) {
         guard let index = pots.firstIndex(where: { $0.id == id }) else { return }
         pots[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        pots[index].countryOrigin = countryOrigin.trimmingCharacters(in: .whitespacesAndNewlines)
         pots[index].material = material.trimmingCharacters(in: .whitespacesAndNewlines)
+        pots[index].color = color.trimmingCharacters(in: .whitespacesAndNewlines)
         pots[index].shape = shape.trimmingCharacters(in: .whitespacesAndNewlines)
         pots[index].condition = condition.trimmingCharacters(in: .whitespacesAndNewlines)
+        pots[index].frostResistance = frostResistance
         pots[index].notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         // Lifecycle transitions that unassign are handled by assign/unassign helpers.
         if pots[index].status == .reserved, status != .reserved {
@@ -3135,6 +5254,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         pots[index].modifiedDate = .now
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: id)
     }
 
     /// Assigns an Available inventory pot to a tree (Mac Assign Inventory Pot).
@@ -3184,6 +5304,7 @@ final class DemoLibrary: @unchecked Sendable {
         trees[treeIndex].currentPotID = potID
         trees[treeIndex].modifiedDate = .now
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: potID)
         return true
     }
 
@@ -3212,6 +5333,7 @@ final class DemoLibrary: @unchecked Sendable {
         trees[treeIndex].currentPotID = nil
         trees[treeIndex].modifiedDate = .now
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: pots[potIndex].id)
         return true
     }
 
@@ -3237,6 +5359,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         pots[index].modifiedDate = .now
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: potID)
         return true
     }
 
@@ -3250,6 +5373,7 @@ final class DemoLibrary: @unchecked Sendable {
         pots[index].history.append(PotHistoryEntry(kind: .reservationReleased, relatedTreeID: treeID))
         pots[index].modifiedDate = .now
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: potID)
         return true
     }
 
@@ -3280,6 +5404,7 @@ final class DemoLibrary: @unchecked Sendable {
         else { return false }
         let previous = careTasks[index].plannedPotID
         if previous == potID { return true }
+        let tasksBefore = careTasks
         if let potID {
             guard reservePot(potID, forTreeID: treeID) else { return false }
             detachPlannedPot(potID, exceptTaskID: taskID, exceptScheduleID: nil, exceptTreeID: nil)
@@ -3291,6 +5416,7 @@ final class DemoLibrary: @unchecked Sendable {
             _ = releaseReservation(potID: previous)
         }
         persistAll()
+        enqueueCareTaskChangesCloudKitIfNeeded(since: tasksBefore)
         return true
     }
 
@@ -3299,6 +5425,7 @@ final class DemoLibrary: @unchecked Sendable {
         guard careSchedules.contains(where: { $0.id == scheduleID }) else { return false }
         let previous = schedule(id: scheduleID)?.plannedPotByTreeID[treeID]
         if previous == potID { return true }
+        let tasksBefore = careTasks
         if let potID {
             guard reservePot(potID, forTreeID: treeID) else { return false }
             detachPlannedPot(potID, exceptTaskID: nil, exceptScheduleID: scheduleID, exceptTreeID: treeID)
@@ -3314,6 +5441,8 @@ final class DemoLibrary: @unchecked Sendable {
             _ = releaseReservation(potID: previous)
         }
         persistAll()
+        enqueueCareTaskChangesCloudKitIfNeeded(since: tasksBefore)
+        enqueueCareScheduleCloudKitIfNeeded(id: scheduleID)
         return true
     }
 
@@ -3350,6 +5479,7 @@ final class DemoLibrary: @unchecked Sendable {
             if changed {
                 careSchedules[index].plannedPotByTreeID = map
                 careSchedules[index].modifiedDate = .now
+                enqueueCareScheduleCloudKitIfNeeded(id: careSchedules[index].id)
             }
         }
     }
@@ -3369,6 +5499,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         pots.remove(at: index)
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: id, deleted: true)
     }
 
     /// Adds a JPEG original to a Seed Batch. New UUID.
@@ -3385,7 +5516,7 @@ final class DemoLibrary: @unchecked Sendable {
 
         let id = UUID()
         let now = Date.now
-        let becomesPrimary = seedBatches[index].primaryImageID == nil
+        let becomesPrimary = true
         let asset = ImageAsset(
             id: id,
             fileName: fileName,
@@ -3403,16 +5534,16 @@ final class DemoLibrary: @unchecked Sendable {
         if !seedBatches[index].imageIDs.contains(id) {
             seedBatches[index].imageIDs.append(id)
         }
-        if becomesPrimary {
-            seedBatches[index].primaryImageID = id
-        }
+        seedBatches[index].primaryImageID = id
         seedBatches[index].events.append(SeedBatchEvent(date: now, kind: .photoAdded, imageID: id))
         seedBatches[index].updatedAt = now
         persistPhoto(asset, jpegData: jpegData)
+        enqueueSeedBatchCloudKitIfNeeded(id: batchID)
         return asset
     }
 
     func setPrimaryImage(seedBatchID: UUID, imageID: UUID) {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == seedBatchID }) else { return }
         guard seedBatches[index].imageIDs.contains(imageID) else { return }
         seedBatches[index].primaryImageID = imageID
@@ -3422,9 +5553,11 @@ final class DemoLibrary: @unchecked Sendable {
             imageAssets[id]?.modifiedDate = .now
         }
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
     }
 
     func removePhoto(fromSeedBatch batchID: UUID, imageID: UUID) {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == batchID }) else { return }
         guard seedBatches[index].imageIDs.contains(imageID) else { return }
         seedBatches[index].imageIDs.removeAll { $0 == imageID }
@@ -3434,9 +5567,11 @@ final class DemoLibrary: @unchecked Sendable {
         seedBatches[index].updatedAt = .now
         discardImageAsset(id: imageID)
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
     }
 
     func deleteSeedBatch(id: UUID) {
+        let beforeSeedBatchesForCloudKit = seedBatches
         guard let index = seedBatches.firstIndex(where: { $0.id == id }) else { return }
         let imageIDs = seedBatches[index].imageIDs
         seedBatches.remove(at: index)
@@ -3444,6 +5579,7 @@ final class DemoLibrary: @unchecked Sendable {
             discardImageAsset(id: imageID)
         }
         persistAll()
+        enqueueSeedBatchChangesCloudKitIfNeeded(since: beforeSeedBatchesForCloudKit)
     }
 
     private func rememberJPEG(_ id: UUID, data: Data) {
@@ -3457,14 +5593,26 @@ final class DemoLibrary: @unchecked Sendable {
 
     private func promoteDownloadedImages() {
         guard let store, !pendingImagePaths.isEmpty else { return }
-        let batch = Array(pendingImagePaths.prefix(24))
+        let batch = Array(pendingImagePaths)
         let root = store.rootURL
+        let isICloud = store.isICloudDrive
         Task.detached(priority: .utility) { [weak self] in
+            if isICloud {
+                // A download request on a file in an unlisted folder is a no-op — list the folders first.
+                let folders = Set(batch.map { ($0 as NSString).deletingLastPathComponent })
+                for folder in folders {
+                    _ = try? FileManager.default.contentsOfDirectory(
+                        atPath: root.appendingPathComponent(folder, isDirectory: true).path
+                    )
+                }
+            }
             var ready: [String] = []
             for path in batch {
                 let url = root.appendingPathComponent(path, isDirectory: false)
                 if Self.fileLooksMaterialized(url) {
                     ready.append(path)
+                } else if isICloud {
+                    CloudDownload.request(url)
                 }
             }
             guard !ready.isEmpty else { return }
@@ -3514,10 +5662,12 @@ final class DemoLibrary: @unchecked Sendable {
                 if needsThumb,
                    let jpeg = MobileImageDerivativeEncoder.jpegData(from: original, kind: .thumbnail) {
                     try? jpeg.write(to: thumbURL, options: .atomic)
+                    MobileLocalDerivativeStore.save(id: asset.id, kind: .thumbnail, data: jpeg)
                 }
                 if needsPreview,
                    let jpeg = MobileImageDerivativeEncoder.jpegData(from: original, kind: .preview) {
                     try? jpeg.write(to: previewURL, options: .atomic)
+                    MobileLocalDerivativeStore.save(id: asset.id, kind: .preview, data: jpeg)
                 }
                 built += 1
                 if built == 1 || built.isMultiple(of: 20) {
@@ -3563,13 +5713,33 @@ final class DemoLibrary: @unchecked Sendable {
         return box.data
     }
 
-    private func discardImageAsset(id: UUID) {
+    private func discardImageAsset(id: UUID, enqueueCloudKit: Bool = true) {
         let relativePath = imageAssets[id]?.relativePath
         imageAssets.removeValue(forKey: id)
         imageJPEGData.removeValue(forKey: id)
         jpegOrder.removeAll { $0 == id }
         if let relativePath, let store {
             try? store.deleteImageData(relativePath: relativePath)
+        }
+        try? FileManager.default.removeItem(
+            at: MobileLocalDerivativeStore.fileURL(id: id, kind: .thumbnail)
+        )
+        try? FileManager.default.removeItem(
+            at: MobileLocalDerivativeStore.fileURL(id: id, kind: .preview)
+        )
+        if let store {
+            try? store.deleteImageData(
+                relativePath: MobileImageDerivativeKind.thumbnail.relativePath(id: id)
+            )
+            try? store.deleteImageData(
+                relativePath: MobileImageDerivativeKind.preview.relativePath(id: id)
+            )
+        }
+        if enqueueCloudKit, !isApplyingCloudKit {
+            let deletedID = id
+            Task { @MainActor [weak self] in
+                self?.cloudSyncApplier?.noteLocalImageDeleted(id: deletedID)
+            }
         }
     }
 
@@ -3586,14 +5756,21 @@ final class DemoLibrary: @unchecked Sendable {
             seedBatches[index].primaryImageID = nil
             seedBatches[index].updatedAt = .now
         }
-        for index in yamadoriFinds.indices {
+        var changedFindIDs: [UUID] = []
+        for index in yamadoriFinds.indices
+        where !yamadoriFinds[index].imageIDs.isEmpty || yamadoriFinds[index].primaryImageID != nil {
             yamadoriFinds[index].imageIDs = []
             yamadoriFinds[index].primaryImageID = nil
+            yamadoriFinds[index].modifiedDate = .now
+            changedFindIDs.append(yamadoriFinds[index].id)
         }
         for id in ids {
             discardImageAsset(id: id)
         }
         persistAll()
+        for findID in changedFindIDs {
+            enqueueYamadoriFindCloudKitIfNeeded(id: findID)
+        }
     }
 
     private func nextSeedBatchCode(botanicalName: String, year: Int) -> String {
@@ -3615,8 +5792,7 @@ final class DemoLibrary: @unchecked Sendable {
         soilMixes
             .filter(\.isActive)
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
@@ -3633,10 +5809,12 @@ final class DemoLibrary: @unchecked Sendable {
             name: trimmed,
             mixDescription: notes.trimmingCharacters(in: .whitespacesAndNewlines),
             parts: parts,
-            sortOrder: nextOrder
+            sortOrder: nextOrder,
+            modifiedDate: .now
         )
         soilMixes.append(mix)
         persistAll()
+        enqueueSoilMixCloudKitIfNeeded(id: mix.id)
         return soilMixes.first { $0.id == mix.id }
     }
 
@@ -3647,7 +5825,9 @@ final class DemoLibrary: @unchecked Sendable {
         soilMixes[index].name = trimmed
         soilMixes[index].mixDescription = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         soilMixes[index].parts = parts
+        soilMixes[index].modifiedDate = .now
         persistAll()
+        enqueueSoilMixCloudKitIfNeeded(id: id)
     }
 
     /// Deletes a Soil Mix and clears `soilMixID` on Trees that referenced it.
@@ -3663,6 +5843,7 @@ final class DemoLibrary: @unchecked Sendable {
             seedBatches[index].updatedAt = .now
         }
         persistAll()
+        enqueueSoilMixCloudKitIfNeeded(id: id, deleted: true)
     }
 
     // MARK: - Inventory
@@ -3820,6 +6001,7 @@ final class DemoLibrary: @unchecked Sendable {
         treeStageID: UUID? = nil,
         soilMixID: UUID? = nil,
         potTypeID: UUID? = nil,
+        potColor: String = "",
         lightConditionID: UUID? = nil,
         homeLocationID: UUID? = nil,
         winterLocationID: UUID? = nil,
@@ -3861,6 +6043,7 @@ final class DemoLibrary: @unchecked Sendable {
             winterLocationID: winterLocationID,
             soilMixID: soilMixID,
             potTypeID: potTypeID,
+            potColor: potColor.trimmingCharacters(in: .whitespacesAndNewlines),
             lightConditionID: lightConditionID,
             heightMillimetres: heightMillimetres,
             crownWidthMillimetres: crownWidthMillimetres,
@@ -3921,7 +6104,16 @@ final class DemoLibrary: @unchecked Sendable {
     func deleteTree(id: UUID) {
         guard let index = trees.firstIndex(where: { $0.id == id }) else { return }
         let imageIDs = trees[index].imageIDs
+        let workBefore = workRecords
+        let tasksBefore = careTasks
+        let schedulesBefore = careSchedules
         trees.remove(at: index)
+        if !isApplyingCloudKit {
+            let deletedID = id
+            Task { @MainActor [weak self] in
+                self?.cloudSyncApplier?.noteLocalTreeDeleted(id: deletedID)
+            }
+        }
 
         workRecords = workRecords.compactMap { record in
             var next = record
@@ -3949,17 +6141,38 @@ final class DemoLibrary: @unchecked Sendable {
             next.modifiedDate = .now
             return next
         }
-        for collectionIndex in collections.indices {
+        var changedCollectionIDs: [UUID] = []
+        for collectionIndex in collections.indices where collections[collectionIndex].treeIDs.contains(id) {
             collections[collectionIndex].treeIDs.removeAll { $0 == id }
+            // A CloudKit-applied delete cleans locally without restamping (originating record wins).
+            if !isApplyingCloudKit {
+                collections[collectionIndex].modifiedDate = .now
+                changedCollectionIDs.append(collections[collectionIndex].id)
+            }
         }
+        var changedFindIDs: [UUID] = []
         for findIndex in yamadoriFinds.indices where yamadoriFinds[findIndex].linkedTreeID == id {
             yamadoriFinds[findIndex].linkedTreeID = nil
+            // A CloudKit-applied delete cleans locally without restamping (originating record wins).
+            if !isApplyingCloudKit {
+                yamadoriFinds[findIndex].modifiedDate = .now
+                changedFindIDs.append(yamadoriFinds[findIndex].id)
+            }
         }
         for imageID in imageIDs {
             discardImageAsset(id: imageID)
         }
         nextTreesPersistReplacesCatalog = true
         persistAll()
+        enqueueWorkChangesCloudKitIfNeeded(since: workBefore)
+        enqueueCareTaskChangesCloudKitIfNeeded(since: tasksBefore)
+        enqueueCareScheduleChangesCloudKitIfNeeded(since: schedulesBefore)
+        for collectionID in changedCollectionIDs {
+            enqueueCollectionCloudKitIfNeeded(id: collectionID)
+        }
+        for findID in changedFindIDs {
+            enqueueYamadoriFindCloudKitIfNeeded(id: findID)
+        }
         refreshTodayTasksNotification()
     }
 
@@ -4015,6 +6228,7 @@ final class DemoLibrary: @unchecked Sendable {
         seasonPlacement: TreeSeasonPlacement? = nil,
         soilMixID: UUID?,
         potTypeID: UUID?,
+        potColor: String = "",
         lightConditionID: UUID?,
         styleID: UUID?,
         sizeClassID: UUID?,
@@ -4045,6 +6259,7 @@ final class DemoLibrary: @unchecked Sendable {
         trees[index].syncStandingLocationFromPlacement()
         trees[index].soilMixID = soilMixID
         trees[index].potTypeID = potTypeID
+        trees[index].potColor = potColor.trimmingCharacters(in: .whitespacesAndNewlines)
         trees[index].lightConditionID = lightConditionID
         trees[index].styleID = styleID
         trees[index].sizeClassID = sizeClassID
@@ -4062,6 +6277,7 @@ final class DemoLibrary: @unchecked Sendable {
         trees[index].healthCause = healthCause.trimmingCharacters(in: .whitespacesAndNewlines)
         trees[index].modifiedDate = .now
 
+        var changedCollectionIDs: [UUID] = []
         for collectionIndex in collections.indices where collections[collectionIndex].isManual {
             let collectionID = collections[collectionIndex].id
             let shouldBelong = manualCollectionIDs.contains(collectionID)
@@ -4070,11 +6286,18 @@ final class DemoLibrary: @unchecked Sendable {
                 collections[collectionIndex].treeIDs.append(id)
             } else if !shouldBelong, currentlyBelongs {
                 collections[collectionIndex].treeIDs.removeAll { $0 == id }
+            } else {
+                continue
             }
+            collections[collectionIndex].modifiedDate = .now
+            changedCollectionIDs.append(collectionID)
         }
 
         syncAutoRepottingSchedule(for: id)
         persistAll()
+        for collectionID in changedCollectionIDs {
+            enqueueCollectionCloudKitIfNeeded(id: collectionID)
+        }
     }
 
     /// Updates the full Shaping workbook for a tree (Mac Tree Detail → Shaping).
@@ -4124,6 +6347,8 @@ final class DemoLibrary: @unchecked Sendable {
 
     /// Create / update / remove the auto Schedule for one tree (Mac `syncSchedule(for:)`).
     func syncAutoRepottingSchedule(for treeID: UUID) {
+        let schedulesBefore = careSchedules
+        defer { enqueueCareScheduleChangesCloudKitIfNeeded(since: schedulesBefore) }
         guard CareAutomationStore.isOn("repotting") else {
             removeAutoRepottingSchedule(for: treeID)
             return
@@ -4239,6 +6464,7 @@ final class DemoLibrary: @unchecked Sendable {
             notes: "Last repotted (recorded on tree)"
         )
         workRecords.insert(record, at: 0)
+        enqueueWorkCloudKitIfNeeded(id: record.id)
     }
 
     /// Seed batches that currently reference this Soil Mix.
@@ -4246,46 +6472,23 @@ final class DemoLibrary: @unchecked Sendable {
         orderedSeedBatches.filter { $0.soilMixID == mixID }
     }
 
-    /// Copies this iPhone library into the shared iCloud package, then switches location preference.
-    /// Caller must confirm replace when ``iCloudPackageHasTrees`` is true.
+    /// Retired: live library is always on this iPhone. CloudKit syncs records; Drive is not the working disk.
     @MainActor
     func moveLocalLibraryToICloud() async throws {
-        guard let store, !store.isICloudDrive else { return }
-        persistAll()
-        guard let iCloud = await MobileLibraryStore.iCloudDrive() else {
-            throw MobileLibraryMoveError.iCloudUnavailable
-        }
-        try FileManager.default.createDirectory(at: iCloud.rootURL, withIntermediateDirectories: true)
-        try copyPackageContents(from: store.rootURL, to: iCloud.rootURL)
-        let lease = iCloud.rootURL.appendingPathComponent(
-            BonsaiWorldICloudLibrary.writerLeaseRelativePath,
-            isDirectory: false
-        )
-        try? FileManager.default.removeItem(at: lease)
-        MobileLibraryStore.locationPreference = .iCloud
+        MobileLibraryStore.migrateToLocalOnlyLibraryIfNeeded()
         NotificationCenter.default.post(name: .bonsaiMobileLibraryLocationDidChange, object: nil)
     }
 
-    /// Opens the shared Mac/iPhone iCloud library without uploading this phone’s local trees.
-    /// Preference flips first so the session never stays on This iPhone demo after the tap.
+    /// Retired: live library is always on this iPhone. CloudKit syncs records; Drive is not the working disk.
     @MainActor
     func openSharedICloudLibrary(forceRedownloadTrees: Bool = true) async throws {
-        // Flip preference before the ubiquity lookup so UI cannot keep showing local demo (3 trees).
-        MobileLibraryStore.locationPreference = .iCloud
+        MobileLibraryStore.migrateToLocalOnlyLibraryIfNeeded()
         UserDefaults.standard.removeObject(forKey: Self.lastAppliedWriterLeaseKey)
         lastAppliedWriterLeaseAt = nil
         lastCatalogDownloadAttemptAt = nil
         lastCatalogZipHealAttemptAt = nil
         catalogSyncBehindMessage = nil
-
-        guard let iCloud = await MobileLibraryStore.iCloudDrive() else {
-            // Preference is already iCloud — recreate session into waiting state, then surface the error.
-            NotificationCenter.default.post(name: .bonsaiMobileLibraryLocationDidChange, object: nil)
-            throw MobileLibraryMoveError.iCloudUnavailable
-        }
-        if forceRedownloadTrees {
-            iCloud.requestFreshTreesDownload()
-        }
+        waitingForICloudLibrary = false
         NotificationCenter.default.post(name: .bonsaiMobileLibraryLocationDidChange, object: nil)
     }
 
@@ -4294,9 +6497,8 @@ final class DemoLibrary: @unchecked Sendable {
         guard let store else { return "No library store" }
         let preference: String
         switch MobileLibraryStore.locationPreference {
-        case .iCloud: preference = "iCloud"
         case .local: preference = "This iPhone"
-        case .undecided: preference = "not chosen"
+        case .iCloud, .undecided: preference = "This iPhone"
         }
         let session = store.isICloudDrive ? "iCloud" : "This iPhone"
         let container = store.matchesExpectedICloudContainer ? "yes" : "no"
@@ -4528,7 +6730,24 @@ final class DemoLibrary: @unchecked Sendable {
 
     /// Schedules or clears the daily 07:00 Today Tasks local notification.
     func refreshTodayTasksNotification() {
-        MobileTodayTasksNotifier.sync(todayCount: pendingTasks(due: .today).count)
+        refreshCareNotifications()
+    }
+
+    /// Schedules or clears Today + Overdue local notifications (07:00).
+    func refreshCareNotifications() {
+        MobileTodayTasksNotifier.sync(
+            todayCount: pendingTasks(due: .today).count,
+            overdueCount: pendingTasks(due: .overdue).count
+        )
+    }
+
+    /// Schedules weather-care local alerts from current Open-Meteo risks (needs Garden Position).
+    @MainActor
+    func refreshWeatherAlertsNotification(using weather: MobileWeatherService) {
+        let garden = defaultGarden
+        let hasPosition = garden?.latitude != nil && garden?.longitude != nil
+        let risks = weather.snapshot.map { WeatherRiskAssessment.todaysRisks(for: $0) } ?? []
+        MobileWeatherAlertsNotifier.sync(risks: risks, hasGardenPosition: hasPosition)
     }
 
     /// Wipes the **On This iPhone** library to an empty catalog (Mac Empty Personal parity).
@@ -4576,7 +6795,9 @@ final class DemoLibrary: @unchecked Sendable {
             try local.saveYamadori(trips: [], finds: [])
             try local.saveSeedBatches([])
             try local.saveNurseryPropagationProjects([])
+            try local.saveTreeProjects([])
             try local.savePots([])
+            try local.saveDisplayTables([])
             try local.saveGardens([])
             try local.saveLocations([])
             try local.saveInventoryStock([])
@@ -4648,8 +6869,10 @@ final class DemoLibrary: @unchecked Sendable {
 
     /// Care page mutations (bags / checklists) — keeps `careTasks` file-private setter.
     func mutateCareTasks(_ body: (inout [CareTask]) -> Void) {
+        let tasksBefore = careTasks
         body(&careTasks)
         persistAll()
+        enqueueCareTaskChangesCloudKitIfNeeded(since: tasksBefore)
         refreshTodayTasksNotification()
     }
 
@@ -4658,24 +6881,25 @@ final class DemoLibrary: @unchecked Sendable {
     private func loadOrSeed() {
         guard let store else { return }
         do {
-            let preferICloud = MobileLibraryStore.locationPreference == .iCloud || store.isICloudDrive
+            // Live iCloud Drive library is retired — working package is always on-device.
+            let preferICloud = false
             if !store.isICloudDrive {
                 try store.ensureFolderStructure()
             }
             switch store.treesFileState() {
             case .notReady:
-                waitingForICloudLibrary = trees.isEmpty
+                waitingForICloudLibrary = false
                 iCloudCatalogReadyToWrite = false
-                store.requestFreshTreesDownload()
-                startTreesCatalogLocatorIfNeeded()
-                return
+                if store.isICloudDrive {
+                    store.requestFreshTreesDownload()
+                    startTreesCatalogLocatorIfNeeded()
+                    return
+                }
+                break
             case .missing where preferICloud:
-                // Never seed demo into an iCloud session — wait for Mac’s Trees.json.
-                waitingForICloudLibrary = trees.isEmpty
+                waitingForICloudLibrary = false
                 iCloudCatalogReadyToWrite = false
-                store.requestFreshTreesDownload()
-                startTreesCatalogLocatorIfNeeded()
-                return
+                break
             case .missing, .ready:
                 waitingForICloudLibrary = false
             }
@@ -4708,8 +6932,10 @@ final class DemoLibrary: @unchecked Sendable {
                 if store.isICloudDrive {
                     try store.ensureFolderStructure()
                 }
-                // Keep a valid local catalog on screen. Heal from ZIP when it is newer; never blank the UI.
-                if store.isICloudDrive, isLocalCatalogBehindSyncStamp(store: store) {
+                // Drive ZIP heal is retired when CloudKit record sync is on (P1).
+                if store.isICloudDrive,
+                   !LibraryCloudSyncEngine.isEnabled,
+                   isLocalCatalogBehindSyncStamp(store: store) {
                     let before = trees.count
                     if applyTreesCatalogZipHeal(store: store) {
                         print("Bonsai World: ZIP heal after load — \(before) → \(trees.count) trees")
@@ -4739,12 +6965,20 @@ final class DemoLibrary: @unchecked Sendable {
                     print(lastLoadError ?? "")
                 }
                 do {
-                    let catalog = try store.loadImageCatalog() ?? []
-                    imageAssets = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0) })
+                    if let catalog = try store.loadImageCatalog() {
+                        imageAssets = Self.imageAssetIndex(catalog)
+                    } else if store.isICloudDrive {
+                        // Not listed yet on this device — keep the photos already in memory.
+                        requestICloudDownload()
+                    } else {
+                        imageAssets = [:]
+                    }
                 } catch MobileLibraryStoreError.notLocal {
                     requestICloudDownload()
                 } catch {
-                    imageAssets = [:]
+                    if !store.isICloudDrive {
+                        imageAssets = [:]
+                    }
                     lastLoadError = "Bonsai World could not load Photos: \(error.localizedDescription)"
                     print(lastLoadError ?? "")
                 }
@@ -4869,6 +7103,54 @@ final class DemoLibrary: @unchecked Sendable {
                     print(lastLoadError ?? "")
                 }
                 do {
+                    if let loaded = try store.loadJournalEntries() {
+                        journalEntries = loaded
+                    } else if store.isICloudDrive {
+                        journalEntries = []
+                        requestICloudDownload()
+                    } else {
+                        journalEntries = []
+                        saveSeedFileIfLocal(store: store, name: "Journal") {
+                            try store.saveJournalEntries(journalEntries)
+                        }
+                    }
+                } catch MobileLibraryStoreError.notLocal {
+                    journalEntries = []
+                    requestICloudDownload()
+                } catch {
+                    journalEntries = []
+                    lastLoadError = "Bonsai World could not load Journal: \(error.localizedDescription)"
+                    print(lastLoadError ?? "")
+                }
+                do {
+                    if let loaded = try store.loadSoilStockFile() {
+                        soilStockItems = loaded.items
+                        soilStockPreferences = loaded.preferences
+                    } else if store.isICloudDrive {
+                        soilStockItems = []
+                        soilStockPreferences = SoilInventoryPreferences()
+                        requestICloudDownload()
+                    } else {
+                        soilStockItems = []
+                        soilStockPreferences = SoilInventoryPreferences()
+                        saveSeedFileIfLocal(store: store, name: "Soil Stock") {
+                            try store.saveSoilStockFile(
+                                items: soilStockItems,
+                                preferences: soilStockPreferences
+                            )
+                        }
+                    }
+                } catch MobileLibraryStoreError.notLocal {
+                    soilStockItems = []
+                    soilStockPreferences = SoilInventoryPreferences()
+                    requestICloudDownload()
+                } catch {
+                    soilStockItems = []
+                    soilStockPreferences = SoilInventoryPreferences()
+                    lastLoadError = "Bonsai World could not load Soil Stock: \(error.localizedDescription)"
+                    print(lastLoadError ?? "")
+                }
+                do {
                     if let loaded = try store.loadSoilMixes(), !loaded.isEmpty {
                         soilMixes = loaded
                     } else if store.isICloudDrive {
@@ -4936,12 +7218,36 @@ final class DemoLibrary: @unchecked Sendable {
                             try store.savePots(pots)
                         }
                     }
+                    let beforePurge = pots.count
+                    pots.removeAll { LibraryCloudKitSchema.obsoletePotIDs.contains($0.id) }
+                    if pots.count != beforePurge {
+                        try? store.savePots(pots)
+                    }
                 } catch MobileLibraryStoreError.notLocal {
                     pots = []
                     requestICloudDownload()
                 } catch {
                     pots = []
                     lastLoadError = "Bonsai World could not load Pots: \(error.localizedDescription)"
+                    print(lastLoadError ?? "")
+                }
+                do {
+                    if let loaded = try store.loadDisplayTables() {
+                        displayTables = loaded
+                    } else if store.isICloudDrive {
+                        displayTables = []
+                    } else {
+                        displayTables = []
+                        saveSeedFileIfLocal(store: store, name: "Display Tables") {
+                            try store.saveDisplayTables(displayTables)
+                        }
+                    }
+                } catch MobileLibraryStoreError.notLocal {
+                    displayTables = []
+                    requestICloudDownload()
+                } catch {
+                    displayTables = []
+                    lastLoadError = "Bonsai World could not load Tables: \(error.localizedDescription)"
                     print(lastLoadError ?? "")
                 }
                 do {
@@ -4963,6 +7269,25 @@ final class DemoLibrary: @unchecked Sendable {
                     lastLoadError = "Bonsai World could not load Nursery Propagation: \(error.localizedDescription)"
                     print(lastLoadError ?? "")
                 }
+                do {
+                    if let loaded = try store.loadTreeProjects() {
+                        treeProjects = loaded
+                    } else if store.isICloudDrive {
+                        treeProjects = []
+                    } else {
+                        treeProjects = []
+                        saveSeedFileIfLocal(store: store, name: "Projects") {
+                            try store.saveTreeProjects(treeProjects)
+                        }
+                    }
+                } catch MobileLibraryStoreError.notLocal {
+                    treeProjects = []
+                    requestICloudDownload()
+                } catch {
+                    treeProjects = []
+                    lastLoadError = "Bonsai World could not load Projects: \(error.localizedDescription)"
+                    print(lastLoadError ?? "")
+                }
                 loadOrSeedPotBrands(store: store)
                 do {
                     if let profile = try store.loadUserProfile() {
@@ -4972,6 +7297,7 @@ final class DemoLibrary: @unchecked Sendable {
                 } catch {
                     // Keep in-memory profile if file is corrupt.
                 }
+                migrateTreeStagesVocabularyIfNeeded()
                 syncSpeciesCare()
                 refreshTodayTasksNotification()
             } else if preferICloud {
@@ -4995,7 +7321,9 @@ final class DemoLibrary: @unchecked Sendable {
                 soilMixes = []
                 inventoryStock = []
                 pots = []
+                displayTables = []
                 nurseryPropagationProjects = []
+                treeProjects = []
                 potBrands = PotBrandPreviewData.all
                 potMakers = PotBrandPreviewData.makers
                 potBrandsSeedVersion = PotBrandPreviewData.seedVersion
@@ -5032,7 +7360,9 @@ final class DemoLibrary: @unchecked Sendable {
             soilMixes = []
             inventoryStock = []
             pots = []
+            displayTables = []
             nurseryPropagationProjects = []
+            treeProjects = []
             potBrands = []
             potMakers = []
             imageAssets = [:]
@@ -5053,6 +7383,9 @@ final class DemoLibrary: @unchecked Sendable {
         }
         if !waitingForICloudLibrary, !imageAssets.isEmpty {
             startDerivativeBackfillIfNeeded()
+        }
+        if store.isICloudDrive, !waitingForICloudLibrary, !trees.isEmpty {
+            hydrateTreePhotosFromCloud()
         }
     }
 
@@ -5125,22 +7458,34 @@ final class DemoLibrary: @unchecked Sendable {
 
     /// Re-reads the library when Mac (or iCloud) has written newer files.
     func refreshFromDiskIfChanged() {
+        guard formEditingDepth == 0 else { return }
         pullSharedLibraryFromCloud(forceReload: false)
+    }
+
+    /// Call from Field form `onAppear` / `onDisappear` so catalog poll cannot remount the editor.
+    func beginFormEditing() {
+        formEditingDepth += 1
+        if formEditingDepth == 1 {
+            refreshTimer?.invalidate()
+            refreshTimer = nil
+        }
+    }
+
+    func endFormEditing() {
+        formEditingDepth = max(0, formEditingDepth - 1)
+        if formEditingDepth == 0 {
+            startLibraryRefresh()
+        }
     }
 
     /// Foreground / stalled-iCloud entry — ask bird for Trees.json and reload when the catalog stamp moves.
     func pullSharedLibraryFromCloud(forceReload: Bool = true) {
         guard let store else { return }
+        guard formEditingDepth == 0 else { return }
 
-        // Preference says iCloud but this session still has the local package — cannot see Mac.
-        if MobileLibraryStore.locationPreference == .iCloud, !store.isICloudDrive {
-            if Self.isDemoSampleCatalog(trees) {
-                trees = []
-            }
-            waitingForICloudLibrary = trees.isEmpty
-            catalogSyncBehindMessage = "Preference is iCloud but this session is still On This iPhone"
-            print("Bonsai World: preference is iCloud but store is local — skipping local poll (\(trees.count) trees)")
-            return
+        // Live Drive preference is retired — stay on the on-device package.
+        if MobileLibraryStore.locationPreference != .local {
+            MobileLibraryStore.migrateToLocalOnlyLibraryIfNeeded()
         }
 
         if waitingForICloudLibrary {
@@ -5173,7 +7518,12 @@ final class DemoLibrary: @unchecked Sendable {
 
         let behindStamp = isLocalCatalogBehindSyncStamp(store: store)
 
-        if store.isICloudDrive, behindStamp {
+        // Never heal over a pending Delete Tree replace — that resurrects the tree.
+        // CloudKit record sync replaces Drive ZIP/lease heal (library-sync-lock P1).
+        if store.isICloudDrive,
+           !LibraryCloudSyncEngine.isEnabled,
+           behindStamp,
+           !nextTreesPersistReplacesCatalog {
             if applyTreesCatalogZipHeal(store: store) {
                 updateCatalogSyncBehindState(store: store)
                 updateICloudWriteEligibility(store: store)
@@ -5183,7 +7533,7 @@ final class DemoLibrary: @unchecked Sendable {
             }
         }
 
-        if store.isICloudDrive {
+        if store.isICloudDrive, !LibraryCloudSyncEngine.isEnabled {
             reconcileForeignWriterLease(store: store)
         }
         let stamp = libraryContentStamp()
@@ -5196,6 +7546,7 @@ final class DemoLibrary: @unchecked Sendable {
     }
 
     private func isLocalCatalogBehindSyncStamp(store: MobileLibraryStore) -> Bool {
+        guard !LibraryCloudSyncEngine.isEnabled else { return false }
         if let remote = store.loadCatalogSyncStamp(),
            remote.isLocalCatalogBehind(localTreeCount: trees.count) {
             return true
@@ -5208,8 +7559,10 @@ final class DemoLibrary: @unchecked Sendable {
     }
 
     /// Applies `Database/TreesCatalog.zip` when it carries a catalog that matches Mac stamp/lease.
+    /// No-op when CloudKit record sync is enabled.
     @discardableResult
     private func applyTreesCatalogZipHeal(store: MobileLibraryStore) -> Bool {
+        guard !LibraryCloudSyncEngine.isEnabled else { return false }
         let now = Date()
         if let last = lastCatalogZipHealAttemptAt, now.timeIntervalSince(last) < 4 {
             CloudDownload.forceRequest(store.url(for: MobileLibraryPackageLayout.treesCatalogZipFileName))
@@ -5249,6 +7602,10 @@ final class DemoLibrary: @unchecked Sendable {
 
     private func updateCatalogSyncBehindState(store: MobileLibraryStore) {
         guard store.isICloudDrive else { return }
+        guard !LibraryCloudSyncEngine.isEnabled else {
+            catalogSyncBehindMessage = nil
+            return
+        }
         if let remote = store.loadCatalogSyncStamp(),
            remote.isLocalCatalogBehind(localTreeCount: trees.count) {
             catalogSyncBehindMessage =
@@ -5267,6 +7624,7 @@ final class DemoLibrary: @unchecked Sendable {
     /// When Mac touched the lease, request a download of Trees.json without evicting the local catalog.
     @discardableResult
     private func reconcileForeignWriterLease(store: MobileLibraryStore) -> Bool {
+        guard !LibraryCloudSyncEngine.isEnabled else { return false }
         guard let lease = store.loadWriterLeaseIfPresent() else { return false }
         let localName = UIDevice.current.name
         guard lease.deviceName != localName else { return false }
@@ -5292,10 +7650,12 @@ final class DemoLibrary: @unchecked Sendable {
             iCloudCatalogReadyToWrite = true
             return
         }
+        // Behind stamp/lease must not block grower saves (delete / photo). saveTrees
+        // still refuses accidental shrinks unless replaceEntireCatalog is set.
+        let treesReady = store.treesFileState() == .ready
         iCloudCatalogReadyToWrite =
-            store.treesFileState() == .ready
-            && !trees.isEmpty
-            && !isLocalCatalogBehindSyncStamp(store: store)
+            treesReady
+            && (!trees.isEmpty || nextTreesPersistReplacesCatalog)
     }
 
     private func saveSeedFileIfLocal(
@@ -5396,7 +7756,10 @@ final class DemoLibrary: @unchecked Sendable {
     private func handleDiscoveredImageCatalog(_ catalogURL: URL) {
         if let root = BonsaiWorldICloudLibrary.libraryRoot(containingPackageFile: catalogURL) {
             BonsaiWorldICloudLibrary.rememberLibraryRootURL(root)
-            CloudDownload.requestLibraryMaterialize(libraryRoot: root, includeOriginals: false)
+            CloudDownload.requestLibraryMaterialize(
+                libraryRoot: root,
+                includeOriginals: LibraryCloudSyncEngine.keepFullOriginalsOnPhone
+            )
         }
         reloadImageCatalogFromStoreIfAvailable()
     }
@@ -5410,9 +7773,12 @@ final class DemoLibrary: @unchecked Sendable {
         store.invalidateUbiquityCache(for: MobileLibraryPackageLayout.imagesCatalogFileName)
         do {
             guard let catalog = try store.loadImageCatalog(), !catalog.isEmpty else { return }
-            imageAssets = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0) })
+            imageAssets = Self.imageAssetIndex(catalog)
             imageRevision += 1
             print("Bonsai World: loaded Images/Catalog.json — \(catalog.count) photos")
+            if !trees.isEmpty {
+                hydrateTreePhotosFromCloud()
+            }
         } catch MobileLibraryStoreError.notLocal {
             CloudDownload.forceRequest(store.url(for: MobileLibraryPackageLayout.imagesCatalogFileName))
         } catch {
@@ -5423,7 +7789,10 @@ final class DemoLibrary: @unchecked Sendable {
     private func handleDiscoveredTreesFile(_ treesURL: URL) {
         guard let root = BonsaiWorldICloudLibrary.libraryRoot(containingTreesFile: treesURL) else { return }
         BonsaiWorldICloudLibrary.rememberLibraryRootURL(root)
-        CloudDownload.requestLibraryMaterialize(libraryRoot: root, includeOriginals: false)
+        CloudDownload.requestLibraryMaterialize(
+            libraryRoot: root,
+            includeOriginals: LibraryCloudSyncEngine.keepFullOriginalsOnPhone
+        )
         guard let store else { return }
         if store.rootURL.standardizedFileURL.path != root.standardizedFileURL.path {
             print("Bonsai World: metadata query root differs from session — reopening iCloud store")
@@ -5440,13 +7809,18 @@ final class DemoLibrary: @unchecked Sendable {
     private func requestICloudDownload() {
         guard let store, store.isICloudDrive else { return }
         // Must not call startDownloadingUbiquitousItem on the main timer — Simulator XPC hangs the UI.
-        // Lists: Catalog + Thumbnails. Do not pull Originals here.
-        CloudDownload.requestLibraryMaterialize(libraryRoot: store.rootURL, includeOriginals: false)
+        // Lists: Catalog + Thumbnails + Previews. Originals only when keep-full is on (P2).
+        CloudDownload.requestLibraryMaterialize(
+            libraryRoot: store.rootURL,
+            includeOriginals: LibraryCloudSyncEngine.keepFullOriginalsOnPhone
+        )
         CloudDownload.requestFolders(
             under: store.rootURL,
             relativeFolders: [
                 "Database",
-                MobileLibraryPackageLayout.imagesThumbnails
+                "Images",
+                MobileLibraryPackageLayout.imagesThumbnails,
+                MobileLibraryPackageLayout.imagesPreviews
             ]
         )
     }
@@ -5470,6 +7844,7 @@ final class DemoLibrary: @unchecked Sendable {
             MobileLibraryPackageLayout.soilMixesFileName,
             MobileLibraryPackageLayout.inventoryStockFileName,
             MobileLibraryPackageLayout.potsFileName,
+            MobileLibraryPackageLayout.displayTablesFileName,
             MobileLibraryPackageLayout.nurseryPropagationProjectsFileName,
             MobileLibraryPackageLayout.potBrandsFileName,
             MobileLibraryPackageLayout.imagesCatalogFileName,
@@ -5488,7 +7863,9 @@ final class DemoLibrary: @unchecked Sendable {
     }
 
     private func noteLocalWrite() {
-        suppressRefreshUntil = Date().addingTimeInterval(2)
+        // Give iCloud time to propagate phone Trees.json / ZIP before a Mac heal or
+        // foreground force-pull can reload the previous catalog.
+        suppressRefreshUntil = Date().addingTimeInterval(45)
         loadedContentStamp = libraryContentStamp()
     }
 
@@ -5535,13 +7912,11 @@ final class DemoLibrary: @unchecked Sendable {
 
     /// Soil stock lines from the shared Mac file. Title is the component name.
     func soilStockChoices() -> [(id: UUID, title: String)] {
-        guard let store else { return [] }
-        let summaries = (try? store.loadSoilStockSummaries()) ?? []
-        return summaries
-            .map { summary in
-                let component = referenceCatalog.soilComponents.first { $0.id == summary.componentID }?.name
+        soilStockItems
+            .map { item in
+                let component = referenceCatalog.soilComponents.first { $0.id == item.componentID }?.name
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let brand = summary.brand.trimmingCharacters(in: .whitespacesAndNewlines)
+                let brand = item.brand.trimmingCharacters(in: .whitespacesAndNewlines)
                 let title: String
                 if !component.isEmpty {
                     title = component
@@ -5550,7 +7925,7 @@ final class DemoLibrary: @unchecked Sendable {
                 } else {
                     title = "Unknown material"
                 }
-                return (summary.id, title)
+                return (item.id, title)
             }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
@@ -5589,6 +7964,7 @@ final class DemoLibrary: @unchecked Sendable {
         }
         pots[index].modifiedDate = .now
         persistPhoto(asset, jpegData: jpegData)
+        enqueuePotCloudKitIfNeeded(id: potID)
         return asset
     }
 
@@ -5602,6 +7978,7 @@ final class DemoLibrary: @unchecked Sendable {
             imageAssets[id]?.modifiedDate = .now
         }
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: potID)
     }
 
     func removePhoto(fromPot potID: UUID, imageID: UUID) {
@@ -5614,6 +7991,7 @@ final class DemoLibrary: @unchecked Sendable {
         pots[index].modifiedDate = .now
         discardImageAsset(id: imageID)
         persistAll()
+        enqueuePotCloudKitIfNeeded(id: potID)
     }
 
     @discardableResult
@@ -5648,20 +8026,26 @@ final class DemoLibrary: @unchecked Sendable {
         height: Int,
         fileName: String
     ) -> ImageAsset? {
-        guard store != nil else { return nil }
-        guard soilStockChoices().contains(where: { $0.id == itemID }) else { return nil }
-        guard let asset = stagePhoto(jpegData: jpegData, width: width, height: height, fileName: fileName, becomesPrimary: false) else {
+        guard let index = soilStockItems.firstIndex(where: { $0.id == itemID }) else { return nil }
+        let becomesPrimary = soilStockItems[index].primaryImageID == nil
+        guard let asset = stagePhoto(
+            jpegData: jpegData,
+            width: width,
+            height: height,
+            fileName: fileName,
+            becomesPrimary: becomesPrimary
+        ) else {
             return nil
         }
-        do {
-            try store?.appendSoilStockImage(itemID: itemID, imageID: asset.id)
-        } catch {
-            imageAssets[asset.id] = nil
-            imageJPEGData[asset.id] = nil
-            reportSaveFailure(error)
-            return nil
+        if !soilStockItems[index].imageIDs.contains(asset.id) {
+            soilStockItems[index].imageIDs.append(asset.id)
         }
+        if becomesPrimary {
+            soilStockItems[index].primaryImageID = asset.id
+        }
+        soilStockItems[index].updatedAt = .now
         persistPhoto(asset, jpegData: jpegData)
+        enqueueSoilStockCloudKitIfNeeded(id: itemID)
         return asset
     }
 
@@ -5733,12 +8117,14 @@ final class DemoLibrary: @unchecked Sendable {
                     thumb,
                     relativePath: MobileImageDerivativeKind.thumbnail.relativePath(id: asset.id)
                 )
+                MobileLocalDerivativeStore.save(id: asset.id, kind: .thumbnail, data: thumb)
             }
             if let preview = MobileImageDerivativeEncoder.jpegData(from: jpegData, kind: .preview) {
                 try? store.saveImageData(
                     preview,
                     relativePath: MobileImageDerivativeKind.preview.relativePath(id: asset.id)
                 )
+                MobileLocalDerivativeStore.save(id: asset.id, kind: .preview, data: preview)
             }
             lastSaveError = nil
         } catch {
@@ -5746,9 +8132,20 @@ final class DemoLibrary: @unchecked Sendable {
             return
         }
         persistAll()
+        if !isApplyingCloudKit {
+            let savedID = asset.id
+            Task { @MainActor [weak self] in
+                self?.cloudSyncApplier?.noteLocalImageSaved(id: savedID)
+            }
+        }
     }
 
     private func persistCatalogAndTrees() {
+        persistAll()
+    }
+
+    /// Writes the library already in memory when the app leaves the foreground.
+    func saveBeforeLeaving() {
         persistAll()
     }
 
@@ -5764,10 +8161,9 @@ final class DemoLibrary: @unchecked Sendable {
             print(lastSaveError ?? "")
             return
         }
+        let replaceTrees = nextTreesPersistReplacesCatalog
         do {
-            let replaceTrees = nextTreesPersistReplacesCatalog
-            nextTreesPersistReplacesCatalog = false
-            try store.saveTrees(trees, replaceEntireCatalog: replaceTrees)
+            try saveTreesAllowingForeignLeaseRetry(store: store, replaceEntireCatalog: replaceTrees)
             try persistIfResident(store, MobileLibraryPackageLayout.workFileName) {
                 try store.saveWork(workRecords)
             }
@@ -5792,6 +8188,12 @@ final class DemoLibrary: @unchecked Sendable {
             try persistIfResident(store, MobileLibraryPackageLayout.seedBatchesFileName) {
                 try store.saveSeedBatches(seedBatches)
             }
+            try persistIfResident(store, MobileLibraryPackageLayout.journalFileName) {
+                try store.saveJournalEntries(journalEntries)
+            }
+            try persistIfResident(store, MobileLibraryPackageLayout.soilStockFileName) {
+                try store.saveSoilStockFile(items: soilStockItems, preferences: soilStockPreferences)
+            }
             try persistIfResident(store, MobileLibraryPackageLayout.soilMixesFileName) {
                 try store.saveSoilMixes(soilMixes)
             }
@@ -5804,8 +8206,14 @@ final class DemoLibrary: @unchecked Sendable {
             try persistIfResident(store, MobileLibraryPackageLayout.potsFileName) {
                 try store.savePots(pots)
             }
+            try persistIfResident(store, MobileLibraryPackageLayout.displayTablesFileName) {
+                try store.saveDisplayTables(displayTables)
+            }
             try persistIfResident(store, MobileLibraryPackageLayout.nurseryPropagationProjectsFileName) {
                 try store.saveNurseryPropagationProjects(nurseryPropagationProjects)
+            }
+            try persistIfResident(store, MobileLibraryPackageLayout.treeProjectsFileName) {
+                try store.saveTreeProjects(treeProjects)
             }
             try persistIfResident(store, MobileLibraryPackageLayout.potBrandsFileName) {
                 try persistPotBrandsIfSafe(store)
@@ -5814,10 +8222,34 @@ final class DemoLibrary: @unchecked Sendable {
             try persistIfResident(store, MobileLibraryPackageLayout.userProfileFileName) {
                 try store.saveUserProfile(MobileUserProfileFile(name: growerName, email: growerEmail))
             }
+            // Only clear after a full successful persist — otherwise Delete Tree merge-resurrects.
+            nextTreesPersistReplacesCatalog = false
             lastSaveError = nil
             noteLocalWrite()
+            updateICloudWriteEligibility(store: store)
+            updateCatalogSyncBehindState(store: store)
+            if !isApplyingCloudKit {
+                Task { @MainActor [weak self] in
+                    self?.cloudSyncApplier?.noteLocalTreesCatalogSaved()
+                }
+            }
         } catch {
             reportSaveFailure(error)
+        }
+    }
+
+    /// Grower edits must not wait out a stale Mac lease — take the lease for one minute and retry once.
+    private func saveTreesAllowingForeignLeaseRetry(
+        store: MobileLibraryStore,
+        replaceEntireCatalog: Bool
+    ) throws {
+        do {
+            try store.saveTrees(trees, replaceEntireCatalog: replaceEntireCatalog)
+        } catch let error as MobileLibraryStoreError {
+            guard case .foreignWriterActive = error else { throw error }
+            print("Bonsai World: foreign writer lease blocked save — Write anyway for 1 minute, retrying")
+            store.allowLibraryWriteDespiteForeignLease(duration: 60)
+            try store.saveTrees(trees, replaceEntireCatalog: replaceEntireCatalog)
         }
     }
 
@@ -5865,16 +8297,20 @@ final class DemoLibrary: @unchecked Sendable {
         try store.saveLocations(locations)
     }
 
-    /// Mac owns Images/Catalog.json. Phone may add rows after a real import — never
-    /// replace a larger resident catalog with an empty or partial in-memory copy.
+    /// Union-merge phone assets into Images/Catalog.json so a larger Mac catalog
+    /// cannot drop a photo the grower just added on iPhone.
     private func persistImageCatalogIfSafe(_ store: MobileLibraryStore) throws {
         let incoming = Array(imageAssets.values)
         guard !incoming.isEmpty else { return }
         if store.isICloudDrive {
             switch store.packageFileState(relativePath: MobileLibraryPackageLayout.imagesCatalogFileName) {
             case .ready:
-                if let existing = try store.loadImageCatalog(), existing.count > incoming.count {
-                    print("Bonsai World: kept Mac Images/Catalog.json (\(existing.count) photos) — phone had \(incoming.count)")
+                if let existing = try store.loadImageCatalog() {
+                    let merged = Self.mergeImageCatalog(disk: existing, proposed: incoming)
+                    for asset in merged {
+                        imageAssets[asset.id] = asset
+                    }
+                    try store.saveImageCatalog(merged)
                     return
                 }
             case .missing, .notReady:
@@ -5882,6 +8318,26 @@ final class DemoLibrary: @unchecked Sendable {
             }
         }
         try store.saveImageCatalog(incoming)
+    }
+
+    /// Keeps every disk asset and every proposed asset; on id clash prefers newer `modifiedDate`.
+    private static func mergeImageCatalog(disk: [ImageAsset], proposed: [ImageAsset]) -> [ImageAsset] {
+        var byID = imageAssetIndex(disk)
+        for asset in proposed {
+            if let existing = byID[asset.id] {
+                byID[asset.id] = asset.modifiedDate >= existing.modifiedDate ? asset : existing
+            } else {
+                byID[asset.id] = asset
+            }
+        }
+        return byID.values.sorted { $0.createdDate < $1.createdDate }
+    }
+
+    /// Duplicate ids in a hand-edited Catalog.json keep the newer row instead of trapping.
+    private static func imageAssetIndex(_ assets: [ImageAsset]) -> [UUID: ImageAsset] {
+        Dictionary(assets.map { ($0.id, $0) }) { lhs, rhs in
+            lhs.modifiedDate >= rhs.modifiedDate ? lhs : rhs
+        }
     }
 
     private func persistIfResident(
@@ -5923,6 +8379,10 @@ final class DemoLibrary: @unchecked Sendable {
         print(message)
     }
 
+    func dismissLastSaveError() {
+        lastSaveError = nil
+    }
+
     // MARK: - Sample data
 
     private static let mapleID = UUID(uuidString: "B2000000-0000-4000-8000-000000000001")!
@@ -5939,21 +8399,9 @@ final class DemoLibrary: @unchecked Sendable {
     /// iCloud selection must not present demo trees as the shared Mac catalog.
     @discardableResult
     private func rejectDemoCatalogPresentedAsICloud(store: MobileLibraryStore) -> Bool {
-        let preferICloud = MobileLibraryStore.locationPreference == .iCloud || store.isICloudDrive
-        guard preferICloud, Self.isDemoSampleCatalog(trees) else { return false }
-        print("Bonsai World: iCloud session loaded demo sample catalog — not presenting as shared library")
-        trees = []
-        waitingForICloudLibrary = true
-        iCloudCatalogReadyToWrite = false
-        catalogSyncBehindMessage =
-            "iCloud session still has demo data — waiting for Mac library"
-        lastLoadError = catalogSyncBehindMessage
-        if store.isICloudDrive {
-            store.evictLocalDemoTreesFileIfPresent()
-            store.requestFreshTreesDownload()
-            startTreesCatalogLocatorIfNeeded()
-        }
-        return true
+        // Live iCloud Drive sessions are retired; demo rejection for Drive no longer applies.
+        _ = store
+        return false
     }
 
     static let sampleTrees: [Tree] = [

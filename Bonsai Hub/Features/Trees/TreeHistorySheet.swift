@@ -4,6 +4,7 @@
 //
 //  View + Print / Save as PDF for Tree History (assembled from Library records).
 //  Layout: section cards, Care Work, Development photos. Print includes photos.
+//  Journal entries can be edited or deleted here.
 //
 
 import AppKit
@@ -12,10 +13,22 @@ import SwiftUI
 struct TreeHistorySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(ImageService.self) private var imageService
+    @Environment(JournalService.self) private var journalService
 
     let document: TreeHistoryDocument
+    let treeID: UUID
 
     @State private var isPrinting = false
+    @State private var entryPendingEdit: JournalEntry?
+    @State private var entryPendingDelete: JournalEntry?
+
+    private var journalBefore: [JournalEntry] {
+        journalService.history(for: treeID).filter(\.isBeforeOwnership)
+    }
+
+    private var journalDuring: [JournalEntry] {
+        journalService.history(for: treeID).filter { !$0.isBeforeOwnership }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +37,7 @@ struct TreeHistorySheet: View {
                     Text(document.title)
                         .font(FaloTypography.headline)
 
-                    if document.isEmpty {
+                    if document.isEmpty && journalBefore.isEmpty && journalDuring.isEmpty {
                         Text("No history recorded yet.")
                             .font(FaloCardTypography.fieldValue)
                             .foregroundStyle(.secondary)
@@ -33,8 +46,8 @@ struct TreeHistorySheet: View {
                         linesCard(title: "Acquisition", lines: document.acquisitionLines)
                         linesCard(title: "Yamadori", lines: document.yamadoriLines)
                         textCard(title: "Known History", text: document.knownHistory)
-                        journalCard(title: "Journal — Before Ownership", entries: document.journalBefore)
-                        journalCard(title: "Journal", entries: document.journalDuring)
+                        journalCard(title: "Journal — Before Ownership", entries: journalBefore)
+                        journalCard(title: "Journal", entries: journalDuring)
                         careWorkCard(
                             title: "Watering",
                             summary: document.wateringSummaryLine,
@@ -84,6 +97,31 @@ struct TreeHistorySheet: View {
         }
         .frame(minWidth: 560, minHeight: 520)
         .navigationTitle("Tree History")
+        .sheet(item: $entryPendingEdit) { entry in
+            NavigationStack {
+                AddJournalSheet(treeID: treeID, existingEntry: entry)
+            }
+        }
+        .confirmationDialog(
+            "Delete this journal note?",
+            isPresented: Binding(
+                get: { entryPendingDelete != nil },
+                set: { if !$0 { entryPendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let id = entryPendingDelete?.id {
+                    try? journalService.deleteEntry(id: id)
+                }
+                entryPendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) {
+                entryPendingDelete = nil
+            }
+        } message: {
+            Text("Removes this note from the tree.")
+        }
     }
 
     @ViewBuilder
@@ -238,13 +276,25 @@ struct TreeHistorySheet: View {
             DetailCard(title: title) {
                 VStack(alignment: .leading, spacing: FaloSpacing.medium) {
                     ForEach(entries) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.recordedAt.formatted(date: .abbreviated, time: .omitted))
-                                .font(FaloTypography.caption)
-                                .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(entry.recordedAt.formatted(date: .abbreviated, time: .omitted))
+                                    .font(FaloTypography.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: FaloSpacing.small)
+                                Button("Edit") {
+                                    entryPendingEdit = entry
+                                }
+                                .buttonStyle(.borderless)
+                                Button("Delete", role: .destructive) {
+                                    entryPendingDelete = entry
+                                }
+                                .buttonStyle(.borderless)
+                            }
                             Text(entry.text)
                                 .font(FaloTypography.body)
                                 .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }

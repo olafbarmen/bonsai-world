@@ -33,6 +33,8 @@ struct TreePhotoManagerSection: View {
     var isEditing: Bool = false
     /// When false, only the primary preview is shown (Overview presence column).
     var showsFilmstrip: Bool = true
+    /// Overview: single-click opens Media → Images for this tree (inspector + grid).
+    var onOpenAllPhotos: (() -> Void)? = nil
     /// Width÷height for the main preview. Higher = shorter. Nil uses the default portrait ratio.
     var mainAspectRatio: CGFloat? = nil
     /// When set, the main preview scales to fit within this height (aspect preserved).
@@ -323,8 +325,13 @@ struct TreePhotoManagerSection: View {
             }
             .contentShape(shape)
             .onTapGesture(count: 2) {
-                if let selectedImageID {
+                if onOpenAllPhotos == nil, let selectedImageID {
                     openViewer(for: selectedImageID)
+                }
+            }
+            .onTapGesture(count: 1) {
+                if let onOpenAllPhotos, !imageIDs.isEmpty {
+                    onOpenAllPhotos()
                 }
             }
             .contextMenu {
@@ -336,9 +343,15 @@ struct TreePhotoManagerSection: View {
                         onSetPrimary(selectedImageID)
                     }
                 }
+                if onOpenAllPhotos != nil, !imageIDs.isEmpty {
+                    Button("View Photos") {
+                        onOpenAllPhotos?()
+                    }
+                }
             }
             .accessibilityLabel("Main photo")
-            .help("Double-click to view full size")
+            .accessibilityHint(onOpenAllPhotos != nil ? "Opens Images for this tree" : "Double-click to view full size")
+            .help(onOpenAllPhotos != nil ? "Click to open Images" : "Double-click to view full size")
     }
 
     private var mainImageContent: some View {

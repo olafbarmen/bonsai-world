@@ -397,6 +397,73 @@ final class AppSettings {
     func noteCareAutomation() {
         careAutomationEpoch += 1
     }
+
+    // MARK: - Library package (shared settings)
+
+    private weak var librarySettingsStorage: StorageService?
+
+    /// Loads shared settings from `Database/LibrarySettings.json` when present, then mirrors current values out.
+    func attachLibrarySettingsStorage(_ storage: StorageService) {
+        librarySettingsStorage = storage
+        if let file = loadLibrarySettingsFile(from: storage) {
+            applyLibrarySettingsFile(file)
+        }
+        persistLibrarySettingsToPackage()
+    }
+
+    func persistLibrarySettingsToPackage() {
+        guard let storage = librarySettingsStorage else { return }
+        let file = makeLibrarySettingsFile()
+        guard let data = try? JSONEncoder().encode(file) else { return }
+        try? storage.savePackageFile(
+            relativePath: LibraryPackageLayout.librarySettingsFileName,
+            data: data,
+            allowEmptyOverwrite: true
+        )
+    }
+
+    private func makeLibrarySettingsFile() -> LibrarySettingsFile {
+        LibrarySettingsFile(
+            currencyCode: currency.rawValue,
+            measurementSystem: measurementSystem.rawValue,
+            temperatureUnit: temperatureUnit.rawValue,
+            dateFormat: dateFormat.rawValue,
+            timeFormat: timeFormat.rawValue,
+            firstDayOfWeek: firstDayOfWeek.rawValue,
+            winterCareReminderMonth: winterCareReminderMonth,
+            winterCareReminderDay: winterCareReminderDay,
+            winterCareFrostCelsius: winterCareFrostCelsius,
+            springCareReminderMonth: springCareReminderMonth,
+            springCareReminderDay: springCareReminderDay,
+            greenhouseSpringReminderMonth: greenhouseSpringReminderMonth,
+            greenhouseSpringReminderDay: greenhouseSpringReminderDay,
+            fertilizerBagsIntervalWeeks: fertilizerBagsIntervalWeeks
+        )
+    }
+
+    private func loadLibrarySettingsFile(from storage: StorageService) -> LibrarySettingsFile? {
+        guard let data = try? storage.loadPackageFile(
+            relativePath: LibraryPackageLayout.librarySettingsFileName
+        ) else { return nil }
+        return try? JSONDecoder().decode(LibrarySettingsFile.self, from: data)
+    }
+
+    private func applyLibrarySettingsFile(_ file: LibrarySettingsFile) {
+        if let value = AppCurrency(rawValue: file.currencyCode) { currency = value }
+        if let value = MeasurementSystem(rawValue: file.measurementSystem) { measurementSystem = value }
+        if let value = TemperatureUnit(rawValue: file.temperatureUnit) { temperatureUnit = value }
+        if let value = AppDateFormat(rawValue: file.dateFormat) { dateFormat = value }
+        if let value = AppTimeFormat(rawValue: file.timeFormat) { timeFormat = value }
+        if let value = FirstDayOfWeek(rawValue: file.firstDayOfWeek) { firstDayOfWeek = value }
+        winterCareReminderMonth = file.winterCareReminderMonth
+        winterCareReminderDay = file.winterCareReminderDay
+        winterCareFrostCelsius = file.winterCareFrostCelsius
+        springCareReminderMonth = file.springCareReminderMonth
+        springCareReminderDay = file.springCareReminderDay
+        greenhouseSpringReminderMonth = file.greenhouseSpringReminderMonth
+        greenhouseSpringReminderDay = file.greenhouseSpringReminderDay
+        fertilizerBagsIntervalWeeks = file.fertilizerBagsIntervalWeeks
+    }
 }
 
 /// How often Library Management reminds the grower to save a ZIP backup.

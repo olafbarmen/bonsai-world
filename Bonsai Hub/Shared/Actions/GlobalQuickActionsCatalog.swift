@@ -14,6 +14,7 @@ enum GlobalQuickActionsCatalog {
     static let newTreeID = "global.newTree"
     static let copyExistingTreeID = "global.copyExistingTree"
     static let newPotID = "global.newPot"
+    static let newDisplayTableID = "global.newDisplayTable"
     static let newYamadoriID = "global.newYamadori"
     static let searchID = "global.search"
 

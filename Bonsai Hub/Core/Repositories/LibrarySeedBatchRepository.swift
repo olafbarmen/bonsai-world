@@ -101,6 +101,15 @@ final class LibrarySeedBatchRepository: SeedBatchRepository {
     }
 
     private func persist() throws {
+        do {
+            try LibraryCatalogDisk.refuseIfExistingUnreadable(
+                storage: storage,
+                relativePath: LibraryPackageLayout.seedBatchesFileName,
+                as: LibrarySeedBatchesFile.self
+            )
+        } catch {
+            throw SeedBatchRepositoryError.invalidBatch(error.localizedDescription)
+        }
         let file = LibrarySeedBatchesFile(batches: batches)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

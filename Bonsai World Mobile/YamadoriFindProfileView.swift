@@ -108,14 +108,14 @@ struct YamadoriFindProfileView: View {
         guard let genusID else { return [] }
         return speciesAll
             .filter { $0.genusID == genusID && $0.isActive }
-            .sorted { $0.sortOrder < $1.sortOrder }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private var cultivarChoices: [Cultivar] {
         guard let speciesID else { return [] }
         return cultivarsAll
             .filter { $0.speciesID == speciesID && $0.isActive }
-            .sorted { $0.sortOrder < $1.sortOrder }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     var body: some View {
@@ -445,7 +445,9 @@ struct YamadoriFindProfileView: View {
                 LabeledContent("Species", value: speciesName(find.speciesID))
                 LabeledContent("Cultivar", value: cultivarName(find.cultivarID))
                 if let treeID = find.linkedTreeID {
-                    NavigationLink(value: MobileRoute.tree(treeID)) {
+                    NavigationLink {
+                        TreeProfileView(treeID: treeID)
+                    } label: {
                         Text("Open Yamadori Tree")
                             .font(FaloTypography.caption)
                     }
@@ -702,7 +704,9 @@ struct YamadoriFindProfileView: View {
 
     private func loadIfNeeded() {
         guard !didLoad, let find else { return }
-        genera = GenusPreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        genera = GenusPreviewData.all.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
         speciesAll = SpeciesPreviewData.all
         cultivarsAll = CultivarPreviewData.all
 

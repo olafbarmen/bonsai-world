@@ -13,12 +13,21 @@ struct MobileHandbookCallout: Identifiable, Hashable {
     var body: String
 }
 
+struct MobileHandbookFigure: Identifiable, Hashable {
+    var id: String
+    var assetName: String
+    var caption: String
+    var sourceURL: String? = nil
+    var licenseURL: String? = nil
+}
+
 struct MobileHandbookSection: Identifiable, Hashable {
     var id: String
     var heading: String
     var paragraphs: [String]
     var bullets: [String]
     var callouts: [MobileHandbookCallout]
+    var figures: [MobileHandbookFigure] = []
 }
 
 struct MobileHandbookLesson: Identifiable, Hashable {
@@ -244,6 +253,19 @@ enum MobileHandbookCatalog {
         return lessons
     }
 
+    private static func handbookFigures<S: MobileReadableSection>(_ section: S) -> [MobileHandbookFigure] {
+        guard let health = section as? TreeHealthSection else { return [] }
+        return health.figures.map {
+            MobileHandbookFigure(
+                id: $0.id,
+                assetName: $0.assetName,
+                caption: $0.caption,
+                sourceURL: $0.sourceURL,
+                licenseURL: $0.licenseURL
+            )
+        }
+    }
+
     private static func map<L: MobileReadableLesson>(_ lessons: [L]) -> [MobileHandbookLesson] {
         lessons.map { lesson in
             MobileHandbookLesson(
@@ -263,7 +285,8 @@ enum MobileHandbookCatalog {
                                 title: callout.title,
                                 body: callout.body
                             )
-                        }
+                        },
+                        figures: handbookFigures(section)
                     )
                 }
             )

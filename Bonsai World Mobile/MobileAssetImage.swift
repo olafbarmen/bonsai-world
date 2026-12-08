@@ -93,25 +93,23 @@ struct MobileAssetImage: View {
     @MainActor
     private func loadImage() async {
         let pixel = maxPixel
-        guard let plan = library.imageDisplayCandidates(
-            for: imageID,
-            preferredMaxPixel: pixel,
-            includeOriginal: style == .hero
-        ) else {
-            return
-        }
-        let root = plan.root
-        let paths = plan.paths
         let id = imageID
-        let image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            for relative in paths {
-                let url = root.appendingPathComponent(relative, isDirectory: false)
-                if let uiImage = MobileImageThumbnail.image(at: url, maxPixel: pixel, imageID: id) {
-                    return uiImage
-                }
-            }
-            return nil
+        let plan = library.imageDisplayCandidates(for: id, preferredMaxPixel: pixel)
+        let root = plan?.root
+        let paths = plan?.paths ?? []
+        var image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            MobileImageThumbnail.image(
+                imageID: id,
+                maxPixel: pixel,
+                packageRoot: root,
+                relativePaths: paths
+            )
         }.value
+        if image == nil, let data = library.jpegData(for: id), !data.isEmpty {
+            image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                MobileImageThumbnail.imageFromJPEGData(data, imageID: id, maxPixel: pixel)
+            }.value
+        }
         if let image {
             uiImage = image
             loadedID = imageID

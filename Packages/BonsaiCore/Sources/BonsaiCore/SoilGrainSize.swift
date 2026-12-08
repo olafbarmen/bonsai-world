@@ -1,6 +1,6 @@
 //
 //  SoilGrainSize.swift
-//  Bonsai World
+//  BonsaiCore
 //
 //  Structured particle-size band for soil stock. Presets cover common grades;
 //  Custom stores explicit min/max millimetres for later filtering.

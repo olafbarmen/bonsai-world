@@ -53,8 +53,10 @@ struct ExpandableSection<Content: View>: View {
     var status: String?
     var summaryRows: [ExpandableSectionSummaryRow]
     var chrome: ExpandableSectionChrome = .detail
-    /// When true, section fills sibling row height (Overview 4-column grid).
+    /// When true, section fills sibling row height (Overview card row).
     var fillsRowHeight: Bool = false
+    /// When false, Show more only toggles expansion. The summary stays in the card.
+    var embedsContent: Bool = true
     @Binding var isExpanded: Bool
     @ViewBuilder var content: () -> Content
 
@@ -64,6 +66,7 @@ struct ExpandableSection<Content: View>: View {
         summaryRows: [ExpandableSectionSummaryRow] = [],
         chrome: ExpandableSectionChrome = .detail,
         fillsRowHeight: Bool = false,
+        embedsContent: Bool = true,
         isExpanded: Binding<Bool>,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -72,6 +75,7 @@ struct ExpandableSection<Content: View>: View {
         self.summaryRows = Array(summaryRows.prefix(Self.maxSummaryRows))
         self.chrome = chrome
         self.fillsRowHeight = fillsRowHeight
+        self.embedsContent = embedsContent
         self._isExpanded = isExpanded
         self.content = content
     }
@@ -91,10 +95,14 @@ struct ExpandableSection<Content: View>: View {
             case .summary:
                 summaryBlock
             case .expanded:
-                VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                    content()
+                if embedsContent {
+                    VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                        content()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    summaryBlock
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if fillsRowHeight {

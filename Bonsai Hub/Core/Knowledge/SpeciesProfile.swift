@@ -138,8 +138,8 @@ struct SpeciesProfile: Identifiable, Hashable, Sendable {
 }
 
 enum SpeciesProfileCatalog {
-    static var all: [SpeciesProfile] {
-        [
+    /// Built once — never rebuild the full catalog on each Tree Detail open.
+    static let all: [SpeciesProfile] = [
             AbiesAlbaSpeciesProfile.profile,
             AbiesBalsameaSpeciesProfile.profile,
             AbiesBorisiiRegisSpeciesProfile.profile,
@@ -306,21 +306,44 @@ enum SpeciesProfileCatalog {
         .sorted {
             $0.scientificName.localizedCaseInsensitiveCompare($1.scientificName) == .orderedAscending
         }
-    }
+
+    private static let profilesByID: [UUID: SpeciesProfile] = {
+        Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+    }()
+
+    private static let profilesByCultivarID: [UUID: SpeciesProfile] = {
+        Dictionary(uniqueKeysWithValues: all.compactMap { profile in
+            profile.cultivarID.map { ($0, profile) }
+        })
+    }()
+
+    private static let speciesLevelBySpeciesID: [UUID: SpeciesProfile] = {
+        Dictionary(uniqueKeysWithValues: all.compactMap { profile in
+            profile.cultivarID == nil ? (profile.speciesID, profile) : nil
+        })
+    }()
+
+    private static let anyBySpeciesID: [UUID: SpeciesProfile] = {
+        var map: [UUID: SpeciesProfile] = [:]
+        for profile in all where map[profile.speciesID] == nil {
+            map[profile.speciesID] = profile
+        }
+        return map
+    }()
 
     static func profile(id: UUID) -> SpeciesProfile? {
-        all.first { $0.id == id }
+        profilesByID[id]
     }
 
     /// Prefers cultivar-specific profiles, then species-level (no cultivar).
     static func profile(speciesID: UUID, cultivarID: UUID? = nil) -> SpeciesProfile? {
-        if let cultivarID, let exact = all.first(where: { $0.cultivarID == cultivarID }) {
+        if let cultivarID, let exact = profilesByCultivarID[cultivarID] {
             return exact
         }
-        if let speciesLevel = all.first(where: { $0.speciesID == speciesID && $0.cultivarID == nil }) {
+        if let speciesLevel = speciesLevelBySpeciesID[speciesID] {
             return speciesLevel
         }
-        return all.first { $0.speciesID == speciesID }
+        return anyBySpeciesID[speciesID]
     }
 
     /// Search/debug helper only. Tree Detail and Nursery resolve profiles by

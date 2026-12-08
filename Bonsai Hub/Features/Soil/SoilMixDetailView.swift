@@ -32,13 +32,16 @@ struct SoilMixDetailView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Button("Edit Mix") {
-                                editorDraft = manager.soilMixDraft(for: mix.id)
+                                openEditor(for: mix.id)
                             }
+                            .buttonStyle(.borderedProminent)
+                            .help("Edit name, notes, context tags, and composition. Context Tools → Edit Mix does the same.")
                         }
 
                         DetailCard(title: "Components") {
                             ForEach(mix.parts) { part in
-                                let name = referenceData.soilComponent(id: part.componentID)?.name ?? "Unknown"
+                                let name = referenceData.soilComponent(id: part.componentID)?.name
+                                    ?? (part.componentName.isEmpty ? "Unknown" : part.componentName)
                                 DetailLabeledRow(label: name, value: "\(part.percentage)%")
                             }
                             DetailLabeledRow(label: "Total", value: "\(mix.totalPercentage)%")
@@ -60,6 +63,55 @@ struct SoilMixDetailView: View {
         .sheet(item: $editorDraft) { draft in
             SoilMixEditorSheet(draft: draft)
         }
+        .confirmationDialog(
+            "Delete this soil mix?",
+            isPresented: Binding(
+                get: { appState.wantsConfirmDeleteSoilMix },
+                set: { appState.wantsConfirmDeleteSoilMix = $0 }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                confirmDeleteMix()
+            }
+            Button("Cancel", role: .cancel) {
+                appState.wantsConfirmDeleteSoilMix = false
+            }
+        } message: {
+            Text("Trees that used this mix keep their other fields. The Soil Mix link is cleared.")
+        }
+        .onAppear { consumeWantsEditSoilMix() }
+        .onChange(of: appState.wantsEditSoilMix) { _, wants in
+            guard wants else { return }
+            consumeWantsEditSoilMix()
+        }
+        .onChange(of: appState.selectedSoilMixID) { _, _ in
+            if appState.wantsEditSoilMix {
+                consumeWantsEditSoilMix()
+            }
+        }
+    }
+
+    private func openEditor(for mixID: UUID) {
+        editorDraft = manager.soilMixDraft(for: mixID)
+    }
+
+    private func consumeWantsEditSoilMix() {
+        guard appState.wantsEditSoilMix else { return }
+        defer { appState.wantsEditSoilMix = false }
+        guard let id = appState.selectedSoilMixID else { return }
+        openEditor(for: id)
+    }
+
+    private func confirmDeleteMix() {
+        guard let id = appState.selectedSoilMixID else {
+            appState.wantsConfirmDeleteSoilMix = false
+            return
+        }
+        manager.delete(id, in: .soilMixes)
+        appState.selectedSoilMixID = nil
+        appState.wantsConfirmDeleteSoilMix = false
+        editorDraft = nil
     }
 
     private func calculator(for mix: SoilMix) -> some View {

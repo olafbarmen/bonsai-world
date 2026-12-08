@@ -16,6 +16,7 @@ enum DisposalOutcome: String, Codable, Hashable, Sendable, CaseIterable {
     case exchanged
     case died
     case lost
+    case merged
     case other
 
     var dashboardLabel: String {
@@ -26,6 +27,7 @@ enum DisposalOutcome: String, Codable, Hashable, Sendable, CaseIterable {
         case .exchanged: "Exchanged"
         case .died: "Died"
         case .lost: "Lost"
+        case .merged: "Merged to new tree"
         case .other: "Other"
         }
     }
@@ -46,6 +48,8 @@ enum DisposalOutcome: String, Codable, Hashable, Sendable, CaseIterable {
             return .died
         case "lost", "mistet":
             return .lost
+        case "merged to new tree", "merged", "slått sammen":
+            return .merged
         default:
             return .other
         }

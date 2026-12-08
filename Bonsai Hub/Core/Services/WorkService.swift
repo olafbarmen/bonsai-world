@@ -47,6 +47,12 @@ final class WorkService {
     /// Work history — loaded from the injected repository, empty session by default.
     private(set) var records: [WorkRecord] = []
     private(set) var revision: Int = 0
+    /// Latest `performedAt` per tree — rebuilt when ``revision`` changes.
+    private var latestActivityCacheRevision: Int = -1
+    private var latestActivityByTreeID: [UUID: Date] = [:]
+
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
 
     init(referenceData: ReferenceDataService, workRepository: WorkRepository? = nil) {
         self.referenceData = referenceData
@@ -86,6 +92,31 @@ final class WorkService {
         return records
             .filter { $0.treeIDs.contains(treeID) }
             .sorted { $0.performedAt > $1.performedAt }
+    }
+
+    /// Newest work date for a tree (O(1) after one O(n) rebuild per revision).
+    func latestActivityDate(for treeID: UUID) -> Date? {
+        rebuildLatestActivityCacheIfNeeded()
+        return latestActivityByTreeID[treeID]
+    }
+
+    private func rebuildLatestActivityCacheIfNeeded() {
+        guard latestActivityCacheRevision != revision else { return }
+        latestActivityCacheRevision = revision
+        var map: [UUID: Date] = [:]
+        map.reserveCapacity(records.count)
+        for record in records {
+            for treeID in record.treeIDs {
+                if let existing = map[treeID] {
+                    if record.performedAt > existing {
+                        map[treeID] = record.performedAt
+                    }
+                } else {
+                    map[treeID] = record.performedAt
+                }
+            }
+        }
+        latestActivityByTreeID = map
     }
 
     /// Most recent completed Repotting work for a Tree (Work Type name contains "repot").
@@ -356,6 +387,7 @@ final class WorkService {
         try workRepository.createWork(record)
         records.append(record)
         revision += 1
+        noteCloudKitChange(id: record.id)
         return record
     }
 
@@ -367,6 +399,7 @@ final class WorkService {
         try workRepository.createWork(record)
         records.append(record)
         revision += 1
+        noteCloudKitChange(id: record.id)
         return record
     }
 
@@ -379,6 +412,7 @@ final class WorkService {
             records[index] = updated
         }
         revision += 1
+        noteCloudKitChange(id: updated.id)
         return updated
     }
 
@@ -386,5 +420,35 @@ final class WorkService {
         try workRepository.deleteWork(id: id)
         records.removeAll { $0.id == id }
         revision += 1
+        noteCloudKitChange(id: id, deleted: true)
+    }
+
+    /// Merges Work records from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.
+    func applyRemoteWork(upserts: [WorkRecord], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            records = workRepository.getAllWork()
+            revision += 1
+        }
+        for id in deletedIDs where workRepository.getWork(id: id) != nil {
+            try? workRepository.deleteWork(id: id)
+        }
+        for remote in upserts {
+            if let local = workRepository.getWork(id: remote.id) {
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                _ = try? workRepository.updateWork(remote)
+            } else {
+                _ = try? workRepository.createWork(remote)
+            }
+        }
+    }
+
+    private func noteCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalWork(id: id, deleted: deleted)
     }
 }

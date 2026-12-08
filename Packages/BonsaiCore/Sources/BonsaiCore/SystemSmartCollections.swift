@@ -134,6 +134,7 @@ enum SystemSmartCollections {
     }
 
     /// Builds Smart Collection records with empty membership (no filter evaluation).
+    /// Stamped `.distantPast` so a freshly seeded Favorite Trees never wins over a synced list.
     static func makeCollections(preservingTreeIDs: [UUID: [UUID]] = [:]) -> [Collection] {
         placeholders.map { placeholder in
             Collection(
@@ -144,7 +145,8 @@ enum SystemSmartCollections {
                 color: placeholder.color,
                 icon: placeholder.icon,
                 treeIDs: preservingTreeIDs[placeholder.id] ?? [],
-                smartDefinition: SmartCollectionDefinition()
+                smartDefinition: SmartCollectionDefinition(),
+                modifiedDate: .distantPast
             )
         }
     }

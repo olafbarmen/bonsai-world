@@ -113,7 +113,8 @@ final class ImageService {
         }
         candidates.append(contentsOf: tree.imageIDs)
         for id in candidates where seen.insert(id).inserted {
-            if storage.imageDerivativeExists(id: StorageAssetID(id), kind: .thumbnail) {
+            if LocalDerivativeStore.exists(id: id, kind: .thumbnail)
+                || storage.imageDerivativeExists(id: StorageAssetID(id), kind: .thumbnail) {
                 return id
             }
         }
@@ -219,16 +220,25 @@ final class ImageService {
     }
 
     /// Bytes for UI: Thumbnail / Preview when `maxPixelSize` is set; otherwise Original.
+    /// P0: prefer the non-iCloud local derivative store so lists stay fast.
     private func loadDisplaySourceData(for id: UUID, maxPixelSize: Int?) async throws -> Data {
         guard let maxPixelSize else {
             return try await loadOriginalData(for: id)
         }
         let preferred = ImageDerivativeKind.preferred(forMaxPixelSize: maxPixelSize)
         let fallback: ImageDerivativeKind = preferred == .thumbnail ? .preview : .thumbnail
+        if let data = LocalDerivativeStore.load(id: id, kind: preferred) {
+            return data
+        }
         if let data = try await storage.loadImageDerivative(id: StorageAssetID(id), kind: preferred) {
+            LocalDerivativeStore.save(id: id, kind: preferred, data: data)
+            return data
+        }
+        if let data = LocalDerivativeStore.load(id: id, kind: fallback) {
             return data
         }
         if let data = try await storage.loadImageDerivative(id: StorageAssetID(id), kind: fallback) {
+            LocalDerivativeStore.save(id: id, kind: fallback, data: data)
             return data
         }
         if let url = residentOriginalURL(for: id),
@@ -315,6 +325,7 @@ final class ImageService {
                         withIntermediateDirectories: true
                     )
                     try? jpeg.write(to: dest, options: .atomic)
+                    LocalDerivativeStore.save(id: assetID, kind: kind, data: jpeg)
                 }
                 built += 1
             }
@@ -381,6 +392,17 @@ final class ImageService {
 
     func updatePhotoMetadata(id: UUID, photoName: String, captureDate: Date) {
         previewData.updatePhotoMetadata(id: id, photoName: photoName, captureDate: captureDate)
+    }
+
+    /// Fills empty Camera from the Original’s TIFF Make/Model (once per asset).
+    func fillCameraIfNeeded(id: UUID) async {
+        guard let asset = previewData.asset(id: id),
+              asset.camera.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
+        guard let data = try? await loadOriginalData(for: id),
+              let camera = ImageCameraReader.camera(from: data)
+        else { return }
+        previewData.updateCamera(id: id, camera: camera)
     }
 
     // MARK: - Presentation (non-destructive crop)

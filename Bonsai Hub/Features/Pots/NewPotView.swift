@@ -22,16 +22,19 @@ struct NewPotView: View {
     @State private var potTypeID: UUID?
     @State private var brandID: UUID?
     @State private var makerID: UUID?
+    @State private var countryOrigin = ""
 
     @State private var isPhysicalExpanded = false
     @State private var material = ""
     @State private var glaze = ""
+    @State private var color = ""
     @State private var shape = ""
     @State private var lengthMillimetres: Int?
     @State private var widthMillimetres: Int?
     @State private var heightMillimetres: Int?
     @State private var diameterMillimetres: Int?
     @State private var condition = ""
+    @State private var frostResistance: PotFrostResistance = .unknown
 
     @State private var isPurchaseExpanded = false
     @State private var purchaseDate = Date.now
@@ -51,6 +54,14 @@ struct NewPotView: View {
         referenceData.potMakersSelectable(forBrandID: brandID)
     }
 
+    private var catalogCountryOrigin: String {
+        if let brand = brandID.flatMap({ referenceData.potBrand(id: $0) }) {
+            let text = [brand.country, brand.originText].filter { !$0.isEmpty }.joined(separator: " · ")
+            if !text.isEmpty { return text }
+        }
+        return makerID.flatMap { referenceData.potMaker(id: $0)?.country } ?? ""
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -65,6 +76,9 @@ struct NewPotView: View {
                         }
                     }
 
+                    TextField("Country / Origin", text: $countryOrigin)
+                        .help("e.g. Japan. Fills from Brand / Maker when they have a country; you can still edit.")
+
                     Picker("Brand / Kiln", selection: $brandID) {
                         Text("Unknown / Not Set").tag(Optional<UUID>.none)
                         ForEach(referenceData.potBrands) { brand in
@@ -78,6 +92,7 @@ struct NewPotView: View {
                            makerBrandID != newBrandID {
                             self.makerID = nil
                         }
+                        applyCatalogCountryOriginIfUseful()
                     }
 
                     Picker("Maker / Potter", selection: $makerID) {
@@ -85,6 +100,9 @@ struct NewPotView: View {
                         ForEach(makersForSelectedBrand) { maker in
                             Text(maker.name).tag(Optional(maker.id))
                         }
+                    }
+                    .onChange(of: makerID) { _, _ in
+                        applyCatalogCountryOriginIfUseful()
                     }
 
                     if referenceData.potBrands.isEmpty {
@@ -95,7 +113,7 @@ struct NewPotView: View {
                 } header: {
                     Text("Identity")
                 } footer: {
-                    Text("Brand / Kiln and Maker / Potter come from Settings → Pot Brands & Makers. Add a Brand or Maker there first if you don't see it here.")
+                    Text("Brand / Kiln and Maker / Potter come from Settings → Pot Brands & Makers. Country / Origin can be typed here; Brand / Maker fill it when they have a country.")
                         .font(FaloTypography.caption)
                 }
 
@@ -112,12 +130,23 @@ struct NewPotView: View {
                 DisclosureGroup("Physical", isExpanded: $isPhysicalExpanded) {
                     TextField("Material", text: $material)
                     TextField("Glaze", text: $glaze)
+                    Picker("Pot Colour", selection: $color) {
+                        Text("Select Pot Colour").tag("")
+                        ForEach(PotColorPalette.pickerOptions(includingCurrent: color), id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
                     TextField("Shape", text: $shape)
                     dimensionField(title: "Length", dimension: .potLength, value: $lengthMillimetres)
                     dimensionField(title: "Width", dimension: .potWidth, value: $widthMillimetres)
                     dimensionField(title: "Height", dimension: .potHeight, value: $heightMillimetres)
                     dimensionField(title: "Diameter", dimension: .potDiameter, value: $diameterMillimetres)
                     TextField("Condition", text: $condition)
+                    Picker("Frost resistance", selection: $frostResistance) {
+                        ForEach(PotFrostResistance.allCases) { value in
+                            Text(value.title).tag(value)
+                        }
+                    }
                 }
 
                 DisclosureGroup("Purchase", isExpanded: $isPurchaseExpanded) {
@@ -172,6 +201,16 @@ struct NewPotView: View {
         )
     }
 
+    /// Prefill Country / Origin from Brand / Maker when the field is still empty.
+    private func applyCatalogCountryOriginIfUseful() {
+        let fromCatalog = catalogCountryOrigin
+        guard !fromCatalog.isEmpty else { return }
+        let trimmed = countryOrigin.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == fromCatalog {
+            countryOrigin = fromCatalog
+        }
+    }
+
     private func handleCancel() {
         dismiss()
         appState.dismissPotEditor()
@@ -183,14 +222,17 @@ struct NewPotView: View {
             potTypeID: potTypeID,
             brandID: brandID,
             makerID: makerID,
+            countryOrigin: countryOrigin,
             material: material,
             glaze: glaze,
+            color: color,
             shape: shape,
             lengthMillimetres: lengthMillimetres,
             widthMillimetres: widthMillimetres,
             heightMillimetres: heightMillimetres,
             diameterMillimetres: diameterMillimetres,
             condition: condition,
+            frostResistance: frostResistance,
             purchaseDate: hasPurchaseDate ? purchaseDate : nil,
             purchasePrice: hasPurchaseDate ? CurrencyFormatting.parseAmount(purchasePriceText) : nil,
             purchaseSellerName: hasPurchaseDate ? purchaseSellerName : "",

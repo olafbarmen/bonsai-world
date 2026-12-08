@@ -118,6 +118,7 @@ final class ImageImportService {
         let size = pixelSizeReader.pixelSize(of: data)
         let now = Date.now
         let captureDate = ImageCaptureDateReader.captureDate(from: data) ?? now
+        let camera = ImageCameraReader.camera(from: data) ?? ""
         let relativePath = ImageAsset.originalsRelativePath(id: id, fileExtension: ext)
         let resolvedName = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         let asset = ImageAsset(
@@ -134,7 +135,7 @@ final class ImageImportService {
             photoDate: captureDate,
             caption: "",
             photographer: "",
-            camera: "",
+            camera: camera,
             tags: [],
             notes: ""
         )
@@ -159,6 +160,7 @@ final class ImageImportService {
         for kind in [ImageDerivativeKind.thumbnail, .preview] {
             guard let jpeg = ImageDerivativeEncoder.jpegData(from: originalData, kind: kind) else { continue }
             try? storage.saveImageDerivative(id: assetID, kind: kind, data: jpeg)
+            LocalDerivativeStore.save(id: id, kind: kind, data: jpeg)
         }
     }
 

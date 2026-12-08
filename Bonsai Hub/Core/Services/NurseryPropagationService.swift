@@ -48,6 +48,9 @@ final class NurseryPropagationService {
     private let referenceData: ReferenceDataService
     private let taskService: TaskService
 
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
+
     private(set) var projects: [NurseryPropagationProject] = []
 
     init(
@@ -172,14 +175,11 @@ final class NurseryPropagationService {
             airLayerSeparationNotes: draft.kind == .airLayer
                 ? draft.airLayerSeparationNotes.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         )
-        let created = try repository.createProject(project)
+        let created = try commitCreate(project)
         if created.kind == .airLayer {
             project = try scheduleAirLayerStartupTasks(for: created)
-            let saved = try repository.updateProject(project)
-            reload()
-            return saved
+            return try commitUpdate(project)
         }
-        reload()
         return created
     }
 
@@ -215,9 +215,7 @@ final class NurseryPropagationService {
         project.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         project.quantity = 1
         project.updatedAt = .now
-        let saved = try repository.updateProject(project)
-        reload()
-        return saved
+        return try commitUpdate(project)
     }
 
     /// Updates Cuttings / Air Layers / Grafting projects (quantity, identity, parent, location, notes, technique).
@@ -352,9 +350,30 @@ final class NurseryPropagationService {
             )
         }
         project.updatedAt = .now
-        let saved = try repository.updateProject(project)
-        reload()
-        return saved
+        return try commitUpdate(project)
+    }
+
+    /// Newest photo is the one shown in the project box and the project list.
+    @discardableResult
+    func addPhoto(projectID: UUID, imageID: UUID) throws -> NurseryPropagationProject {
+        guard var project = repository.getProject(id: projectID) else {
+            throw NurseryPropagationServiceError.notFound(projectID)
+        }
+        if !project.imageIDs.contains(imageID) {
+            project.imageIDs.append(imageID)
+        }
+        project.updatedAt = .now
+        return try commitUpdate(project)
+    }
+
+    @discardableResult
+    func removePhoto(projectID: UUID, imageID: UUID) throws -> NurseryPropagationProject {
+        guard var project = repository.getProject(id: projectID) else {
+            throw NurseryPropagationServiceError.notFound(projectID)
+        }
+        project.imageIDs.removeAll { $0 == imageID }
+        project.updatedAt = .now
+        return try commitUpdate(project)
     }
 
     /// Success rate from completed vs failed projects (optionally for one species).
@@ -409,9 +428,7 @@ final class NurseryPropagationService {
             }
         }
         project.updatedAt = .now
-        let saved = try repository.updateProject(project)
-        reload()
-        return saved
+        return try commitUpdate(project)
     }
 
     @discardableResult
@@ -428,9 +445,7 @@ final class NurseryPropagationService {
             NurseryPropagationEvent(kind: .stageChanged, notes: "Stage set to \(stage.title).")
         )
         project.updatedAt = .now
-        let saved = try repository.updateProject(project)
-        reload()
-        return saved
+        return try commitUpdate(project)
     }
 
     @discardableResult
@@ -441,9 +456,7 @@ final class NurseryPropagationService {
         project.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         project.events.append(NurseryPropagationEvent(kind: .noteAdded, notes: project.notes))
         project.updatedAt = .now
-        let saved = try repository.updateProject(project)
-        reload()
-        return saved
+        return try commitUpdate(project)
     }
 
     @discardableResult
@@ -462,9 +475,34 @@ final class NurseryPropagationService {
             )
         )
         project.updatedAt = .now
-        let saved = try repository.updateProject(project)
+        return try commitUpdate(project)
+    }
+
+    /// Permanently removes a Cutting / Air Layer / Grafting / Field Tree project.
+    func deleteProject(id: UUID) throws {
+        guard let project = repository.getProject(id: id) else {
+            throw NurseryPropagationServiceError.notFound(id)
+        }
+        if project.kind == .airLayer {
+            _ = clearPendingAirLayerCheck(for: project)
+        }
+        for task in taskService.tasks where task.nurseryPropagationProjectIDs.contains(id) {
+            var next = task
+            next.nurseryPropagationProjectIDs.removeAll { $0 == id }
+            let hasOtherTargets = !next.treeIDs.isEmpty
+                || !next.yamadoriIDs.isEmpty
+                || !next.seedBatchIDs.isEmpty
+                || !next.nurseryPropagationProjectIDs.isEmpty
+                || next.libraryInventoryKind != nil
+            if hasOtherTargets {
+                _ = try? taskService.updateTask(next)
+            } else {
+                try? taskService.deleteTask(id: next.id)
+            }
+        }
+        try repository.deleteProject(id: id)
         reload()
-        return saved
+        noteCloudKitChange(id: id, deleted: true)
     }
 
     // MARK: - Air Layer tasks
@@ -516,9 +554,7 @@ final class NurseryPropagationService {
             project.nextCheckTaskID = nil
         }
         project.updatedAt = .now
-        let saved = try repository.updateProject(project)
-        reload()
-        return saved
+        return try commitUpdate(project)
     }
 
     private func scheduleAirLayerStartupTasks(
@@ -682,9 +718,51 @@ final class NurseryPropagationService {
             project.locationID = locationID
         }
         project.updatedAt = .now
+        let saved = try commitUpdate(project)
+        return (saved, created)
+    }
+
+
+    /// Merges NurseryPropagationProjects from CloudKit (last write wins on `updatedAt`). Does not re-enqueue.
+    func applyRemoteNurseryProjects(upserts: [NurseryPropagationProject], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            reload()
+        }
+        for id in deletedIDs where repository.getProject(id: id) != nil {
+            try? repository.deleteProject(id: id)
+        }
+        for remote in upserts {
+            if let local = repository.getProject(id: remote.id) {
+                guard remote.updatedAt >= local.updatedAt else { continue }
+                var comparable = remote
+                comparable.updatedAt = local.updatedAt
+                if comparable == local { continue }
+                _ = try? repository.updateProject(remote)
+            } else {
+                _ = try? repository.createProject(remote)
+            }
+        }
+    }
+
+    private func commitCreate(_ project: NurseryPropagationProject) throws -> NurseryPropagationProject {
+        let saved = try repository.createProject(project)
+        reload()
+        noteCloudKitChange(id: saved.id)
+        return saved
+    }
+
+    private func commitUpdate(_ project: NurseryPropagationProject) throws -> NurseryPropagationProject {
         let saved = try repository.updateProject(project)
         reload()
-        return (saved, created)
+        noteCloudKitChange(id: saved.id)
+        return saved
+    }
+
+    private func noteCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalNurseryProject(id: id, deleted: deleted)
     }
 
     private func acquisitionMethodID(named name: String, kind: NurseryPropagationKind) -> UUID? {

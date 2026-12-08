@@ -108,27 +108,49 @@ final class LibraryWorkRepository: WorkRepository {
 
     // MARK: - Private
 
-    /// Loads work records from disk. Returns `[]` when the file is missing or unreadable.
-    /// Does not create, seed, or modify any file.
+    private enum WorkCatalogRead {
+        case missing
+        case loaded([WorkRecord])
+        case unreadable(String)
+    }
+
+    /// Loads work records from disk. Returns `[]` when the file is missing.
+    /// Unreadable existing files stay `[]` for display, but writes are refused.
     private func loadWorkFromDisk() -> [WorkRecord] {
+        switch readWorkCatalog() {
+        case .missing, .unreadable:
+            return []
+        case .loaded(let records):
+            return records
+        }
+    }
+
+    private func readWorkCatalog() -> WorkCatalogRead {
         do {
             guard let data = try storage.loadPackageFile(
                 relativePath: LibraryPackageLayout.workFileName
             ) else {
-                return []
+                if storage.packageFileExists(relativePath: LibraryPackageLayout.workFileName) {
+                    return .unreadable("Work.json exists but is not readable yet")
+                }
+                return .missing
             }
-            let decoder = JSONDecoder()
-            let file = try decoder.decode(LibraryWorkFile.self, from: data)
-            return file.records
+            let file = try JSONDecoder().decode(LibraryWorkFile.self, from: data)
+            return .loaded(file.records)
         } catch {
-            return []
+            return .unreadable(error.localizedDescription)
         }
     }
 
     /// Encodes and writes the full work catalog to `Database/Work.json`.
-    ///
-    /// Overwrites any existing file. Creates the file (and parent folders) on first call.
+    /// Refuses to replace an existing file that could not be read (P0 safe-save).
     private func persistAllWorkToDisk(_ records: [WorkRecord]) throws {
+        if case .unreadable(let detail) = readWorkCatalog() {
+            throw LibraryWorkRepositoryError.writeFailed(
+                "Kept Work.json — could not read it (\(detail)). Refused to replace it."
+            )
+        }
+
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 

@@ -86,7 +86,11 @@ final class StorageService {
     }
 
     /// Points storage at the shared iCloud Documents library package (Mac ↔ iPhone).
+    /// Refused when CloudKit record sync is on — Drive is not the live working disk (P1).
     func useICloudDriveLibrary() throws {
+        guard !LibraryCloudSyncEngine.isEnabled else {
+            throw StorageError.providerUnavailable(.iCloudDrive)
+        }
         guard let rootURL = BonsaiWorldICloudLibrary.libraryRootURL() else {
             throw StorageError.iCloudUnavailable
         }
@@ -103,6 +107,10 @@ final class StorageService {
 
     /// Points storage at an on-disk library root and stores a security-scoped bookmark.
     func useLibraryRootURL(_ url: URL, kind: LibraryLocationKind = .customFolder) throws {
+        if Self.isInsideBonsaiWorldICloudContainer(url) {
+            try useICloudDriveLibrary()
+            return
+        }
         guard kind.isPhase1Local else {
             if kind == .iCloudDrive {
                 try useICloudDriveLibrary()
@@ -114,9 +122,15 @@ final class StorageService {
     }
 
     /// Restores the last used library bookmark or iCloud location, if any.
+    /// P0: a path inside the iCloud container is always treated as `.iCloudDrive`,
+    /// even when prefs still say `customFolder`.
     @discardableResult
     func restoreLastLibraryIfPossible() -> Bool {
         if UserDefaults.standard.string(forKey: Self.lastLibraryKindKey) == LibraryLocationKind.iCloudDrive.rawValue {
+            // CloudKit sync: skip legacy Drive live root; resolveLaunchLibrary falls through to App Support.
+            if LibraryCloudSyncEngine.isEnabled {
+                return false
+            }
             do {
                 try useICloudDriveLibrary()
                 return true
@@ -129,11 +143,40 @@ final class StorageService {
         }
         do {
             let url = try Self.resolveBookmarkURL(bookmark)
-            try activateLocalProvider(rootURL: url, kind: .customFolder, bookmarkData: bookmark)
+            if Self.isInsideBonsaiWorldICloudContainer(url) {
+                if LibraryCloudSyncEngine.isEnabled {
+                    return false
+                }
+                try useICloudDriveLibrary()
+                return true
+            }
+            let savedKind = LibraryLocationKind(
+                rawValue: UserDefaults.standard.string(forKey: Self.lastLibraryKindKey) ?? ""
+            ) ?? .customFolder
+            let kind: LibraryLocationKind = (savedKind == .externalSSD) ? .externalSSD : .customFolder
+            try activateLocalProvider(rootURL: url, kind: kind, bookmarkData: bookmark)
             return true
         } catch {
             return false
         }
+    }
+
+    /// True when `url` sits under the Bonsai World iCloud Drive documents tree.
+    static func isInsideBonsaiWorldICloudContainer(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        if path.contains("/Mobile Documents/iCloud~no~olafbarmen~BonsaiWorld/") {
+            return true
+        }
+        if let iCloudRoot = BonsaiWorldICloudLibrary.cachedLibraryRootURL()?.standardizedFileURL.path
+            ?? BonsaiWorldICloudLibrary.libraryRootURL()?.standardizedFileURL.path {
+            return path == iCloudRoot || path.hasPrefix(iCloudRoot + "/")
+        }
+        return false
+    }
+
+    /// Trees.json present on disk (may still be dataless when on iCloud).
+    func treesCatalogFileExistsOnDisk() -> Bool {
+        packageFileExists(relativePath: LibraryPackageLayout.treesFileName)
     }
 
     /// Resets to the default Internal SSD library path (does not create folders).
@@ -170,7 +213,10 @@ final class StorageService {
 
     /// Updates the single-writer lease after a successful Trees.json write (iCloud).
     /// Never lowers counts. Skips when the existing lease cannot be read.
+    /// P1: CloudKit record sync replaces the lease — skip when enabled.
     func touchWriterLease(treeCount: Int? = nil, myTreesCount: Int? = nil) {
+        // CloudKit record sync replaces Drive WriterLease (P1).
+        guard !LibraryCloudSyncEngine.isEnabled else { return }
         guard libraryLocationConfiguration.kind == .iCloudDrive else { return }
         let leasePath = BonsaiWorldICloudLibrary.writerLeaseRelativePath
         var retainedTreeCount = treeCount
@@ -212,7 +258,9 @@ final class StorageService {
     }
 
     /// Throws when another device holds an active writer lease (unless bypassed).
+    /// P1: CloudKit record sync replaces the lease — skip when enabled.
     func beginLibraryCatalogWrite() throws {
+        guard !LibraryCloudSyncEngine.isEnabled else { return }
         guard libraryLocationConfiguration.kind == .iCloudDrive else { return }
         if let until = libraryWriteBypassUntil, until > Date() {
             return
@@ -237,6 +285,7 @@ final class StorageService {
     /// Reads the lease and sets `foreignWriterWarning` when another device is active.
     func refreshForeignWriterWarning() {
         foreignWriterWarning = nil
+        guard !LibraryCloudSyncEngine.isEnabled else { return }
         guard libraryLocationConfiguration.kind == .iCloudDrive else { return }
         guard let data = try? provider.loadPackageFile(
             relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath

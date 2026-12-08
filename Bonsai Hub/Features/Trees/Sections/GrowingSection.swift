@@ -103,11 +103,11 @@ struct GrowingSection: View {
                     options: styles
                 )
                 placementStrategyPicker
-                if placementStrategy == .seasonal {
+                if placementStrategy.offersWinterPlace {
                     seasonPlacementPicker
                 }
                 homePlacementBlock
-                if placementStrategy == .seasonal {
+                if placementStrategy.offersWinterPlace {
                     winterPlacementBlock
                 }
                 standingNowRow
@@ -145,7 +145,7 @@ struct GrowingSection: View {
                     infoHelp: Self.standingNowInfoHelp
                 )
                 DetailLabeledRow(label: "Home", value: homeDisplayName)
-                if placementStrategy == .seasonal {
+                if placementStrategy.offersWinterPlace {
                     DetailLabeledRow(label: "Winter", value: winterDisplayName)
                 }
                 DetailLabeledRow(label: "Health", value: healthStatus.title)
@@ -158,7 +158,7 @@ struct GrowingSection: View {
                 DetailLabeledRow(label: "Last repotted", value: lastRepottedDisplay)
                 DetailLabeledRow(label: "Repot every", value: repottingIntervalDisplay)
                 DetailLabeledRow(label: "Placement strategy", value: placementStrategy.title)
-                if placementStrategy == .seasonal {
+                if placementStrategy.offersWinterPlace {
                     DetailLabeledRow(label: "Season", value: seasonPlacement.title)
                 }
                 DetailLabeledRow(
@@ -305,7 +305,7 @@ struct GrowingSection: View {
             .pickerStyle(.menu)
             .labelsHidden()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .help("Always outdoors stays at Home. Seasonal moves Standing now between Home and Winter.")
+            .help("Always indoors stays at Home. Always outdoors stays at Home when Winter is empty, and follows Season when Winter is set. Seasonal moves Standing now between Home and Winter.")
         }
     }
 
@@ -329,7 +329,7 @@ struct GrowingSection: View {
     }
 
     private static let standingNowInfoHelp =
-        "Where the tree stands right now. Seasonal trees follow Season (Home or Winter). Always outdoors stays at Home. Set Home and Winter above."
+        "Where the tree stands right now. Seasonal trees follow Season. Always outdoors follows Season when Winter is set, and stays at Home when Winter is empty. Always indoors stays at Home."
 
     @ViewBuilder
     private var standingNowRow: some View {
@@ -356,7 +356,7 @@ struct GrowingSection: View {
     private var homePlacementBlock: some View {
         placementLocationRow(
             title: "Home",
-            help: "Usual / summer place. Always outdoors trees stay here year-round.",
+            help: "Usual / summer place. Always indoors stays here. Always outdoors stays here when Winter is empty.",
             selection: $homeLocationID,
             mapTarget: .home
         )
@@ -381,7 +381,8 @@ struct GrowingSection: View {
         mapTarget: PlacementMapTarget
     ) -> some View {
         HStack(alignment: .bottom, spacing: FaloSpacing.medium) {
-            DetailOptionPickerRow(
+            // Popover list — menu pickers inside Tree Detail ScrollView cannot scroll back up on Mac.
+            DetailScrollableOptionPickerRow(
                 label: title,
                 selection: selection,
                 placeholder: "Select Location",

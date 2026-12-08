@@ -9,6 +9,9 @@
 import SwiftUI
 
 struct CollectionDetailView: View {
+    /// When the member list sits beside this pane, the card of members is omitted.
+    var showsMembers: Bool = true
+
     private static let autoSaveDebounceMilliseconds: UInt64 = 600
     private static let savedIndicatorMilliseconds: UInt64 = 1200
 
@@ -92,6 +95,7 @@ struct CollectionDetailView: View {
                             flushAutoSaveIfNeeded()
                         }
                     }
+                    .saveWhenLibraryCloses { flushForClose() }
             } else {
                 FeaturedEmptyState(
                     title: "Select a Collection",
@@ -154,28 +158,30 @@ struct CollectionDetailView: View {
                     }
                 }
 
-                DetailCard(title: membersHeading(for: members.count)) {
-                    if members.isEmpty {
-                        FeaturedEmptyState(
-                            title: collection.isSmart ? "Smart Collection" : "Ready for members",
-                            systemImage: collection.isSmart ? "sparkles" : "leaf",
-                            description: smartEmptyDescription(for: collection)
-                        )
-                        .frame(minHeight: 180)
-                    } else {
-                        RelatedTreesSection(
-                            title: membersHeading(for: members.count),
-                            showsHeader: false,
-                            items: memberTreeItems(members),
-                            onSelect: { item in
-                                appState.selectedTreeID = item.id
-                            },
-                            onRemove: collection.isManual
-                                ? { item in
-                                    removeMember(treeID: item.id, from: collection.id)
-                                }
-                                : nil
-                        )
+                if showsMembers {
+                    DetailCard(title: membersHeading(for: members.count)) {
+                        if members.isEmpty {
+                            FeaturedEmptyState(
+                                title: collection.isSmart ? "Smart Collection" : "Ready for members",
+                                systemImage: collection.isSmart ? "sparkles" : "leaf",
+                                description: smartEmptyDescription(for: collection)
+                            )
+                            .frame(minHeight: 180)
+                        } else {
+                            RelatedTreesSection(
+                                title: membersHeading(for: members.count),
+                                showsHeader: false,
+                                items: memberTreeItems(members),
+                                onSelect: { item in
+                                    appState.selectedTreeID = item.id
+                                },
+                                onRemove: collection.isManual
+                                    ? { item in
+                                        removeMember(treeID: item.id, from: collection.id)
+                                    }
+                                    : nil
+                            )
+                        }
                     }
                 }
             }
@@ -283,28 +289,44 @@ struct CollectionDetailView: View {
     private var nameBinding: Binding<String> {
         Binding(
             get: { draft?.name ?? "" },
-            set: { draft?.name = $0 }
+            set: { newValue in
+                guard var draft else { return }
+                draft.name = newValue
+                self.draft = draft
+            }
         )
     }
 
     private var descriptionBinding: Binding<String> {
         Binding(
-            get: { draft?.description ?? "" },
-            set: { draft?.description = $0 }
+            get: { draft?.collectionDescription ?? "" },
+            set: { newValue in
+                guard var draft else { return }
+                draft.collectionDescription = newValue
+                self.draft = draft
+            }
         )
     }
 
     private var iconBinding: Binding<String?> {
         Binding(
             get: { draft?.icon },
-            set: { draft?.icon = $0 }
+            set: { newValue in
+                guard var draft else { return }
+                draft.icon = newValue
+                self.draft = draft
+            }
         )
     }
 
     private var colorBinding: Binding<String?> {
         Binding(
             get: { draft?.color },
-            set: { draft?.color = $0 }
+            set: { newValue in
+                guard var draft else { return }
+                draft.color = newValue
+                self.draft = draft
+            }
         )
     }
 
@@ -449,6 +471,20 @@ struct CollectionDetailView: View {
         }
     }
 
+    /// Writes the open collection edit before the app quits.
+    private func flushForClose() {
+        guard isEditing, let collection, let draft, draft != lastPersistedDraft else { return }
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+        do {
+            try treeService.applyCollectionDetailDraft(id: collection.id, draft: draft)
+            lastPersistedDraft = draft
+            autoSaveStatus = .saved
+        } catch {
+            autoSaveStatus = .failed
+        }
+    }
+
     private func flushAutoSaveIfNeeded() {
         guard isEditing else { return }
         guard let draft, draft != lastPersistedDraft else { return }
@@ -532,6 +568,116 @@ struct CollectionDetailView: View {
                 ),
                 imageID: tree.listImageID
             )
+        }
+    }
+}
+
+/// Collection on the left of the shell, its trees in the middle, the selected tree on the right.
+struct CollectionMemberBrowse: View {
+    @Environment(AppState.self) private var appState
+    @Environment(TreeService.self) private var treeService
+    @Environment(ReferenceDataService.self) private var referenceData
+    @Environment(TaskService.self) private var taskService
+
+    private var collection: Collection? {
+        guard let id = appState.selectedCollectionID else { return nil }
+        return treeService.collection(id: id)
+    }
+
+    private var members: [Tree] {
+        guard let collection else { return [] }
+        return treeService.trees(
+            inCollection: collection.id,
+            disposalMethods: referenceData.disposalMethods,
+            liveMembers: taskService.liveSmartCollectionMembers()
+        )
+    }
+
+    private var selectedMemberID: UUID? {
+        guard let id = appState.selectedTreeID, members.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
+
+    var body: some View {
+        if collection == nil {
+            CollectionDetailView(showsMembers: false)
+        } else {
+            HSplitView {
+                memberList
+                    .frame(minWidth: 320, idealWidth: 420, maxWidth: 520)
+                    .frame(maxHeight: .infinity)
+                detail
+                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private var memberList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if members.isEmpty {
+                    Text("No trees")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(FaloSpacing.medium)
+                } else {
+                    ForEach(members) { tree in
+                        TreeBrowseRow(
+                            tree: tree,
+                            isSelected: tree.id == selectedMemberID,
+                            showsDivider: tree.id != members.last?.id
+                        ) {
+                            appState.selectedTreeID = tree.id
+                        } onOpen: {
+                            appState.openTreeInPlace(treeID: tree.id)
+                        }
+                        .contextMenu {
+                            Button("Open") {
+                                appState.openTreeInPlace(treeID: tree.id)
+                            }
+                            if collection?.isManual == true {
+                                Button("Remove from Collection") {
+                                    remove(tree)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, FaloSpacing.small)
+            .padding(.top, FaloSpacing.small)
+            .padding(.bottom, FaloSpacing.medium)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
+        .padding(.leading, FaloSpacing.medium)
+        .padding(.trailing, FaloSpacing.medium)
+        .padding(.vertical, FaloSpacing.medium)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if let id = selectedMemberID {
+            TreeDetailView(
+                mode: .edit(id),
+                showsCollectionBackButton: true,
+                showsNavigationTitle: false,
+                syncsDetailSegmentToSidebar: false,
+                embeddedInBrowse: true
+            )
+            .id(id)
+        } else {
+            CollectionDetailView(showsMembers: false)
+        }
+    }
+
+    private func remove(_ tree: Tree) {
+        guard let collection, collection.isManual else { return }
+        treeService.removeTreeFromCollection(treeID: tree.id, collectionID: collection.id)
+        appState.libraryUndo.noteTreeRemovedFromCollection(collectionID: collection.id, treeID: tree.id)
+        if appState.selectedTreeID == tree.id {
+            appState.selectedTreeID = nil
         }
     }
 }

@@ -15,11 +15,7 @@ struct NurseryVegetativeListView: View {
     @Environment(NurseryPropagationService.self) private var service
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(TreeService.self) private var treeService
-
-    @State private var tableSelection: Set<UUID> = []
-    @State private var sortOrder: [KeyPathComparator<NurseryVegetativeListRow>] = [
-        .init(\.botanicalName, comparator: .localizedStandard)
-    ]
+    @Environment(ImageService.self) private var imageService
 
     private var selectedProjectID: UUID? {
         appState.selectedNurseryPropagationProjectID(for: kind)
@@ -41,10 +37,6 @@ struct NurseryVegetativeListView: View {
         sorted(archivedRows)
     }
 
-    private var parentColumnTitle: String {
-        kind == .airLayer ? "Mother plant" : "Parent tree"
-    }
-
     var body: some View {
         Group {
             if activeRows.isEmpty && archivedRows.isEmpty {
@@ -59,15 +51,7 @@ struct NurseryVegetativeListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .faloWorkspaceCanvas()
-        .onAppear { syncSelectionFromAppState() }
-        .onChange(of: selectedProjectID) { _, _ in
-            syncSelectionFromAppState()
-        }
-        .onChange(of: tableSelection) { _, newValue in
-            let nextID = newValue.first
-            guard selectedProjectID != nextID else { return }
-            appState.setSelectedNurseryPropagationProjectID(nextID, for: kind)
-        }
+        .onAppear { adoptSelection() }
     }
 
     private var listScroll: some View {
@@ -112,99 +96,88 @@ struct NurseryVegetativeListView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, FaloSpacing.medium)
             } else if !rows.isEmpty {
-                horizontallyScrollableTable(rows)
+                compactRows(rows)
             }
         }
     }
 
-    private var tableMinimumWidth: CGFloat { 220 + 140 + 110 + 70 + 120 + 24 }
-
-    private func horizontallyScrollableTable(_ rows: [NurseryVegetativeListRow]) -> some View {
-        let height = tableHeight(for: rows.count)
-        return GeometryReader { geo in
-            ScrollView(.horizontal, showsIndicators: true) {
-                projectsTable(rows)
-                    .frame(width: max(geo.size.width, tableMinimumWidth), height: height)
+    private func compactRows(_ rows: [NurseryVegetativeListRow]) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(rows) { row in
+                compactRow(row, showsDivider: row.id != rows.last?.id)
             }
         }
-        .frame(height: height)
+        .padding(.horizontal, FaloSpacing.small)
+        .padding(.top, FaloSpacing.small)
+        .padding(.bottom, FaloSpacing.small)
+        .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
+        .padding(.leading, FaloSpacing.medium)
+        .padding(.trailing, FaloSpacing.medium)
     }
 
-    private func projectsTable(_ rows: [NurseryVegetativeListRow]) -> some View {
-        Table(rows, selection: $tableSelection, sortOrder: $sortOrder) {
-            TableColumn(kind.singularTitle, value: \.botanicalName, comparator: .localizedStandard) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.botanicalName)
-                        .font(FaloTypography.body)
-                        .lineLimit(1)
-                    Text(row.projectCode)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+    private func compactRow(_ row: NurseryVegetativeListRow, showsDivider: Bool) -> some View {
+        let selected = row.id == selectedProjectID
+        return HStack(alignment: .center, spacing: FaloSpacing.small) {
+            TreeListThumbnail(
+                imageID: row.imageID,
+                imageService: imageService,
+                width: 64,
+                height: 80,
+                placeholderSystemImage: kind.systemImage
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.botanicalName.isEmpty ? row.projectCode : row.botanicalName)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    .lineLimit(1)
+                Text(row.projectCode)
+                    .font(.system(size: 13))
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if !row.parentName.isEmpty {
+                        Text(row.parentName).lineLimit(1)
+                        Text("·")
+                    }
+                    Text(row.stageTitle).lineLimit(1)
+                    if !row.locationName.isEmpty {
+                        Text("·")
+                        Text(row.locationName).lineLimit(1)
+                    }
                 }
-                .padding(.vertical, FaloSpacing.xSmall)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.system(size: 12))
+                .foregroundStyle(BonsaiWorldColors.textTertiary)
             }
-            .width(min: 220, max: .infinity)
-
-            TableColumn(parentColumnTitle, value: \.parentName, comparator: .localizedStandard) { row in
-                Text(row.parentName.isEmpty ? "—" : row.parentName)
-                    .font(FaloTypography.body)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 140, max: .infinity)
-
-            TableColumn("Stage", value: \.stageTitle, comparator: .localizedStandard) { row in
-                Text(row.stageTitle)
-                    .font(FaloTypography.body)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 110, max: .infinity)
-
-            TableColumn("Quantity", value: \.quantity) { row in
-                Text("\(row.quantity)")
-                    .font(FaloTypography.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 70, max: 90)
-
-            TableColumn("Location", value: \.locationName, comparator: .localizedStandard) { row in
-                Text(row.locationName.isEmpty ? "—" : row.locationName)
-                    .font(FaloTypography.body)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .width(min: 120, max: .infinity)
+            Spacer(minLength: 4)
         }
-        .tableStyle(.inset(alternatesRowBackgrounds: true))
-                .scrollDisabled(true)
-        .contextMenu(forSelectionType: UUID.self) { selection in
-            if selection.count == 1, let id = selection.first {
-                Button("Open") {
-                    openProjectWindow(projectID: id)
-                }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(FaloSpacing.small)
+        .background(
+            selected ? BonsaiWorldColors.accentSubtle : Color.clear,
+            in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+        )
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Rectangle()
+                    .fill(BonsaiWorldColors.border.opacity(0.55))
+                    .frame(height: 1)
+                    .padding(.leading, FaloSpacing.small)
             }
-        } primaryAction: { selection in
-            guard let id = selection.first else { return }
-            openProjectWindow(projectID: id)
         }
-    }
-
-    private func tableHeight(for rowCount: Int) -> CGFloat {
-        let headerHeight: CGFloat = 30
-        let rowHeight: CGFloat = 52
-        return headerHeight + CGFloat(rowCount) * rowHeight
+        .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+        .onTapGesture(count: 2) { openProjectWindow(projectID: row.id) }
+        .onTapGesture(count: 1) {
+            appState.setSelectedNurseryPropagationProjectID(row.id, for: kind)
+        }
+        .contextMenu {
+            Button("Open") { openProjectWindow(projectID: row.id) }
+        }
     }
 
     private func sorted(_ rows: [NurseryVegetativeListRow]) -> [NurseryVegetativeListRow] {
-        if sortOrder.isEmpty {
-            return rows.sorted {
-                $0.botanicalName.localizedStandardCompare($1.botanicalName) == .orderedAscending
-            }
+        rows.sorted {
+            $0.botanicalName.localizedStandardCompare($1.botanicalName) == .orderedAscending
         }
-        return rows.sorted(using: sortOrder)
     }
 
     private func makeRow(_ project: NurseryPropagationProject) -> NurseryVegetativeListRow {
@@ -225,16 +198,15 @@ struct NurseryVegetativeListView: View {
             parentName: parent,
             stageTitle: project.stage.title(for: kind),
             quantity: project.quantity,
-            locationName: location
+            locationName: location,
+            imageID: project.imageIDs.last
         )
     }
 
-    private func syncSelectionFromAppState() {
-        if let id = selectedProjectID {
-            tableSelection = [id]
-        } else {
-            tableSelection = []
-        }
+    private func adoptSelection() {
+        if let id = selectedProjectID, service.project(id: id) != nil { return }
+        let first = sortedActiveRows.first?.id ?? sortedArchivedRows.first?.id
+        appState.setSelectedNurseryPropagationProjectID(first, for: kind)
     }
 
     private func openProjectWindow(projectID: UUID) {
@@ -250,4 +222,5 @@ private struct NurseryVegetativeListRow: Identifiable, Sendable {
     var stageTitle: String
     var quantity: Int
     var locationName: String
+    var imageID: UUID?
 }

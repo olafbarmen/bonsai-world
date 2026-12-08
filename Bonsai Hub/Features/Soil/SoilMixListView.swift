@@ -35,8 +35,6 @@ struct SoilMixListView: View {
     }
 
     var body: some View {
-        @Bindable var appState = appState
-
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: FaloSpacing.small) {
                 TextField("Search mixes", text: $search)
@@ -51,28 +49,53 @@ struct SoilMixListView: View {
             }
             .padding(FaloSpacing.medium)
 
-            Divider()
-
-            List(mixes, selection: $appState.selectedSoilMixID) { mix in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(mix.name)
-                        .font(FaloCardTypography.fieldValue)
-                    Text(mixSubtitle(mix))
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
+            if referenceData.soilMixes.isEmpty {
+                ContentUnavailableView(
+                    "You haven't created any soil mixes yet.",
+                    systemImage: "list.bullet.rectangle",
+                    description: Text("Create your own mix from the materials in your stock.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(mixes) { mix in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(mix.name)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                                    .lineLimit(1)
+                                Text(mixSubtitle(mix))
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(FaloSpacing.small)
+                            .background(
+                                mix.id == appState.selectedSoilMixID ? BonsaiWorldColors.accentSubtle : Color.clear,
+                                in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                            )
+                            .overlay(alignment: .bottom) {
+                                if mix.id != mixes.last?.id {
+                                    Rectangle()
+                                        .fill(BonsaiWorldColors.border.opacity(0.55))
+                                        .frame(height: 1)
+                                        .padding(.leading, FaloSpacing.small)
+                                }
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+                            .onTapGesture { appState.selectedSoilMixID = mix.id }
+                        }
+                    }
+                    .padding(.horizontal, FaloSpacing.small)
+                    .padding(.top, FaloSpacing.small)
+                    .padding(.bottom, FaloSpacing.medium)
                 }
-                .padding(.vertical, FaloSpacing.xSmall)
-                .tag(mix.id)
-            }
-            .faloScrollSurface()
-            .overlay {
-                if referenceData.soilMixes.isEmpty {
-                    ContentUnavailableView(
-                        "You haven't created any soil mixes yet.",
-                        systemImage: "list.bullet.rectangle",
-                        description: Text("Create your own mix from the materials in your stock.")
-                    )
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
+                .padding(.horizontal, FaloSpacing.medium)
+                .padding(.bottom, FaloSpacing.medium)
             }
         }
         .sheet(item: $editorDraft) { draft in

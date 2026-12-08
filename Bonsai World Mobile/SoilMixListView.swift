@@ -80,7 +80,7 @@ struct SoilMixListView: View {
                 NavigationLink(value: MobileRoute.soilMix(mix.id)) {
                     mixRow(mix)
                 }
-                .listRowBackground(BonsaiWorldColors.surface)
+                .mobileTreeListRow()
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("Delete", role: .destructive) {
                         mixPendingDelete = mix.id
@@ -90,35 +90,18 @@ struct SoilMixListView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(BonsaiWorldColors.canvas)
     }
 
     private func mixRow(_ mix: SoilMix) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-            Text(mix.name)
-                .font(FaloTypography.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-            if !mix.compositionSummary.isEmpty {
-                Text(mix.compositionSummary)
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
-                    .lineLimit(2)
-            }
-            if !mix.mixDescription.isEmpty {
-                Text(mix.mixDescription)
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textTertiary)
-                    .lineLimit(2)
-            }
-            Text(treeCountCaption(for: mix.id))
-                .font(FaloTypography.caption)
-                .foregroundStyle(BonsaiWorldColors.textTertiary)
-        }
-        .padding(.vertical, FaloSpacing.xSmall)
-        .accessibilityElement(children: .combine)
+        MobileBrowseCard(
+            title: mix.name,
+            subtitle: mix.compositionSummary,
+            detail: treeCountCaption(for: mix.id),
+            placeholderSystemImage: "list.bullet.rectangle"
+        )
     }
 
     private func treeCountCaption(for mixID: UUID) -> String {

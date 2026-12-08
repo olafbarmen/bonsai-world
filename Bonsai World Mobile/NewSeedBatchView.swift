@@ -2,7 +2,7 @@
 //  NewSeedBatchView.swift
 //  Bonsai World
 //
-//  Field New Seed Batch — Mac catalog species pick + Nickname / Notes.
+//  Field New Seed Batch — same species sources as Mac (catalog + Trees).
 //
 
 import SwiftUI
@@ -22,17 +22,44 @@ struct NewSeedBatchView: View {
     @State private var locationID: UUID?
     @State private var notes = ""
 
-    private var matches: [SpeciesStratificationProfile] {
-        Array(library.matchingStratificationProfiles(search: search).prefix(40))
+    private var matches: [SeedSpeciesChoice] {
+        let trees = library.trees.map {
+            (
+                scientificName: $0.botanicalName,
+                commonName: $0.nickname,
+                speciesID: $0.speciesID
+            )
+        }
+        return SeedSpeciesSearch.matches(
+            search: search,
+            catalogProfiles: SeedStratificationCatalogData.all,
+            treeBotanicals: trees
+        )
+    }
+
+    private var selectedChoice: SeedSpeciesChoice? {
+        guard let selectedSpeciesID else { return nil }
+        if let hit = matches.first(where: { $0.speciesID == selectedSpeciesID }) {
+            return hit
+        }
+        return library.stratificationProfile(speciesID: selectedSpeciesID).map {
+            SeedSpeciesChoice(
+                speciesID: $0.speciesID,
+                scientificName: $0.scientificName,
+                commonName: $0.commonName,
+                hasCatalogProfile: true
+            )
+        }
     }
 
     private var selectedProfile: SpeciesStratificationProfile? {
         guard let selectedSpeciesID else { return nil }
         return library.stratificationProfile(speciesID: selectedSpeciesID)
+            ?? selectedChoice.flatMap { library.stratificationProfile(matchingScientificName: $0.scientificName) }
     }
 
     private var canSave: Bool {
-        selectedProfile != nil
+        selectedChoice != nil
     }
 
     var body: some View {
@@ -44,26 +71,26 @@ struct NewSeedBatchView: View {
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Search species")
                         .onChange(of: search) { _, _ in
-                            if let selected = selectedProfile,
+                            if let selected = selectedChoice,
                                !matches.contains(where: { $0.speciesID == selected.speciesID }) {
                                 selectedSpeciesID = nil
                             }
                         }
 
                     if search.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
-                        Text("Type at least 2 characters to search the catalog.")
+                        Text("Type at least 2 characters. Search uses the stratification catalog and species from Trees.")
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                     } else if matches.isEmpty {
-                        Text("No matching species.")
+                        Text("No matching species in the catalog or Trees.")
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                     } else {
                         Picker("Species", selection: $selectedSpeciesID) {
                             Text("Select").tag(Optional<UUID>.none)
-                            ForEach(matches) { profile in
-                                Text("\(profile.scientificName) — \(profile.commonName)")
-                                    .tag(Optional(profile.speciesID))
+                            ForEach(matches) { choice in
+                                Text(choice.pickerLabel)
+                                    .tag(Optional(choice.speciesID))
                             }
                         }
                         .accessibilityLabel("Species")
@@ -105,8 +132,12 @@ struct NewSeedBatchView: View {
                         }
                     } header: {
                         Text("Recommended process")
-                    } footer: {
-                        Text("Same stratification catalog as Mac Settings → Bonsai Knowledge.")
+                    }
+                } else if selectedChoice != nil {
+                    Section {
+                        Text("No stratification profile in the catalog for this species yet. You can still create the batch.")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textSecondary)
                     }
                 }
 
@@ -167,13 +198,13 @@ struct NewSeedBatchView: View {
     }
 
     private func save() {
-        guard let profile = selectedProfile else { return }
+        guard let choice = selectedChoice else { return }
         let count = Int(seedCount.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         guard let batch = library.addSeedBatch(
-            name: profile.scientificName,
-            species: profile.commonName,
+            name: choice.scientificName,
+            species: choice.commonName,
             nickname: nickname,
-            speciesID: profile.speciesID,
+            speciesID: choice.speciesID,
             initialSeedCount: max(0, count),
             source: source,
             seedYear: seedYear,

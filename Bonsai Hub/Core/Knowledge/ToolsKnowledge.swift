@@ -399,7 +399,7 @@ enum ToolsKnowledge {
                 id: "rotary",
                 heading: "Rotary tools",
                 paragraphs: [
-                    "Rotary tools may be used for removing wood, refining deadwood and creating texture. Discuss speed, control, safety, eye protection and dust management."
+                    "Rotary tools can remove wood quickly, so practise on scrap material and begin with a conservative speed and light pressure. Secure the work, keep hands out of the bit’s path, and use eye protection plus respiratory protection appropriate to the dust and tool. Avoid loose clothing and hair near rotating parts; disconnect power before changing bits. Do not use a rotary tool on living tissue unless the specific task and risks are understood. Follow the manufacturer’s instructions and local safety guidance."
                 ],
                 bullets: [],
                 callouts: []
@@ -536,7 +536,7 @@ enum ToolsKnowledge {
                 id: "cleaning",
                 heading: "Cleaning between trees and tasks",
                 paragraphs: [
-                    "Cleaning tools can reduce the transfer of sap, dirt and plant material. Where disease or pests are suspected, hygiene becomes especially important. Tree Health belongs in that judgement."
+                    "Remove sap, soil and plant debris between trees. If a contagious disease or regulated pest is suspected, clean first, then disinfect with a product and contact time approved for the tool and pathogen; organic debris can make disinfectants less effective. Keep disinfectants off the tree and follow the label. Cleaning reduces transfer risk but does not make a contaminated tool automatically safe."
                 ],
                 bullets: [],
                 callouts: []
@@ -730,11 +730,22 @@ enum ToolsKnowledge {
                 callouts: []
             ),
             ToolsKnowledgeSection(
-                id: "advisor",
-                heading: "Future: Tool Advisor",
+                id: "tool-selection-checklist",
+                heading: "Choose a tool for the task",
                 paragraphs: [
-                    "A future tool could take task, tree size, material size and experience level, then suggest an essential tool, an optional specialist tool and an alternative — and explain why.",
-                    "It should not simply say buy this tool. It should explain possible options, precision requirements and potential risks. The purpose is education, not product sales."
+                    "Before reaching for a tool, identify the material and the cut or operation, then select a tool designed for that size and force. Check that the edge is clean and undamaged, the work is stable, and the cutting path is clear. If the tool requires excessive force, stop and choose a more suitable tool or change the method.",
+                    "A specialist tool is useful only when it improves control or access for work you actually perform. Tool names and designs vary between makers; inspect the tool’s intended use and instructions rather than relying on its appearance."
+                ],
+                bullets: [],
+                callouts: []
+            ),
+            ToolsKnowledgeSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "University of Minnesota Extension, “Clean and disinfect gardening tools and containers” — https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/how-to-clean-and-disinfect-gardening-tools-and-containers. It explains why debris must be removed before disinfection and why product choice matters for particular pathogens.",
+                    "U.S. Occupational Safety and Health Administration, “Safe Use of Portable and Hand-Held Power Tools” — https://www.osha.gov/sites/default/files/publications/OSHA3950.pdf. Its general grinder precautions support the eye-protection and power-disconnection advice here.",
+                    "Tool choice depends on the cut, material size, tool condition and user control. Keep blades clean and sharp, use eye protection for cutting or carving where fragments can fly, and follow the tool maker’s instructions. This chapter gives general education, not a substitute for hands-on instruction for powered carving or hazardous work. No brand is endorsed. Reviewed 16 November 2026."
                 ],
                 bullets: [],
                 callouts: []

@@ -117,7 +117,7 @@ struct YamadoriUncollectedFindingsListView: View {
                 )
             }
         }
-        .frame(minWidth: findingsTableMinimumWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: embedded ? 280 : findingsTableMinimumWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .faloScrollSurface()
         .environment(\.defaultMinListRowHeight, 56)
     }

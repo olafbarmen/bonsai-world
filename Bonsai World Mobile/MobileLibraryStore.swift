@@ -58,8 +58,12 @@ enum MobileLibraryPackageLayout {
     static let inventoryStockFileName = "Database/InventoryStock.json"
     /// Same path as Mac `LibraryPackageLayout.potsFileName`.
     static let potsFileName = "Database/Pots.json"
+    /// Same path as Mac `LibraryPackageLayout.displayTablesFileName`.
+    static let displayTablesFileName = "Database/DisplayTables.json"
     /// Same path as Mac `LibraryPackageLayout.nurseryPropagationProjectsFileName`.
     static let nurseryPropagationProjectsFileName = "Database/NurseryPropagationProjects.json"
+    /// Same path as Mac `LibraryPackageLayout.projectsFileName` (design / forest Tree Projects).
+    static let treeProjectsFileName = "Database/Projects.json"
     /// Same path as Mac `LibraryPackageLayout.potBrandsFileName`.
     static let potBrandsFileName = "Database/PotBrandsAndMakers.json"
     static let imagesCatalogFileName = "Images/Catalog.json"
@@ -228,12 +232,32 @@ private struct MobileLibraryPotsFile: Codable {
     }
 }
 
+/// Envelope for `Database/DisplayTables.json` — same shape as Mac `LibraryDisplayTablesFile`.
+private struct MobileLibraryDisplayTablesFile: Codable {
+    var tables: [DisplayTable]
+
+    init(tables: [DisplayTable] = []) {
+        self.tables = tables
+    }
+}
+
 /// Envelope for `Database/NurseryPropagationProjects.json` — same shape as Mac.
 private struct MobileLibraryNurseryPropagationFile: Codable {
     var schemaVersion: Int
     var projects: [NurseryPropagationProject]
 
     init(schemaVersion: Int = 1, projects: [NurseryPropagationProject] = []) {
+        self.schemaVersion = schemaVersion
+        self.projects = projects
+    }
+}
+
+/// Envelope for `Database/Projects.json` — same shape as Mac `LibraryProjectsFile`.
+private struct MobileLibraryTreeProjectsFile: Codable {
+    var schemaVersion: Int
+    var projects: [TreeProject]
+
+    init(schemaVersion: Int = 1, projects: [TreeProject] = []) {
         self.schemaVersion = schemaVersion
         self.projects = projects
     }
@@ -249,6 +273,32 @@ private struct MobileLibraryPotBrandsFile: Codable {
         self.seedVersion = seedVersion
         self.brands = brands
         self.makers = makers
+    }
+}
+
+/// Envelope for `Database/Journal.json` — same shape as Mac `LibraryJournalFile`.
+private struct MobileLibraryJournalFile: Codable {
+    var records: [JournalEntry]
+
+    init(records: [JournalEntry] = []) {
+        self.records = records
+    }
+}
+
+/// Envelope for `Database/SoilStock.json` — same shape as Mac `LibrarySoilStockFile`.
+private struct MobileLibrarySoilStockFile: Codable {
+    var schemaVersion: Int
+    var items: [SoilStockItem]
+    var preferences: SoilInventoryPreferences
+
+    init(
+        schemaVersion: Int = 1,
+        items: [SoilStockItem] = [],
+        preferences: SoilInventoryPreferences = SoilInventoryPreferences()
+    ) {
+        self.schemaVersion = schemaVersion
+        self.items = items
+        self.preferences = preferences
     }
 }
 
@@ -268,7 +318,9 @@ struct MobileLibraryStore {
         self.fileManager = fileManager
     }
 
-    /// Preference for where the iOS package lives (B2 first-launch choice).
+    /// Preference for where the iOS package lives.
+    /// Live library is always on this iPhone; CloudKit syncs records when iCloud is signed in.
+    /// `.iCloud` / `.undecided` remain only so older installs migrate to `.local`.
     enum LocationPreference: String {
         case undecided
         case local
@@ -282,12 +334,19 @@ struct MobileLibraryStore {
             guard let raw = UserDefaults.standard.string(forKey: locationPreferenceKey),
                   let value = LocationPreference(rawValue: raw)
             else {
-                return .undecided
+                return .local
             }
             return value
         }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: locationPreferenceKey)
+        }
+    }
+
+    /// Forces the working library onto this iPhone (CloudKit remains the sync transport).
+    static func migrateToLocalOnlyLibraryIfNeeded() {
+        if locationPreference != .local {
+            locationPreference = .local
         }
     }
 
@@ -308,52 +367,15 @@ struct MobileLibraryStore {
         return MobileLibraryStore(rootURL: root, isICloudDrive: true, fileManager: fileManager)
     }
 
-    /// Resolves the preferred store after first-launch choice.
-    /// When preference is iCloud, never silently returns the On This iPhone package (that hid Mac updates).
+    /// Resolves the working store — always the on-device package.
     static func resolvedPreferred(fileManager: FileManager = .default) async -> MobileLibraryStore {
-        switch locationPreference {
-        case .iCloud:
-            if let iCloud = await iCloudDrive(fileManager: fileManager) {
-                return iCloud
-            }
-            if let root = BonsaiWorldICloudLibrary.cachedLibraryRootURL(fileManager: fileManager)
-                ?? BonsaiWorldICloudLibrary.discoveredLibraryRootURL(fileManager: fileManager) {
-                return MobileLibraryStore(rootURL: root, isICloudDrive: true, fileManager: fileManager)
-            }
-            #if targetEnvironment(simulator)
-            return applicationSupport(fileManager: fileManager)
-            #else
-            // Expected Mobile Documents path — DemoLibrary stays on “Opening iCloud library” until Trees.json lands.
-            let root = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-                .appendingPathComponent(
-                    "Library/Mobile Documents/iCloud~no~olafbarmen~BonsaiWorld/Documents/Bonsai World Library",
-                    isDirectory: true
-                )
-            return MobileLibraryStore(rootURL: root, isICloudDrive: true, fileManager: fileManager)
-            #endif
-        case .local, .undecided:
-            return applicationSupport(fileManager: fileManager)
-        }
+        migrateToLocalOnlyLibraryIfNeeded()
+        return applicationSupport(fileManager: fileManager)
     }
 
-    /// Synchronous variant for non-async callers: cached/discovered iCloud root only, never a ubiquity lookup.
+    /// Synchronous variant for non-async callers — always the on-device package.
     static func resolvedPreferredWithoutLookup(fileManager: FileManager = .default) -> MobileLibraryStore {
-        if locationPreference == .iCloud {
-            if let root = BonsaiWorldICloudLibrary.cachedLibraryRootURL(fileManager: fileManager)
-                ?? BonsaiWorldICloudLibrary.discoveredLibraryRootURL(fileManager: fileManager) {
-                return MobileLibraryStore(rootURL: root, isICloudDrive: true, fileManager: fileManager)
-            }
-            #if targetEnvironment(simulator)
-            return applicationSupport(fileManager: fileManager)
-            #else
-            let root = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-                .appendingPathComponent(
-                    "Library/Mobile Documents/iCloud~no~olafbarmen~BonsaiWorld/Documents/Bonsai World Library",
-                    isDirectory: true
-                )
-            return MobileLibraryStore(rootURL: root, isICloudDrive: true, fileManager: fileManager)
-            #endif
-        }
+        migrateToLocalOnlyLibraryIfNeeded()
         return applicationSupport(fileManager: fileManager)
     }
 
@@ -393,10 +415,13 @@ struct MobileLibraryStore {
 
     /// - Parameter replaceEntireCatalog: When true (Delete Tree), write `trees` as-is.
     ///   Default merges with disk so a stale in-memory list cannot drop peers.
+    ///   Intentional replace may shrink past stamp/lease and lower those counts.
     func saveTrees(_ trees: [Tree], replaceEntireCatalog: Bool = false) throws {
         try beginLibraryCatalogWrite()
-        try refuseTreesWriteIfBehindRemoteCatalog(proposedCount: trees.count)
-        if trees.isEmpty, treesFileState() == .missing {
+        if !replaceEntireCatalog {
+            try refuseTreesWriteIfBehindRemoteCatalog(proposedCount: trees.count)
+        }
+        if trees.isEmpty, treesFileState() == .missing, !replaceEntireCatalog {
             let stampCount = loadCatalogSyncStamp()?.treeCount ?? 0
             let leaseCount = (try? loadPackageFile(relativePath: BonsaiWorldICloudLibrary.writerLeaseRelativePath))
                 .flatMap { try? JSONDecoder().decode(LibraryWriterLease.self, from: $0) }?
@@ -422,20 +447,34 @@ struct MobileLibraryStore {
             }
         }
         let treesData = try LibraryTreesCatalog.encode(toWrite)
-        try writeAtomically(treesData, relativePath: LibraryTreesCatalog.relativePath)
+        try writeAtomically(
+            treesData,
+            relativePath: LibraryTreesCatalog.relativePath,
+            allowEmptyOverwrite: replaceEntireCatalog
+        )
+        // Drive stamp / ZIP / lease heal is retired when CloudKit record sync is on (P1).
+        guard !LibraryCloudSyncEngine.isEnabled else { return }
+
         let stamp = LibraryCatalogSyncStamp.make(from: toWrite, deviceName: UIDevice.current.name)
         let encoder = LibraryTreesCatalog.makeEncoder()
-        try? saveJSON(
-            stamp,
-            encoder: encoder,
-            name: "catalog sync stamp",
-            relativePath: MobileLibraryPackageLayout.catalogSyncStampFileName
+        let stampData = try encoder.encode(stamp)
+        try writeAtomically(
+            stampData,
+            relativePath: MobileLibraryPackageLayout.catalogSyncStampFileName,
+            allowEmptyOverwrite: replaceEntireCatalog
         )
-        // Keep TreesCatalog.zip in lockstep so a peer can heal from this write.
         if let zipData = try? LibraryTreesCatalogZip.makeArchive(treesJSON: treesData) {
-            try? writeAtomically(zipData, relativePath: MobileLibraryPackageLayout.treesCatalogZipFileName)
+            try writeAtomically(
+                zipData,
+                relativePath: MobileLibraryPackageLayout.treesCatalogZipFileName,
+                allowEmptyOverwrite: replaceEntireCatalog
+            )
         }
-        touchWriterLease(treeCount: stamp.treeCount, myTreesCount: stamp.myTreesCount)
+        touchWriterLease(
+            treeCount: stamp.treeCount,
+            myTreesCount: stamp.myTreesCount,
+            allowCountDecrease: replaceEntireCatalog
+        )
     }
 
     func loadCatalogSyncStamp() -> LibraryCatalogSyncStamp? {
@@ -741,6 +780,28 @@ struct MobileLibraryStore {
         )
     }
 
+    /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
+    func loadDisplayTables() throws -> [DisplayTable]? {
+        guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.displayTablesFileName) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(MobileLibraryDisplayTablesFile.self, from: data).tables
+    }
+
+    func saveDisplayTables(_ tables: [DisplayTable]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try saveJSON(
+            MobileLibraryDisplayTablesFile(tables: tables),
+            encoder: encoder,
+            name: "display tables",
+            relativePath: MobileLibraryPackageLayout.displayTablesFileName
+        )
+    }
+
     /// Soil stock rows for Take Photo. Component name is resolved by the caller.
     func loadSoilStockSummaries() throws -> [MobileSoilStockSummary] {
         guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.soilStockFileName),
@@ -820,6 +881,75 @@ struct MobileLibraryStore {
         decoder.dateDecodingStrategy = .iso8601
         let file = try decoder.decode(MobileLibraryPotBrandsFile.self, from: data)
         return (file.seedVersion, file.brands, file.makers)
+    }
+
+    /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
+    func loadJournalEntries() throws -> [JournalEntry]? {
+        guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.journalFileName) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(MobileLibraryJournalFile.self, from: data).records
+    }
+
+    func saveJournalEntries(_ records: [JournalEntry]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try saveJSON(
+            MobileLibraryJournalFile(records: records),
+            encoder: encoder,
+            name: "journal",
+            relativePath: MobileLibraryPackageLayout.journalFileName
+        )
+    }
+
+    /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
+    func loadSoilStockFile() throws -> (items: [SoilStockItem], preferences: SoilInventoryPreferences)? {
+        guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.soilStockFileName) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let file = try decoder.decode(MobileLibrarySoilStockFile.self, from: data)
+        return (file.items, file.preferences)
+    }
+
+    func saveSoilStockFile(items: [SoilStockItem], preferences: SoilInventoryPreferences) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try saveJSON(
+            MobileLibrarySoilStockFile(items: items, preferences: preferences),
+            encoder: encoder,
+            name: "soil stock",
+            relativePath: MobileLibraryPackageLayout.soilStockFileName
+        )
+    }
+
+    /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
+    func loadTreeProjects() throws -> [TreeProject]? {
+        guard let data = try loadPackageFile(
+            relativePath: MobileLibraryPackageLayout.treeProjectsFileName
+        ) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(MobileLibraryTreeProjectsFile.self, from: data).projects
+    }
+
+    func saveTreeProjects(_ projects: [TreeProject]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try saveJSON(
+            MobileLibraryTreeProjectsFile(projects: projects),
+            encoder: encoder,
+            name: "tree projects",
+            relativePath: MobileLibraryPackageLayout.treeProjectsFileName
+        )
     }
 
     func savePotBrandsAndMakers(
@@ -1134,11 +1264,18 @@ struct MobileLibraryStore {
         // Writer lease is updated only after Trees.json writes with counts — never here.
     }
 
-    func touchWriterLease(treeCount: Int? = nil, myTreesCount: Int? = nil) {
+    /// - Parameter allowCountDecrease: Delete Tree / intentional replace may lower lease counts
+    ///   so ZIP heal does not resurrect removed trees from a stale higher Mac count.
+    func touchWriterLease(
+        treeCount: Int? = nil,
+        myTreesCount: Int? = nil,
+        allowCountDecrease: Bool = false
+    ) {
+        guard !LibraryCloudSyncEngine.isEnabled else { return }
         let leasePath = BonsaiWorldICloudLibrary.writerLeaseRelativePath
         var retainedTreeCount = treeCount
         var retainedMyTreesCount = myTreesCount
-        if packageFileState(relativePath: leasePath) != .missing {
+        if !allowCountDecrease, packageFileState(relativePath: leasePath) != .missing {
             let existingData: Data?
             do {
                 existingData = try loadPackageFile(relativePath: leasePath)
@@ -1163,7 +1300,7 @@ struct MobileLibraryStore {
             myTreesCount: retainedMyTreesCount
         )
         guard let data = try? JSONEncoder().encode(lease) else { return }
-        try? writeAtomically(data, relativePath: leasePath)
+        try? writeAtomically(data, relativePath: leasePath, allowEmptyOverwrite: allowCountDecrease)
     }
 
     func allowLibraryWriteDespiteForeignLease(duration: TimeInterval = 60) {
@@ -1337,7 +1474,10 @@ extension MobileLibraryStore {
         invalidateUbiquityCache(for: BonsaiWorldICloudLibrary.writerLeaseRelativePath)
         invalidateUbiquityCache(for: MobileLibraryPackageLayout.catalogSyncStampFileName)
         invalidateUbiquityCache(for: MobileLibraryPackageLayout.treesCatalogZipFileName)
-        CloudDownload.requestLibraryMaterialize(libraryRoot: rootURL, includeOriginals: false)
+        CloudDownload.requestLibraryMaterialize(
+            libraryRoot: rootURL,
+            includeOriginals: LibraryCloudSyncEngine.keepFullOriginalsOnPhone
+        )
     }
 
     /// Expected Mac catalog size from stamp or lease (nil when sidecars are absent).

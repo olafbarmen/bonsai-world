@@ -26,6 +26,10 @@ final class ReferenceDataManager {
     private var soilMixRepository: LibrarySoilMixRepository?
     private var referenceCatalogRepository: LibraryReferenceCatalogRepository?
 
+    /// P1 CloudKit Location + Soil Mix sync. Set by the app after the sync applier is created.
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKitSoilMixes = false
+
     init(
         store: ReferencePreviewData,
         locationRepository: LocationRepository? = nil,
@@ -42,9 +46,28 @@ final class ReferenceDataManager {
         referenceCatalogRepository = repository
         if let catalog = repository.load() {
             catalog.apply(to: store)
+            ensureMergedToNewTreeDisposalMethod()
         } else {
             persistReferenceCatalogIfNeeded()
         }
+    }
+
+    /// Grower libraries saved before this seed need the method appended (append-only).
+    private func ensureMergedToNewTreeDisposalMethod() {
+        let seed = DisposalMethodPreviewData.all.first {
+            $0.outcome == .merged
+                || $0.name.caseInsensitiveCompare("Merged to new tree") == .orderedSame
+        }
+        guard let seed else { return }
+        if store.disposalMethods.contains(where: {
+            $0.id == seed.id || $0.outcome == .merged
+                || $0.name.caseInsensitiveCompare("Merged to new tree") == .orderedSame
+        }) {
+            return
+        }
+        store.disposalMethods.append(seed)
+        store.noteMutation()
+        persistReferenceCatalogIfNeeded()
     }
 
     /// Writes flat Reference Data lists to the open library (for ZIP / safety backup).
@@ -239,6 +262,9 @@ final class ReferenceDataManager {
             WorkType.setActive(id, isActive: isActive, in: &store.workTypes)
         case .locations:
             LocationReference.setActive(id, isActive: isActive, in: &store.locations)
+            if let index = store.locations.firstIndex(where: { $0.id == id }) {
+                store.locations[index].modifiedDate = .now
+            }
         case .locationTypes:
             LocationType.setActive(id, isActive: isActive, in: &store.locationTypes)
         case .potTypes:
@@ -265,8 +291,12 @@ final class ReferenceDataManager {
         store.noteMutation()
         if category == .locations {
             persistLocationsIfNeeded()
+            cloudSyncApplier?.noteLocalLocation(id: id, deleted: false)
         } else if category == .soilMixes {
             persistSoilMixesIfNeeded()
+            if !isApplyingCloudKitSoilMixes {
+                cloudSyncApplier?.noteLocalSoilMix(id: id, deleted: false)
+            }
         } else {
             persistReferenceCatalogIfNeeded()
         }
@@ -294,6 +324,7 @@ final class ReferenceDataManager {
             WorkType.delete(id, from: &store.workTypes)
         case .locations:
             LocationReference.delete(id, from: &store.locations)
+            cloudSyncApplier?.noteLocalLocation(id: id, deleted: true)
         case .locationTypes:
             LocationType.delete(id, from: &store.locationTypes)
         case .potTypes:
@@ -322,6 +353,9 @@ final class ReferenceDataManager {
             persistLocationsIfNeeded()
         } else if category == .soilMixes {
             persistSoilMixesIfNeeded()
+            if !isApplyingCloudKitSoilMixes {
+                cloudSyncApplier?.noteLocalSoilMix(id: id, deleted: true)
+            }
         } else {
             persistReferenceCatalogIfNeeded()
         }
@@ -329,13 +363,18 @@ final class ReferenceDataManager {
 
     // MARK: - Soil Mixes
 
-    func soilComponentsForPicker() -> [SoilComponent] {
+    /// Full catalog for CloudKit snapshot (active and inactive).
+    var soilMixesForCloudSync: [SoilMix] {
+        _ = store.revision
+        return store.soilMixes
+    }
+
+    func soilComponentsForPicker(includingIDs: Set<UUID> = []) -> [SoilComponent] {
         _ = store.revision
         return store.soilComponents
-            .filter(\.isActive)
+            .filter { $0.isActive || includingIDs.contains($0.id) }
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
@@ -371,7 +410,8 @@ final class ReferenceDataManager {
             genusIDs: draft.genusIDs,
             parts: parts,
             sortOrder: draft.sortOrder,
-            isActive: draft.isActive
+            isActive: draft.isActive,
+            modifiedDate: .now
         )
 
         if let entityID = draft.entityID,
@@ -383,7 +423,40 @@ final class ReferenceDataManager {
 
         store.noteMutation()
         persistSoilMixesIfNeeded()
+        if !isApplyingCloudKitSoilMixes {
+            cloudSyncApplier?.noteLocalSoilMix(id: mix.id, deleted: false)
+        }
         return true
+    }
+
+    /// Merges Soil Mix recipes from CloudKit (LWW on `modifiedDate`). Does not re-enqueue.
+    func applyRemoteSoilMixes(upserts: [SoilMix], deletedIDs: [UUID]) {
+        isApplyingCloudKitSoilMixes = true
+        defer { isApplyingCloudKitSoilMixes = false }
+        var changed = false
+        for id in deletedIDs {
+            if store.soilMixes.contains(where: { $0.id == id }) {
+                SoilMix.delete(id, from: &store.soilMixes)
+                changed = true
+            }
+        }
+        for remote in upserts {
+            if let index = store.soilMixes.firstIndex(where: { $0.id == remote.id }) {
+                let local = store.soilMixes[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                store.soilMixes[index] = remote
+                changed = true
+            } else {
+                store.soilMixes.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
+        store.noteMutation()
+        persistSoilMixesIfNeeded()
     }
 
     private func persistSoilMixesIfNeeded() {
@@ -481,8 +554,7 @@ final class ReferenceDataManager {
         return store.locations
             .filter { $0.gardenID == gardenID && $0.isActive }
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
@@ -491,8 +563,7 @@ final class ReferenceDataManager {
         return store.locationTypes
             .filter(\.isActive)
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
@@ -548,7 +619,8 @@ final class ReferenceDataManager {
             isSystemSeed: draft.isSystemSeed,
             geographicPosition: draft.geographicPosition,
             environment: draft.environment,
-            greenhouseSpringCheckYear: preservedCheckYear
+            greenhouseSpringCheckYear: preservedCheckYear,
+            modifiedDate: .now
         )
 
         if let entityID = draft.entityID,
@@ -560,6 +632,7 @@ final class ReferenceDataManager {
 
         store.noteMutation()
         persistLocationsIfNeeded()
+        cloudSyncApplier?.noteLocalLocation(id: savedID, deleted: false)
         return .success(savedID)
     }
 
@@ -567,14 +640,48 @@ final class ReferenceDataManager {
     func updateLocationPosition(id: UUID, position: GeographicPosition?) {
         guard let index = store.locations.firstIndex(where: { $0.id == id }) else { return }
         store.locations[index].geographicPosition = position
+        store.locations[index].modifiedDate = .now
         store.noteMutation()
         persistLocationsIfNeeded()
+        cloudSyncApplier?.noteLocalLocation(id: id, deleted: false)
     }
 
     /// Marks (or clears) the greenhouse spring heat / vent check for a Location.
     func setGreenhouseSpringCheckYear(id: UUID, year: Int?) {
         guard let index = store.locations.firstIndex(where: { $0.id == id }) else { return }
         store.locations[index].greenhouseSpringCheckYear = year
+        store.locations[index].modifiedDate = .now
+        store.noteMutation()
+        persistLocationsIfNeeded()
+        cloudSyncApplier?.noteLocalLocation(id: id, deleted: false)
+    }
+
+    /// All Locations (including inactive) for CloudKit upload.
+    var locationsForCloudSync: [LocationReference] { store.locations }
+
+    /// Merges Locations from CloudKit (last write wins on `modifiedDate`). Does not bump dates or re-enqueue.
+    func applyRemoteLocations(upserts: [LocationReference], deletedIDs: [UUID]) {
+        var changed = false
+        for id in deletedIDs {
+            guard let index = store.locations.firstIndex(where: { $0.id == id }) else { continue }
+            store.locations.remove(at: index)
+            changed = true
+        }
+        for remote in upserts {
+            if let index = store.locations.firstIndex(where: { $0.id == remote.id }) {
+                let local = store.locations[index]
+                guard remote.modifiedDate >= local.modifiedDate else { continue }
+                var comparable = remote
+                comparable.modifiedDate = local.modifiedDate
+                if comparable == local { continue }
+                store.locations[index] = remote
+                changed = true
+            } else {
+                store.locations.append(remote)
+                changed = true
+            }
+        }
+        guard changed else { return }
         store.noteMutation()
         persistLocationsIfNeeded()
     }
@@ -683,8 +790,7 @@ final class ReferenceDataManager {
         return store.potMakers
             .filter { $0.brandID == brandID }
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 
@@ -694,8 +800,7 @@ final class ReferenceDataManager {
         return store.potMakers
             .filter { $0.brandID == nil }
             .sorted {
-                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
     }
 

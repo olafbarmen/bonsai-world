@@ -13,7 +13,9 @@ struct QuickStatisticsDashboardCard: View {
 
     @Environment(TreeService.self) private var treeService
     @Environment(ReferenceDataService.self) private var referenceData
+    @Environment(PotService.self) private var potService
     @Environment(AppState.self) private var appState
+    @State private var showsShapingTrees = false
 
     private var metrics: [DashboardCollectionSummary.Metric] {
         DashboardCollectionSummary.heroMetrics(
@@ -24,11 +26,8 @@ struct QuickStatisticsDashboardCard: View {
         )
     }
 
-    private var developmentTreesCount: Int {
-        let stageIDs = DashboardCollectionSummary.developmentStageIDs(in: referenceData.treeStages)
-        return DashboardCollectionSummary.gardenTreesInCare(from: treeService.trees)
-            .filter { DashboardCollectionSummary.isDevelopmentTree($0, developmentStageIDs: stageIDs) }
-            .count
+    private var shapingTrees: [Tree] {
+        DashboardShapingTrees.matching(treeService.treesInCare)
     }
 
     private var rows: [(title: String, value: String, image: String, action: () -> Void)] {
@@ -40,10 +39,10 @@ struct QuickStatisticsDashboardCard: View {
                 { appState.selectSection(.gardenTrees) }
             ),
             (
-                "Development Trees",
-                developmentTreesCount.formatted(.number),
-                "leaf.arrow.circlepath",
-                { appState.openGardenTrees(filter: .developmentStage) }
+                "Pots",
+                potService.pots.count.formatted(.number),
+                "shippingbox",
+                { appState.selectSection(.inventoryPots) }
             ),
             (
                 "Yamadori trees",
@@ -53,9 +52,9 @@ struct QuickStatisticsDashboardCard: View {
             ),
             (
                 "Shaping",
-                DashboardShapingTrees.matching(treeService.treesInCare).count.formatted(.number),
+                shapingTrees.count.formatted(.number),
                 "pencil.and.outline",
-                {}
+                { showsShapingTrees = true }
             )
         ]
     }
@@ -74,7 +73,34 @@ struct QuickStatisticsDashboardCard: View {
                     }
                 }
             }
+            .popover(isPresented: $showsShapingTrees, arrowEdge: .trailing) {
+                shapingTreeList
+            }
         }
+    }
+
+    private var shapingTreeList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                if shapingTrees.isEmpty {
+                    Text("No filled fields")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                } else {
+                    ForEach(shapingTrees) { tree in
+                        Button {
+                            showsShapingTrees = false
+                            appState.showTreeShaping(treeID: tree.id)
+                        } label: {
+                            DashboardShapingTreeRow(tree: tree)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(FaloSpacing.medium)
+        }
+        .frame(minWidth: 240, maxHeight: 320)
     }
 
     private func value(for id: String) -> String {

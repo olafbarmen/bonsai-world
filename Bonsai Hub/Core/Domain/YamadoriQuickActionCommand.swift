@@ -51,7 +51,7 @@ enum YamadoriServiceError: Error, LocalizedError, Sendable {
         case .notEstablishedForTransfer:
             return "Move to My Trees is available after the Find is collected."
         case .alreadyTransferred:
-            return "This Find is already linked to a Tree."
+            return "This Find has already moved to My Trees."
         case .genusAndSpeciesRequired:
             return "Genus and Species are required before Transfer to Tree."
         case .locationRequired:
@@ -61,7 +61,7 @@ enum YamadoriServiceError: Error, LocalizedError, Sendable {
         case .acquisitionMethodRequired:
             return "Acquisition Method “Yamadori” is missing from Reference Data."
         case .treeStageRequired:
-            return "Tree Stage “Yamadori – Newly Collected” is missing from Reference Data."
+            return "Tree Stage “Young Plant” is missing from Reference Data."
         case .bonsaiNameRequired:
             return "A Bonsai Name could not be generated. Check Genus and Species."
         }

@@ -78,8 +78,6 @@ struct PotListView: View {
     }
 
     var body: some View {
-        @Bindable var appState = appState
-
         VStack(spacing: 0) {
             header
             if !prepHintTasks.isEmpty {
@@ -87,29 +85,28 @@ struct PotListView: View {
                     .padding(.horizontal, FaloSpacing.medium)
                     .padding(.bottom, FaloSpacing.small)
             }
-            Divider()
-            List(pots, selection: $appState.selectedPotID) { pot in
-                PotListRow(
-                    pot: pot,
-                    displayName: displayName(for: pot),
-                    potType: pot.potTypeID.flatMap { referenceData.potType(id: $0) },
-                    brand: pot.brandID.flatMap { referenceData.potBrand(id: $0) },
-                    maker: pot.makerID.flatMap { referenceData.potMaker(id: $0) },
-                    linkedTreeName: potTreeName(for: pot),
-                    sizeText: sizeSummary(for: pot),
-                    imageService: imageService
+            if pots.isEmpty {
+                ContentUnavailableView(
+                    "No Pots",
+                    systemImage: "shippingbox",
+                    description: Text("Use Context Tools → New Pot to add one.")
                 )
-                .tag(pot.id)
-            }
-            .faloScrollSurface()
-            .overlay {
-                if pots.isEmpty {
-                    ContentUnavailableView(
-                        "No Pots",
-                        systemImage: "shippingbox",
-                        description: Text("Use Context Tools → New Pot to add one.")
-                    )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(pots) { pot in
+                            potRow(pot, showsDivider: pot.id != pots.last?.id)
+                        }
+                    }
+                    .padding(.horizontal, FaloSpacing.small)
+                    .padding(.top, FaloSpacing.small)
+                    .padding(.bottom, FaloSpacing.medium)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
+                .padding(.horizontal, FaloSpacing.medium)
+                .padding(.bottom, FaloSpacing.medium)
             }
         }
         .bonsaiWorkspaceNavigationTitle("Pots")
@@ -125,6 +122,37 @@ struct PotListView: View {
             return
         }
         appState.selectedPotID = nil
+    }
+
+    private func potRow(_ pot: Pot, showsDivider: Bool) -> some View {
+        let selected = pot.id == appState.selectedPotID
+        return PotListRow(
+            pot: pot,
+            displayName: displayName(for: pot),
+            potType: pot.potTypeID.flatMap { referenceData.potType(id: $0) },
+            brand: pot.brandID.flatMap { referenceData.potBrand(id: $0) },
+            maker: pot.makerID.flatMap { referenceData.potMaker(id: $0) },
+            linkedTreeName: potTreeName(for: pot),
+            sizeText: sizeSummary(for: pot),
+            imageService: imageService
+        )
+        .padding(FaloSpacing.small)
+        .background(
+            selected ? BonsaiWorldColors.accentSubtle : Color.clear,
+            in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+        )
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Rectangle()
+                    .fill(BonsaiWorldColors.border.opacity(0.55))
+                    .frame(height: 1)
+                    .padding(.leading, FaloSpacing.small)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+        .onTapGesture {
+            appState.selectedPotID = pot.id
+        }
     }
 
     private var header: some View {

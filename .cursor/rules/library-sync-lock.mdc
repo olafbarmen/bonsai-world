@@ -1,0 +1,62 @@
+---
+description: Locked Mac↔iPhone library & sync north star (local-first + CloudKit transport)
+alwaysApply: true
+---
+
+# Library & sync — LOCKED 2026-11-12
+
+Grower lock answers: **1 yes · 2 yes · 3 yes · 4 = 170 trees (App Support, 11 Nov)**.
+
+Canvas: `library-sync-lock` beside chat. Full proposal from architecture agent.
+
+## Locked sentence
+
+Each device keeps a **complete library in the app’s private folder**. iCloud carries **individual record changes** (CloudKit). No device is master. Thumbnails always local. Backup is the **same package** on Mac and iPhone.
+
+## Decisions locked
+
+1. Architecture as proposed — locked.
+2. Settings: care dates / frost / units / currency / profile / gardens = **shared**; theme / list columns / layout / drafts = **device-only**.
+3. External disk and custom folder = **backup destinations only**, never live library location.
+4. Canonical Mac copy for P0 reconcile: **170 trees** at `~/Library/Application Support/Bonsai World Library` (not the 169-tree iCloud Drive package from 10 Nov).
+
+## Principles (do not violate)
+
+1. Local first — every device works fully offline from its own disk.
+2. iCloud is **transport**, never the working disk.
+3. Records sync, not whole catalog files from memory.
+4. No device is master; same merge rules everywhere.
+5. Originals written once, never modified in place.
+6. Thumbnails / Previews are rebuildable — not source of truth.
+7. One shared store (BonsaiCore) writes library files on both platforms.
+8. Automatic snapshot before destructive steps.
+
+## Invariants
+
+- One live library per device, private app folder, identified by library ID in `Library.json`.
+- Saves are per-record (temp → verify → swap); never treat unreadable/missing as empty then overwrite.
+- Every photo record has a local Thumbnail; lists never wait on iCloud.
+- iPhone never requires, mentions, or waits for a Mac.
+- iPhone-only and no-iCloud = full local app; sync only when an iCloud account is present.
+
+## Non-goals (stop doing)
+
+- Live library inside iCloud Drive / custom folder / external disk.
+- WriterLease, “Write anyway”, CatalogSyncStamp, TreesCatalog.zip heal, count-based adoption as long-term design.
+- Multiple or symlinked Mac roots; iPhone location picker for live library.
+- Whole-catalog saves from memory; manual file repair as product fix.
+- Own sync server; Core Data/SwiftData rewrite of models.
+
+## Phases (build in order)
+
+- **P0** — Stop bleeding on today’s package: local non-evictable Mac copy from the **170** tree source; one location resolver; local Thumbnail store; safe-save + drafts; settings into package/backup; retire symlink folder after reconcile.
+  - **Done 2026-11-12 (Mac):** 170-tree library materialized into sandbox `internalSSD` (311 Originals local, no symlinks); iCloud-path resolver; `LocalDerivativeStore`; Work safe-save; `LibrarySettings.json` + daily catalog snapshot; `LibraryMigrationMarker.json`.
+  - **Done 2026-11-12 (P0 rest):** iOS `MobileLocalDerivativeStore` + list/load write-through; `LibraryCatalogDisk` refuse-unreadable on Task/Pot/Schedule/Collection/Location/Garden/Journal/Seed/Nursery/Soil/Inventory/SoilMix/PotBrand; Mac form drafts for Add Tree / Add Work / Add Task.
+- **P1** — Real sync: two-device CloudKit proof first; shared store; import once; freeze old Drive package; remove lease/stamp/ZIP heal/location prompts. Fallback transport = write-once change files in Drive behind same interface if proof fails.
+  - **Started 2026-11-12:** CloudKit entitlement; `LibraryCloudSyncEngine` (CKSyncEngine) + `BWTree` JSON payloads; Mac + iPhone Tree apply/enqueue; lease skipped when CloudKit sync enabled; migration marker → `P1-moved`. Proof still needs grower test on two signed-in devices (push optional for foreground fetch).
+- **P2** — Shared backup/restore path, optional fewer Originals on phone, sync status, remove frozen Drive package when grower confirms.
+
+## When coding sync/storage
+
+- Prefer work that moves toward P0→P1→P2; do not add new live-root pickers or strengthen Drive-as-working-disk.
+- Confirm before coding still applies for concrete implementation steps.

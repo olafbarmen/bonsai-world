@@ -56,15 +56,14 @@ struct NurseryPropagationWorkspaceView: View {
         }
     }
 
-    /// List stays on top; detail scrolls below — same rhythm as Garden → Trees.
+    /// List on the left, detail filling the right — same rhythm as Trees and Yamadori.
     private var vegetativeSplitWorkspace: some View {
-        VSplitView {
+        HSplitView {
             NurseryVegetativeListView(kind: kind)
-                .frame(minHeight: 120, idealHeight: 240)
-
+                .frame(minWidth: 320, idealWidth: 420, maxWidth: 520)
+                .frame(maxHeight: .infinity)
             vegetativeDetailPane
-                .frame(minHeight: 200)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
                 .faloWorkspaceCanvas()
         }
     }
@@ -77,7 +76,7 @@ struct NurseryPropagationWorkspaceView: View {
             ContentUnavailableView(
                 "Select a \(kind.singularTitle)",
                 systemImage: kind.systemImage,
-                description: Text("Choose a row above to see details. Double-click to open.")
+                description: Text("Choose a row in the list to see details. Double-click to open.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -182,10 +181,12 @@ struct NurseryPropagationDetailView: View {
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(TreeService.self) private var treeService
     @Environment(TaskService.self) private var taskService
+    @Environment(ImageImportService.self) private var imageImportService
 
     @State private var errorMessage: String?
     @State private var isCreateTreesPresented = false
     @State private var isAddTaskPresented = false
+    @State private var confirmDeleteProject = false
     @State private var treeCount = "1"
     @State private var treeLocationID: UUID?
     @State private var notesDraft = ""
@@ -268,7 +269,7 @@ struct NurseryPropagationDetailView: View {
     @ViewBuilder
     private func content(_ project: NurseryPropagationProject) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: FaloSpacing.xxLarge) {
+            VStack(alignment: .leading, spacing: FaloSpacing.large) {
                 header(project)
                 if kind == .fieldTree {
                     if isEditingFieldTree {
@@ -285,9 +286,6 @@ struct NurseryPropagationDetailView: View {
                     if kind == .airLayer {
                         airLayerTasksCard(project)
                     }
-                }
-                if !isEditingFieldTree && !isEditingVegetative {
-                    actions(project)
                 }
                 if (kind != .fieldTree || isEditingFieldTree) && !isEditingVegetative {
                     notesCard(project)
@@ -320,7 +318,10 @@ struct NurseryPropagationDetailView: View {
             }
             .frame(minWidth: 480, minHeight: 520)
         }
-        .onAppear { loadDrafts(from: project) }
+        .onAppear {
+            loadDrafts(from: project)
+            consumePendingNurseryQuickAction()
+        }
         .onChange(of: appState.nurseryPropagationDetailInteractionMode) { _, mode in
             if mode == .editing { loadDrafts(from: project) }
         }
@@ -328,6 +329,42 @@ struct NurseryPropagationDetailView: View {
             guard kind == .fieldTree, wants else { return }
             isAddTaskPresented = true
             appState.wantsAddFieldTreeTask = false
+        }
+        .onChange(of: appState.pendingNurseryPropagationQuickAction) { _, _ in
+            consumePendingNurseryQuickAction()
+        }
+        .confirmationDialog(
+            "Delete this \(kind.singularTitle.lowercased())?",
+            isPresented: $confirmDeleteProject,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                run {
+                    try service.deleteProject(id: projectID)
+                    appState.setSelectedNurseryPropagationProjectID(nil, for: kind)
+                    appState.showCurrentList()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes this \(kind.singularTitle.lowercased()) and linked nursery tasks. This cannot be undone.")
+        }
+    }
+
+    private func consumePendingNurseryQuickAction() {
+        guard let request = appState.pendingNurseryPropagationQuickAction else { return }
+        appState.clearPendingNurseryPropagationQuickAction()
+        guard let project else { return }
+        switch request.command {
+        case .advanceStage:
+            run { _ = try service.advanceStage(projectID: project.id) }
+        case .transferToTree:
+            treeCount = project.kind == .fieldTree ? "1" : "1"
+            isCreateTreesPresented = true
+        case .markFailed:
+            run { _ = try service.markFailed(projectID: project.id) }
+        case .delete:
+            confirmDeleteProject = true
         }
     }
 
@@ -393,6 +430,19 @@ struct NurseryPropagationDetailView: View {
         DetailCard(title: kind.singularTitle) {
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                 Text("Use Context Tools → Edit \(kind.singularTitle) to change quantity, identity, technique, parent, location, and notes.")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(.secondary)
+                if kind == .cutting {
+                    Text("Started → Rooting → Rooted → Potted → Transfer to Tree.")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if kind == .airLayer {
+                    Text("Started → Checking → Separated → Potted → Transfer to Tree.")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Advance, Transfer to Tree, and Mark Failed are in Context Tools.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(.secondary)
                 DetailLabeledRow(label: "Quantity", value: "\(project.quantity)")
@@ -630,7 +680,7 @@ struct NurseryPropagationDetailView: View {
     private func fieldTreeSummaryCard(_ project: NurseryPropagationProject) -> some View {
         DetailCard(title: "Field Tree") {
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
-                Text("Use Context Tools → Edit Field Tree to change identity. Add Task links checks and field work to this project.")
+                Text("Use Context Tools → Edit Field Tree to change identity. Add Task links checks and field work to this project. Generate Tree and Mark Failed are in Context Tools.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(.secondary)
                 if let plantedAt = project.plantedAt {
@@ -775,80 +825,100 @@ struct NurseryPropagationDetailView: View {
     }
 
     private func header(_ project: NurseryPropagationProject) -> some View {
-        VStack(alignment: .leading, spacing: FaloSpacing.small) {
-            Text(project.botanicalName)
-                .font(FaloTypography.pageTitle)
-            if !project.commonName.isEmpty {
-                Text(project.commonName)
-                    .font(FaloTypography.pageSubtitle)
-                    .foregroundStyle(.secondary)
-            }
-            Text("\(project.projectCode) · \(project.stage.title(for: project.kind)) · Quantity \(project.quantity)")
-                .font(FaloTypography.caption)
-                .foregroundStyle(.secondary)
-            if project.kind == .fieldTree, let plantedAt = project.plantedAt {
-                Text("Planted \(plantedAt.formatted(date: .abbreviated, time: .omitted))")
+        HStack(alignment: .top, spacing: FaloSpacing.medium) {
+            projectPhoto(project)
+            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                Text(project.botanicalName.isEmpty ? project.projectCode : project.botanicalName)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    .lineLimit(2)
+                if !project.commonName.isEmpty {
+                    Text(project.commonName)
+                        .font(FaloTypography.body)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        .lineLimit(1)
+                }
+                Text("\(project.projectCode) · \(project.stage.title(for: project.kind)) · Quantity \(project.quantity)")
+                    .font(FaloTypography.body)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    .lineLimit(2)
+                if project.kind == .fieldTree, let plantedAt = project.plantedAt {
+                    Text("Planted \(plantedAt.formatted(date: .abbreviated, time: .omitted))")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                }
+                if let parentTreeID = project.parentTreeID,
+                   let parent = treeService.getTree(id: parentTreeID) {
+                    Text("\(kind == .airLayer ? "Mother plant" : "Parent tree"): \(parent.bonsaiName.isEmpty ? parent.botanicalName : parent.bonsaiName)")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                }
+                if !project.createdTreeIDs.isEmpty {
+                    Text("\(project.createdTreeIDs.count) tree(s) created")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                }
+                Button("Add Photo") { addPhoto(to: project) }
+                    .buttonStyle(.borderless)
                     .font(FaloTypography.caption)
-                    .foregroundStyle(.secondary)
+                    .padding(.top, FaloSpacing.xSmall)
             }
-            if let parentTreeID = project.parentTreeID,
-               let parent = treeService.getTree(id: parentTreeID) {
-                Text("\(kind == .airLayer ? "Mother plant" : "Parent tree"): \(parent.bonsaiName.isEmpty ? parent.botanicalName : parent.bonsaiName)")
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(FaloSpacing.medium)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .faloRaisedSurface()
+    }
+
+    @ViewBuilder
+    private func projectPhoto(_ project: NurseryPropagationProject) -> some View {
+        let shape = RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+        let imageID = project.imageIDs.last
+        Group {
+            if let imageID {
+                GalleryThumbnailImage(imageID: imageID, context: .galleryCard)
+            } else {
+                Image(systemName: kind.systemImage)
+                    .font(.system(size: 28))
+                    .foregroundStyle(BonsaiWorldColors.textTertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(BonsaiWorldColors.canvas)
             }
-            if !project.createdTreeIDs.isEmpty {
-                Text("\(project.createdTreeIDs.count) tree(s) created")
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(.secondary)
+        }
+        .frame(width: 112, height: 140)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(BonsaiWorldColors.border, lineWidth: 1) }
+        .contextMenu {
+            if let imageID {
+                Button("Remove Photo", role: .destructive) {
+                    removePhoto(imageID, from: project)
+                }
             }
         }
     }
 
-    private func actions(_ project: NurseryPropagationProject) -> some View {
-        DetailCard(title: "Actions") {
-            VStack(alignment: .leading, spacing: FaloSpacing.medium) {
-                if project.kind == .fieldTree {
-                    Text("Ongoing field work uses Tasks and Work. Generate Tree when ready for final excavation.")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
+    private func addPhoto(to project: NurseryPropagationProject) {
+        Task { @MainActor in
+            do {
+                let assets = try await imageImportService.importGalleryImagesFromFinder()
+                for asset in assets {
+                    _ = try service.addPhoto(projectID: project.id, imageID: asset.id)
                 }
-                if project.kind == .cutting {
-                    Text("Started → Rooting → Rooted → Potted → Transfer to Tree.")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if project.kind == .airLayer {
-                    Text("Started → Checking → Separated → Potted → Transfer to Tree.")
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let next = nextStage(for: project), next != .completed {
-                    Button(next.advanceActionTitle(for: project.kind)) {
-                        run { _ = try service.advanceStage(projectID: project.id) }
-                    }
-                    .buttonStyle(.bordered)
-                }
-                if project.stage.canCreateTree && project.createdTreeIDs.count < max(project.quantity, 1) {
-                    Button(transferTreeButtonTitle(for: project.kind)) {
-                        treeCount = project.kind == .fieldTree ? "1" : "1"
-                        isCreateTreesPresented = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                if project.isActive {
-                    Button("Mark Failed", role: .destructive) {
-                        run { _ = try service.markFailed(projectID: project.id) }
-                    }
-                }
+            } catch is CancellationError {
+                return
+            } catch ImageImportError.cancelled {
+                return
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }
 
-    private func transferTreeButtonTitle(for kind: NurseryPropagationKind) -> String {
-        switch kind {
-        case .fieldTree: "Generate Tree…"
-        case .cutting, .airLayer, .grafting: "Transfer to Tree…"
+    private func removePhoto(_ imageID: UUID, from project: NurseryPropagationProject) {
+        do {
+            _ = try service.removePhoto(projectID: project.id, imageID: imageID)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -920,18 +990,6 @@ struct NurseryPropagationDetailView: View {
             }
         }
         .frame(minWidth: 420, minHeight: 280)
-    }
-
-    private func nextStage(for project: NurseryPropagationProject) -> NurseryPropagationStage? {
-        let path = project.kind.mainPath
-        // Legacy cuttings / air layers on Developing sit between old path and Potted — offer Mark potted.
-        if project.kind == .cutting || project.kind == .airLayer, project.stage == .developing {
-            return .potted
-        }
-        guard let index = path.firstIndex(of: project.stage), index + 1 < path.count else {
-            return nil
-        }
-        return path[index + 1]
     }
 
     private func createTrees(from project: NurseryPropagationProject) {

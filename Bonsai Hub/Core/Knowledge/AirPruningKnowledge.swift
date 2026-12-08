@@ -846,15 +846,19 @@ enum AirPruningKnowledge {
                 id: "sources",
                 heading: "Sources and reading stance",
                 paragraphs: [
-                    "Container air pruning is discussed in nursery and horticultural literature on root architecture in pots (including work associated with perforated and fabric containers in commercial production). University and extension publications on container root circling and air root pruning provide general horticultural background.",
-                    "Bonsai-specific application draws on established practice in development containers (pond baskets, mesh pots, perforated walls) and on grower experience. Product literature for named systems such as TIE POT should be read as manufacturer-associated information for that design.",
-                    "This chapter synthesises those layers into Bonsai World editorial language. It does not reproduce proprietary manuals or claim unpublished trial data. Cross-check Soil & Substrate, Watering, Repotting and Pots & Containers."
+                    "Elsysy and Einhorn studied air-pruning containers with bench-grafted apple plants in their first nursery year. They reported changes in root-tip production, fine-root proportion and canopy growth, while root dry mass differed from field-grown liners. The results describe apple nursery production; they are not a bonsai trial. Horticulturae 8(9), 797 (2022), https://doi.org/10.3390/horticulturae8090797.",
+                    "Shevade’s Auburn University thesis compared root-pruning containers with conventional containers across several landscape species. Growth responses varied by species, container sequence and measurement method. R. C. Shevade, Effects of Root Pruning Containers and Traditional Containers on Growth of Roots and Shoots of Selected Landscape Plants (2011), https://etd.auburn.edu/handle/10415/2798.",
+                    "Cornell Small Farms explains air pruning in raised-bed nursery systems: exposed root tips stop extending and lateral roots may develop. This is useful background on the mechanism, not evidence that every bonsai species forms a better root base in an air-pruning pot. https://smallfarms.cornell.edu/resources/air-pruned-raised-bed-basics/.",
+                    "The evidence cited here concerns nursery and landscape plants. Bonsai-specific application draws on established development-container practice and grower experience, which should be labelled as practice rather than controlled comparative evidence. Product material describes the named product and should not be presented as independent proof of bonsai outcomes.",
+                    "This chapter summarises the sources in original Bonsai World wording. It does not reproduce proprietary manuals or claim unpublished trials. Cross-check Soil & Substrate, Watering, Repotting and Pots & Containers. Sources reviewed 16 November 2026."
                 ],
                 bullets: [
-                    "Horticulture / physiology: container root circling and air root pruning as nursery techniques",
-                    "Bonsai practice: development containers and root selection at repotting",
-                    "Manufacturer sources: use for product geometry and handling claims; verify in your climate",
-                    "Experience: record outcomes on your own trees"
+                    "Research: Elsysy & Einhorn (2022), apple nursery plants; the measured effects do not establish bonsai benefit.",
+                    "Research: Shevade (2011), multiple landscape species; responses were not uniform.",
+                    "Horticultural background: Cornell Small Farms, air-pruned raised beds.",
+                    "Bonsai practice: development containers and root selection at repotting; distinguish experience from controlled research.",
+                    "Manufacturer sources: use for product geometry and handling claims, not independent outcome claims.",
+                    "Grower records: note species, container, substrate, watering, climate, work date and observed root response."
                 ],
                 callouts: []
             )

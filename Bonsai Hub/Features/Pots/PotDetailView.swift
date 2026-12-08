@@ -134,12 +134,7 @@ struct PotDetailView: View {
                     placeholder: "Select Pot Type",
                     options: DetailPickerOption.map(referenceData.potTypes)
                 )
-                DetailLabeledRow(
-                    label: "Country / Origin",
-                    value: originText(forBrandID: binding.brandID.wrappedValue).isEmpty
-                        ? (binding.makerID.wrappedValue.flatMap { referenceData.potMaker(id: $0)?.country } ?? "")
-                        : originText(forBrandID: binding.brandID.wrappedValue)
-                )
+                countryOriginEditRow(for: binding)
                 DetailOptionPickerRow(
                     label: "Brand / Kiln",
                     selection: binding.brandID,
@@ -197,10 +192,32 @@ struct PotDetailView: View {
         return [brand.country, brand.originText].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private func countryOriginDisplay(for pot: Pot) -> String {
-        let fromBrand = originText(forBrandID: pot.brandID)
+    /// Brand → Maker → pot free text (O3).
+    private func catalogCountryOrigin(brandID: UUID?, makerID: UUID?) -> String {
+        let fromBrand = originText(forBrandID: brandID)
         if !fromBrand.isEmpty { return fromBrand }
-        return pot.makerID.flatMap { referenceData.potMaker(id: $0)?.country } ?? ""
+        return makerID.flatMap { referenceData.potMaker(id: $0)?.country } ?? ""
+    }
+
+    private func countryOriginDisplay(for pot: Pot) -> String {
+        let fromCatalog = catalogCountryOrigin(brandID: pot.brandID, makerID: pot.makerID)
+        if !fromCatalog.isEmpty { return fromCatalog }
+        return pot.countryOrigin
+    }
+
+    @ViewBuilder
+    private func countryOriginEditRow(for binding: Binding<PotDetailDraft>) -> some View {
+        let fromCatalog = catalogCountryOrigin(
+            brandID: binding.brandID.wrappedValue,
+            makerID: binding.makerID.wrappedValue
+        )
+        if fromCatalog.isEmpty {
+            DetailEditableTextRow(label: "Country / Origin", text: binding.countryOrigin)
+                .help("Used when Brand / Maker have no country. Set Brand to use the catalog value instead.")
+        } else {
+            DetailLabeledRow(label: "Country / Origin", value: fromCatalog)
+                .help("From Brand / Maker. Clear Brand and Maker to enter a free-text origin on this pot.")
+        }
     }
 
     private func makerTypeTitle(forMakerID makerID: UUID?) -> String {
@@ -225,18 +242,22 @@ struct PotDetailView: View {
             if isEditing, let binding = draftBinding {
                 DetailEditableTextRow(label: "Material", text: binding.material)
                 DetailEditableTextRow(label: "Glaze", text: binding.glaze)
+                potColourPicker(binding: binding.color)
                 DetailEditableTextRow(label: "Shape", text: binding.shape)
                 dimensionEditRow(title: "Length", dimension: .potLength, value: binding.lengthMillimetres)
                 dimensionEditRow(title: "Width", dimension: .potWidth, value: binding.widthMillimetres)
                 dimensionEditRow(title: "Height", dimension: .potHeight, value: binding.heightMillimetres)
                 dimensionEditRow(title: "Diameter", dimension: .potDiameter, value: binding.diameterMillimetres)
                 DetailEditableTextRow(label: "Condition", text: binding.condition)
+                frostResistancePicker(binding: binding.frostResistance)
             } else {
                 DetailLabeledRow(label: "Material", value: pot.material)
                 DetailLabeledRow(label: "Glaze", value: pot.glaze)
+                DetailLabeledRow(label: "Pot Colour", value: pot.color)
                 DetailLabeledRow(label: "Shape", value: pot.shape)
                 DetailLabeledRow(label: "Dimensions", value: dimensionsSummary(pot))
                 DetailLabeledRow(label: "Condition", value: pot.condition)
+                DetailLabeledRow(label: "Frost resistance", value: pot.frostResistance.title)
             }
         }
     }
@@ -289,6 +310,47 @@ struct PotDetailView: View {
             .font(FaloCardTypography.fieldValue)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    @ViewBuilder
+    private func potColourPicker(binding: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+            Text("Pot Colour")
+                .font(FaloCardTypography.fieldLabel)
+                .foregroundStyle(.secondary)
+            Picker("Pot Colour", selection: binding) {
+                Text("Select Pot Colour").tag("")
+                ForEach(PotColorPalette.pickerOptions(includingCurrent: binding.wrappedValue), id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .font(FaloCardTypography.fieldValue)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pot Colour")
+    }
+
+    @ViewBuilder
+    private func frostResistancePicker(binding: Binding<PotFrostResistance>) -> some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+            Text("Frost resistance")
+                .font(FaloCardTypography.fieldLabel)
+                .foregroundStyle(.secondary)
+            Picker("Frost resistance", selection: binding) {
+                ForEach(PotFrostResistance.allCases) { value in
+                    Text(value.title).tag(value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .font(FaloCardTypography.fieldValue)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Frost resistance")
     }
 
     @ViewBuilder
@@ -353,6 +415,14 @@ struct PotDetailView: View {
                         set: { binding.purchasePrice.wrappedValue = CurrencyFormatting.parseAmount($0) }
                     )
                 )
+                DetailEditableTextRow(
+                    label: "Current Value (\(appSettings.currency.code))",
+                    text: Binding(
+                        get: { CurrencyFormatting.editableNumericString(binding.currentValue.wrappedValue) },
+                        set: { binding.currentValue.wrappedValue = CurrencyFormatting.parseAmount($0) }
+                    ),
+                    help: "Optional. When empty, Economy uses Purchase Price as current value."
+                )
                 DetailEditableTextRow(label: "Seller", text: binding.purchaseSellerName)
                 DetailEditableTextRow(label: "Purchase Notes", text: binding.purchaseNotes)
             } else {
@@ -360,6 +430,10 @@ struct PotDetailView: View {
                 DetailLabeledRow(
                     label: "Purchase Price",
                     value: CurrencyFormatting.string(pot.purchasePrice, currency: appSettings.currency, empty: "")
+                )
+                DetailLabeledRow(
+                    label: "Current Value",
+                    value: CurrencyFormatting.string(pot.currentValue, currency: appSettings.currency, empty: "")
                 )
                 DetailLabeledRow(label: "Seller", value: pot.purchaseSellerName)
                 DetailLabeledRow(label: "Purchase Notes", value: pot.purchaseNotes)

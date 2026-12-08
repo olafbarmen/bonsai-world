@@ -137,7 +137,7 @@ struct PotSection: View {
                 placeholder: "Select Pot Type",
                 options: potTypes
             )
-            DetailEditableTextRow(label: "Color", text: $potColor)
+            potColorPicker
             dimensionsBlock(
                 length: potLengthMillimetresBinding,
                 width: potWidthMillimetresBinding,
@@ -154,7 +154,7 @@ struct PotSection: View {
                     : typeName
             )
             DetailLabeledRow(
-                label: "Color",
+                label: "Pot Colour",
                 value: potColor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? FaloDisplayValue.empty
                     : potColor
@@ -167,6 +167,26 @@ struct PotSection: View {
                 editable: false
             )
         }
+    }
+
+    private var potColorPicker: some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+            Text("Pot Colour")
+                .font(FaloCardTypography.fieldLabel)
+                .foregroundStyle(.secondary)
+            Picker("Pot Colour", selection: $potColor) {
+                Text("Select Pot Colour").tag("")
+                ForEach(PotColorPalette.pickerOptions(includingCurrent: potColor), id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .font(FaloCardTypography.fieldValue)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pot Colour")
     }
 
     private func sectionCaption(_ title: String) -> some View {

@@ -50,6 +50,10 @@ protocol TreeRepository: AnyObject {
 
     /// Removes the tree with the given id. Fails if unknown.
     func deleteTree(id: UUID) throws
+
+    /// CloudKit batch merge — one disk write. Preserves each remote ``Tree/modifiedDate``.
+    /// Skips upserts that are not strictly newer than the local row.
+    func applyCloudKitBatch(upserts: [Tree], deleteIDs: [UUID]) throws
 }
 
 // MARK: - Collection
@@ -286,6 +290,63 @@ protocol PotRepository: AnyObject {
     /// Removes the pot with the given id. Fails if unknown. Reserved for
     /// mistaken / duplicate records — never for Sold, Broken, or Retired pots.
     func deletePot(id: UUID) throws
+}
+
+// MARK: - Display Tables
+
+enum DisplayTableRepositoryError: Error, LocalizedError, Sendable {
+    case notFound(UUID)
+    case invalidTable(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notFound(let id):
+            return "Table not found (\(id.uuidString))."
+        case .invalidTable(let detail):
+            return detail
+        }
+    }
+}
+
+@MainActor
+protocol DisplayTableRepository: AnyObject {
+    func getAllDisplayTables() -> [DisplayTable]
+    func getDisplayTable(id: UUID) -> DisplayTable?
+    @discardableResult
+    func createDisplayTable(_ table: DisplayTable) throws -> DisplayTable
+    @discardableResult
+    func updateDisplayTable(_ table: DisplayTable) throws -> DisplayTable
+    func deleteDisplayTable(id: UUID) throws
+}
+
+// MARK: - Tree Projects
+
+enum TreeProjectRepositoryError: Error, LocalizedError, Sendable {
+    case notFound(UUID)
+    case duplicateID(UUID)
+    case invalidProject(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notFound(let id):
+            return "Project not found (\(id.uuidString))."
+        case .duplicateID(let id):
+            return "Project already exists (\(id.uuidString))."
+        case .invalidProject(let detail):
+            return detail
+        }
+    }
+}
+
+@MainActor
+protocol TreeProjectRepository: AnyObject {
+    func getAllProjects() -> [TreeProject]
+    func getProject(id: UUID) -> TreeProject?
+    @discardableResult
+    func createProject(_ project: TreeProject) throws -> TreeProject
+    @discardableResult
+    func updateProject(_ project: TreeProject) throws -> TreeProject
+    func deleteProject(id: UUID) throws
 }
 
 // MARK: - Yamadori

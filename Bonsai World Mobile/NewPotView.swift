@@ -18,11 +18,15 @@ struct NewPotView: View {
     @State private var brandID: UUID?
     @State private var makerID: UUID?
     @State private var material = ""
+    @State private var color = ""
     @State private var shape = ""
+    @State private var frostResistance: PotFrostResistance = .unknown
     @State private var notes = ""
 
     private var potTypes: [PotType] {
-        PotTypePreviewData.all.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }
+        PotTypePreviewData.all.filter(\.isActive).sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     private var makersForSelectedBrand: [PotMaker] {
@@ -80,10 +84,23 @@ struct NewPotView: View {
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Material")
+                    Picker("Pot Colour", selection: $color) {
+                        Text("Select Pot Colour").tag("")
+                        ForEach(PotColorPalette.pickerOptions(includingCurrent: color), id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    .accessibilityLabel("Pot Colour")
                     TextField("Shape", text: $shape)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Shape")
+                    Picker("Frost resistance", selection: $frostResistance) {
+                        ForEach(PotFrostResistance.allCases) { value in
+                            Text(value.title).tag(value)
+                        }
+                    }
+                    .accessibilityLabel("Frost resistance")
                     TextField("Notes", text: $notes, axis: .vertical)
                         .lineLimit(2...4)
                         .font(FaloTypography.caption)
@@ -123,7 +140,9 @@ struct NewPotView: View {
             brandID: brandID,
             makerID: makerID,
             material: material,
+            color: color,
             shape: shape,
+            frostResistance: frostResistance,
             notes: notes
         ) else { return }
         onCreated(pot.id)

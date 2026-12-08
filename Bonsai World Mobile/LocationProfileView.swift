@@ -74,6 +74,16 @@ struct LocationProfileView: View {
                 }
             }
 
+            Section("Environment") {
+                profileRow(label: "Setting", value: location.environment.setting?.title ?? "Not set")
+                profileRow(label: "Humidity", value: location.environment.humidity?.title ?? "Not set")
+                profileRow(label: "Shade Level", value: location.environment.shadeLevel?.title ?? "Not set")
+                profileRow(label: "Wind Exposure", value: location.environment.windExposure?.title ?? "Not set")
+                profileRow(label: "Rain Exposure", value: location.environment.rainExposure?.title ?? "Not set")
+                profileRow(label: "Air Flow", value: location.environment.airFlow?.title ?? "Not set")
+                profileRow(label: "Winter Protection", value: location.environment.winterProtection?.title ?? "Not set")
+            }
+
             Section("Map") {
                 if let latitude = location.latitude, let longitude = location.longitude {
                     LocationProfileMapPin(
@@ -95,7 +105,9 @@ struct LocationProfileView: View {
                         .listRowBackground(BonsaiWorldColors.surface)
                 }
 
-                NavigationLink(value: MobileRoute.editLocation(location.id)) {
+                NavigationLink {
+                    EditLocationView(locationID: location.id)
+                } label: {
                     Text("Edit Map")
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.accent)
@@ -123,7 +135,9 @@ struct LocationProfileView: View {
                     .accessibilityHint("Adds a tree at this location")
                 } else {
                     ForEach(treesHere) { tree in
-                        NavigationLink(value: MobileRoute.tree(tree.id)) {
+                        NavigationLink {
+                            TreeProfileView(treeID: tree.id)
+                        } label: {
                             locationTreeRow(tree)
                         }
                         .listRowBackground(BonsaiWorldColors.surface)
@@ -150,7 +164,9 @@ struct LocationProfileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: MobileRoute.editLocation(location.id)) {
+                NavigationLink {
+                    EditLocationView(locationID: location.id)
+                } label: {
                     Text("Edit")
                 }
                 .accessibilityLabel("Edit Location")

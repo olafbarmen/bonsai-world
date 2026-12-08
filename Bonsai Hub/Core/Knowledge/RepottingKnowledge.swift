@@ -806,6 +806,23 @@ enum RepottingKnowledge {
                 callouts: []
             ),
             RepottingKnowledgeSection(
+                id: "sources",
+                heading: "Sources and limits",
+                paragraphs: [
+                    "Royal Horticultural Society, “Bonsai: Growing Miniature Trees” — https://www.rhs.org.uk/plants/types/trees/bonsai. Its repotting timing reflects UK conditions and should not be treated as a global calendar.",
+                    "Arnold Arboretum of Harvard University, “Bonsai & Penjing Collection Care” — https://arboretum.harvard.edu/plants/bonsai-penjing-collection-care/. This describes procedures used for a particular public collection in Massachusetts; its dates, soil mixes and root-pruning approach are examples, not universal prescriptions.",
+                    "These references support the chapter’s general decision principles. Species, climate, root condition, vigour, substrate and the tree’s history determine timing and how much root work is appropriate. Bonsai World presents the material in original wording and does not prescribe a universal root-removal percentage. Reviewed 16 November 2026."
+                ],
+                bullets: [],
+                callouts: [
+                    RepottingKnowledgeCallout(
+                        id: "sources-limit",
+                        title: "Timing follows the tree",
+                        body: "Use local, species-specific signs of readiness. A calendar date or a general percentage cannot decide how much root work is safe."
+                    )
+                ]
+            ),
+            RepottingKnowledgeSection(
                 id: "philosophy",
                 heading: "Bonsai World philosophy",
                 paragraphs: [

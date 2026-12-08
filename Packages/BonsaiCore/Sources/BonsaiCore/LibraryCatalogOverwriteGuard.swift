@@ -35,6 +35,7 @@ public enum LibraryCatalogOverwriteGuard: Sendable {
         "Database/PotBrandsAndMakers.json",
         "Database/Collections.json",
         "Database/Gardens.json",
+        "Database/Projects.json",
         "Images/Catalog.json",
         "Database/CatalogSyncStamp.json",
         "Database/TreesCatalog.zip",
@@ -110,6 +111,8 @@ public enum LibraryCatalogOverwriteGuard: Sendable {
             return arrayCount(obj, key: "collections")
         case "Database/Gardens.json":
             return arrayCount(obj, key: "gardens")
+        case "Database/Projects.json":
+            return arrayCount(obj, key: "projects")
         case "Images/Catalog.json":
             if let arr = obj as? [Any] { return arr.count }
             return arrayCount(obj, key: "assets")

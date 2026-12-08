@@ -42,7 +42,7 @@ struct FaloStatCard: View {
         HStack(alignment: .center, spacing: FaloSpacing.medium) {
             Image(systemName: systemImage)
                 .font(.system(size: CompactMetric.icon, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
+                .symbolRenderingMode(systemImage == "shippingbox" ? .monochrome : .hierarchical)
                 .foregroundStyle(BonsaiWorldColors.accent)
                 .frame(width: CompactMetric.well, height: CompactMetric.well)
                 .background {

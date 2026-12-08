@@ -29,6 +29,10 @@ final class TreeService {
     private let photoIndex: TreePhotoIndexStore?
     private let bonsaiNameSequences: BonsaiNameSequenceStore?
 
+    /// P1 CloudKit applier — set after library launch. Nil means local-only.
+    weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
+
     /// Observable snapshot of all trees. Refreshed after every mutating call.
     private(set) var trees: [Tree]
 
@@ -493,6 +497,7 @@ final class TreeService {
         )
         _ = try? collectionRepository.createCollection(collection)
         refreshCollections()
+        noteCollectionCloudKitChange(id: collection.id)
         return collection
     }
 
@@ -516,8 +521,10 @@ final class TreeService {
         collection.description = description.trimmingCharacters(in: .whitespacesAndNewlines)
         collection.color = color
         collection.icon = icon
+        collection.modifiedDate = .now
         let updated = try collectionRepository.updateCollection(collection)
         refreshCollections()
+        noteCollectionCloudKitChange(id: updated.id)
         return updated
     }
 
@@ -532,16 +539,20 @@ final class TreeService {
         clearCarePolicyCollection(id)
         try collectionRepository.deleteCollection(id: id)
         refreshCollections()
+        noteCollectionCloudKitChange(id: id, deleted: true)
     }
 
     /// Writes a collection back after Undo, including care-policy links on its trees.
-    func restoreCollection(_ collection: Collection) throws {
+    func restoreCollection(_ restored: Collection) throws {
+        var collection = restored
+        collection.modifiedDate = .now
         if collectionRepository.getCollection(id: collection.id) != nil {
             _ = try collectionRepository.updateCollection(collection)
         } else {
             _ = try collectionRepository.createCollection(collection)
         }
         refreshCollections()
+        noteCollectionCloudKitChange(id: collection.id)
         if collection.isCarePolicyCollection {
             try assignCarePolicyToMembers(collectionID: collection.id)
         } else {
@@ -569,16 +580,18 @@ final class TreeService {
         }
 
         collection.name = trimmedName
-        collection.description = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        collection.description = draft.collectionDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         collection.color = draft.color
         collection.icon = draft.icon
         collection.isCarePolicyCollection = willBeCarePolicy
         collection.wateringMode = draft.wateringMode
         collection.autoTimesPerDay = TreeWateringPolicyResolver.clampedTimes(draft.autoTimesPerDay)
         collection.heatWatchEnabled = draft.heatWatchEnabled
+        collection.modifiedDate = .now
 
         let updated = try collectionRepository.updateCollection(collection)
         refreshCollections()
+        noteCollectionCloudKitChange(id: updated.id)
 
         if updated.isCarePolicyCollection {
             try assignCarePolicyToMembers(collectionID: updated.id)
@@ -625,7 +638,8 @@ final class TreeService {
         }
 
         let now = Date.now
-        let tree = Tree(
+        let winterID = draft.placementStrategy.offersWinterPlace ? draft.winterLocationID : nil
+        var tree = Tree(
             botanicalName: draft.botanicalName,
             nickname: draft.nickname.trimmingCharacters(in: .whitespacesAndNewlines),
             bonsaiName: draft.bonsaiName,
@@ -637,9 +651,10 @@ final class TreeService {
             treeStageID: draft.treeStageID,
             locationID: locationID,
             homeLocationID: locationID,
-            winterLocationID: nil,
+            winterLocationID: winterID,
             soilMixID: draft.soilMixID,
             potTypeID: draft.potTypeID,
+            potColor: draft.potColor.trimmingCharacters(in: .whitespacesAndNewlines),
             lightConditionID: draft.lightConditionID,
             propagation: draft.propagation,
             acquisitionDate: draft.acquisitionDate,
@@ -649,28 +664,50 @@ final class TreeService {
             acquisitionNotes: draft.acquisitionNotes.trimmingCharacters(in: .whitespacesAndNewlines),
             lastRepottedDate: draft.lastRepottedDate,
             repottingIntervalYears: draft.repottingIntervalYears,
+            placementStrategy: draft.placementStrategy,
+            seasonPlacement: draft.seasonPlacement,
             createdDate: now,
             modifiedDate: now
         )
+        tree.syncStandingLocationFromPlacement()
 
         return try createTree(tree, joiningCollectionIDs: joiningCollectionIDs)
     }
 
     @discardableResult
-    func createTree(_ tree: Tree, joiningCollectionIDs: Set<UUID> = []) throws -> Tree {
-        guard tree.genusID != nil, tree.speciesID != nil else {
-            throw TreeServiceError.genusAndSpeciesRequired
+    func createTree(
+        _ tree: Tree,
+        joiningCollectionIDs: Set<UUID> = [],
+        syncOrigin: LibrarySyncOrigin = .local
+    ) throws -> Tree {
+        if syncOrigin == .local {
+            guard tree.genusID != nil, tree.speciesID != nil else {
+                throw TreeServiceError.genusAndSpeciesRequired
+            }
+            let trimmedName = tree.bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedName.isEmpty else {
+                throw TreeServiceError.bonsaiNameRequired
+            }
+            if isBonsaiNameInUse(trimmedName, excluding: tree.id) {
+                throw TreeServiceError.bonsaiNameAlreadyUsed
+            }
+            var tree = tree
+            tree.bonsaiName = trimmedName
+            let created = try repository.createTree(tree)
+            photoIndex?.saveBinding(
+                treeID: created.id,
+                primaryImageID: created.primaryImageID,
+                imageIDs: created.imageIDs
+            )
+            bonsaiNameSequences?.noteTree(created)
+            if !joiningCollectionIDs.isEmpty {
+                try setCollectionMembership(treeID: created.id, collectionIDs: joiningCollectionIDs)
+            }
+            reload()
+            refreshCollections()
+            cloudSyncApplier?.noteLocalTreeSaved(id: created.id)
+            return created
         }
-        let trimmedName = tree.bonsaiName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else {
-            throw TreeServiceError.bonsaiNameRequired
-        }
-        if isBonsaiNameInUse(trimmedName, excluding: tree.id) {
-            throw TreeServiceError.bonsaiNameAlreadyUsed
-        }
-
-        var tree = tree
-        tree.bonsaiName = trimmedName
 
         let created = try repository.createTree(tree)
         photoIndex?.saveBinding(
@@ -679,17 +716,37 @@ final class TreeService {
             imageIDs: created.imageIDs
         )
         bonsaiNameSequences?.noteTree(created)
-        if !joiningCollectionIDs.isEmpty {
-            try setCollectionMembership(treeID: created.id, collectionIDs: joiningCollectionIDs)
-        }
         reload()
         refreshCollections()
         return created
     }
 
+    /// CloudKit batch merge — one catalog write, preserves remote `modifiedDate`.
+    func applyCloudKitTreeBatch(upserts: [Tree], deleteIDs: [UUID]) throws {
+        guard !upserts.isEmpty || !deleteIDs.isEmpty else { return }
+        try repository.applyCloudKitBatch(upserts: upserts, deleteIDs: deleteIDs)
+        for id in deleteIDs {
+            removeTreeFromAllCollections(treeID: id, syncOrigin: .cloudKit)
+            photoIndex?.removeBinding(treeID: id)
+        }
+        for tree in upserts {
+            photoIndex?.saveBinding(
+                treeID: tree.id,
+                primaryImageID: tree.primaryImageID,
+                imageIDs: tree.imageIDs
+            )
+            bonsaiNameSequences?.noteTree(tree)
+        }
+        reload()
+        refreshCollections()
+        if !deleteIDs.isEmpty {
+            bonsaiNameSequences?.reconcile(with: trees)
+        }
+    }
+
     /// Updates a tree. Rejects any attempt to change Tree ID or permanent identity.
     @discardableResult
-    func updateTree(_ tree: Tree) throws -> Tree {
+    func updateTree(_ tree: Tree, syncOrigin: LibrarySyncOrigin = .local) throws -> Tree {
         guard let existing = repository.getTree(id: tree.id) else {
             throw TreeRepositoryError.notFound(tree.id)
         }
@@ -698,27 +755,35 @@ final class TreeService {
             throw TreeServiceError.treeIdentityLocked
         }
 
-        if Self.permanentIdentityChanged(from: existing, to: tree) {
-            throw TreeServiceError.botanicalIdentityLocked
+        let saved: Tree
+        if syncOrigin == .cloudKit {
+            saved = try repository.updateTree(tree)
+        } else {
+            if Self.permanentIdentityChanged(from: existing, to: tree) {
+                throw TreeServiceError.botanicalIdentityLocked
+            }
+
+            var updated = tree
+            updated.id = existing.id
+            // Permanent identity — never taken from the incoming value.
+            updated.genusID = existing.genusID
+            updated.speciesID = existing.speciesID
+            updated.cultivarID = existing.cultivarID
+            updated.botanicalName = existing.botanicalName
+            updated.bonsaiName = existing.bonsaiName
+            updated.modifiedDate = .now
+
+            saved = try repository.updateTree(updated)
         }
-
-        var updated = tree
-        updated.id = existing.id
-        // Permanent identity — never taken from the incoming value.
-        updated.genusID = existing.genusID
-        updated.speciesID = existing.speciesID
-        updated.cultivarID = existing.cultivarID
-        updated.botanicalName = existing.botanicalName
-        updated.bonsaiName = existing.bonsaiName
-        updated.modifiedDate = .now
-
-        let saved = try repository.updateTree(updated)
         photoIndex?.saveBinding(
             treeID: saved.id,
             primaryImageID: saved.primaryImageID,
             imageIDs: saved.imageIDs
         )
         reload()
+        if syncOrigin == .local {
+            cloudSyncApplier?.noteLocalTreeSaved(id: saved.id)
+        }
         return saved
     }
 
@@ -848,6 +913,7 @@ final class TreeService {
             acquisitionMethodID: source.acquisitionMethodID,
             acquisitionSourceName: source.acquisitionSourceName,
             purchasePrice: source.purchasePrice,
+            currentValue: source.currentValue,
             acquisitionNotes: source.acquisitionNotes,
             lastRepottedDate: source.lastRepottedDate,
             repottingIntervalYears: source.repottingIntervalYears,
@@ -876,13 +942,16 @@ final class TreeService {
     /// Removes the Tree, cleans manual Collection membership, and drops the
     /// photo-index binding. Does not delete gallery image assets, Work history,
     /// Pots, or Tasks — callers orchestrate those unlink / preserve steps.
-    func deleteTree(id: UUID) throws {
+    func deleteTree(id: UUID, syncOrigin: LibrarySyncOrigin = .local) throws {
         try repository.deleteTree(id: id)
-        removeTreeFromAllCollections(treeID: id)
+        removeTreeFromAllCollections(treeID: id, syncOrigin: syncOrigin)
         photoIndex?.removeBinding(treeID: id)
         reload()
         refreshCollections()
         bonsaiNameSequences?.reconcile(with: trees)
+        if syncOrigin == .local {
+            cloudSyncApplier?.noteLocalTreeDeleted(id: id)
+        }
     }
 
     // MARK: - Convenience (session UI)
@@ -1070,6 +1139,8 @@ final class TreeService {
     /// Requires a loaded, non-empty catalog — never run while Images/Catalog is still attaching
     /// (that would wipe every tree gallery).
     func pruneOrphanGalleryImages(isCatalogued: (UUID) -> Bool, catalogIsReady: Bool) {
+        // CloudKit may deliver tree imageIDs before the catalog row; pruning would strip them.
+        guard !LibraryCloudSyncEngine.isEnabled else { return }
         guard catalogIsReady else { return }
         for tree in trees {
             let kept = tree.imageIDs.filter(isCatalogued)
@@ -1181,6 +1252,7 @@ final class TreeService {
             acquisitionMethodID: existing.acquisitionMethodID,
             acquisitionSourceName: existing.acquisitionSourceName,
             purchasePrice: existing.purchasePrice,
+            currentValue: existing.currentValue,
             acquisitionNotes: existing.acquisitionNotes,
             disposalDate: existing.disposalDate,
             disposalMethodID: existing.disposalMethodID,
@@ -1249,6 +1321,7 @@ final class TreeService {
         tree.acquisitionMethodID = draft.acquisitionMethodID
         tree.acquisitionSourceName = draft.acquisitionSourceName
         tree.purchasePrice = draft.purchasePrice
+        tree.currentValue = draft.currentValue
         tree.acquisitionNotes = draft.acquisitionNotes
 
         tree.disposalDate = draft.disposalDate
@@ -1335,8 +1408,10 @@ final class TreeService {
         }
 
         collection.treeIDs.append(treeID)
+        collection.modifiedDate = .now
         _ = try collectionRepository.updateCollection(collection)
         refreshCollections()
+        noteCollectionCloudKitChange(id: collectionID)
 
         if collection.isCarePolicyCollection {
             try setCarePolicyCollectionID(treeID: treeID, collectionID: collectionID)
@@ -1349,8 +1424,10 @@ final class TreeService {
         }
         guard collection.treeIDs.contains(treeID) else { return }
         collection.treeIDs.removeAll { $0 == treeID }
+        collection.modifiedDate = .now
         _ = try collectionRepository.updateCollection(collection)
         refreshCollections()
+        noteCollectionCloudKitChange(id: collectionID)
 
         if let tree = getTree(id: treeID), tree.carePolicyCollectionID == collectionID {
             try setCarePolicyCollectionID(treeID: treeID, collectionID: nil)
@@ -1395,13 +1472,52 @@ final class TreeService {
         reload()
     }
 
-    private func removeTreeFromAllCollections(treeID: UUID) {
+    /// A CloudKit-applied tree delete cleans membership locally without restamping, so the
+    /// originating device's collection record (which carries the same removal) still wins.
+    private func removeTreeFromAllCollections(treeID: UUID, syncOrigin: LibrarySyncOrigin) {
+        var changedIDs: [UUID] = []
         for collection in collections where collection.treeIDs.contains(treeID) {
             var updated = collection
             updated.treeIDs.removeAll { $0 == treeID }
-            _ = try? collectionRepository.updateCollection(updated)
+            if syncOrigin == .local {
+                updated.modifiedDate = .now
+            }
+            if (try? collectionRepository.updateCollection(updated)) != nil {
+                changedIDs.append(updated.id)
+            }
         }
         refreshCollections()
+        guard syncOrigin == .local else { return }
+        for id in changedIDs {
+            noteCollectionCloudKitChange(id: id)
+        }
+    }
+
+    private func noteCollectionCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalCollection(id: id, deleted: deleted)
+    }
+
+    /// Merges Manual Collections + Favorite Trees from CloudKit (last write wins on
+    /// `modifiedDate`). Does not re-enqueue. Other system Smart Collections are never
+    /// touched, and system IDs are never deleted.
+    func applyRemoteCollections(upserts: [Collection], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer { isApplyingCloudKit = false }
+        for id in deletedIDs where !SystemSmartCollections.ids.contains(id) {
+            guard collectionRepository.getCollection(id: id)?.isManual == true else { continue }
+            try? collectionRepository.deleteCollection(id: id)
+        }
+        for remote in upserts where remote.syncsViaCloudKit {
+            if let local = collectionRepository.getCollection(id: remote.id) {
+                guard let merged = Collection.cloudKitMerge(local: local, remote: remote) else { continue }
+                _ = try? collectionRepository.updateCollection(merged)
+            } else {
+                _ = try? collectionRepository.createCollection(remote)
+            }
+        }
+        refreshCollections()
+        ensureSystemSmartCollections()
     }
 
     // MARK: - Permanent identity lock

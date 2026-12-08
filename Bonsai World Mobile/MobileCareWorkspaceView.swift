@@ -350,6 +350,7 @@ struct MobileCareWorkspaceView: View {
                 latitude: garden?.latitude,
                 longitude: garden?.longitude
             )
+            library.refreshWeatherAlertsNotification(using: weather)
         }
     }
 
@@ -961,6 +962,7 @@ struct MobileCareWorkspaceView: View {
                 latitude: garden?.latitude,
                 longitude: garden?.longitude
             )
+            library.refreshWeatherAlertsNotification(using: weather)
         }
     }
 

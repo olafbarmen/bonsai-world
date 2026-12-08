@@ -63,6 +63,9 @@ final class SoilStockService {
     private let taskService: TaskService?
     private let referenceData: ReferenceDataService?
 
+    @ObservationIgnored weak var cloudSyncApplier: MacLibraryCloudSyncApplier?
+    @ObservationIgnored private var isApplyingCloudKit = false
+
     private(set) var items: [SoilStockItem]
     private(set) var preferences: SoilInventoryPreferences
 
@@ -129,6 +132,7 @@ final class SoilStockService {
         try validate(item)
         item = try repository.createItem(item)
         reload()
+        noteCloudKitChange(id: item.id)
         return item
     }
 
@@ -139,12 +143,14 @@ final class SoilStockService {
         try validate(next)
         next = try repository.updateItem(next)
         reload()
+        noteCloudKitChange(id: next.id)
         return next
     }
 
     func deleteItem(id: UUID) throws {
         try repository.deleteItem(id: id)
         reload()
+        noteCloudKitChange(id: id, deleted: true)
     }
 
     func confirmStocktake(
@@ -165,6 +171,7 @@ final class SoilStockService {
         prefs.lastLibraryStocktakeDate = date
         try repository.updatePreferences(prefs)
         reload()
+        noteCloudKitChange(id: itemID)
     }
 
     func confirmStocktakeSession(_ actuals: [UUID: Double], date: Date = .now) throws {
@@ -266,5 +273,33 @@ final class SoilStockService {
         if item.openBagRemainingLiters < 0 { throw SoilStockValidationError.openBagCannotBeNegative }
         if item.minimumStockLiters < 0 { throw SoilStockValidationError.minimumStockCannotBeNegative }
         if !item.grainSize.isValid { throw SoilStockValidationError.invalidGrainSize }
+    }
+
+    /// Merges SoilStockItem from CloudKit (last write wins on `updatedAt`). Does not re-enqueue.
+    func applyRemoteSoilStock(upserts: [SoilStockItem], deletedIDs: [UUID]) {
+        isApplyingCloudKit = true
+        defer {
+            isApplyingCloudKit = false
+            reload()
+        }
+        for id in deletedIDs where repository.getItem(id: id) != nil {
+            try? repository.deleteItem(id: id)
+        }
+        for remote in upserts {
+            if let local = repository.getItem(id: remote.id) {
+                guard remote.updatedAt >= local.updatedAt else { continue }
+                var comparable = remote
+                comparable.updatedAt = local.updatedAt
+                if comparable == local { continue }
+                _ = try? repository.updateItem(remote)
+            } else {
+                _ = try? repository.createItem(remote)
+            }
+        }
+    }
+
+    private func noteCloudKitChange(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        cloudSyncApplier?.noteLocalSoilStock(id: id, deleted: deleted)
     }
 }

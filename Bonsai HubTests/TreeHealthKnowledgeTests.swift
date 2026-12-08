@@ -41,6 +41,19 @@ struct TreeHealthKnowledgeTests {
         #expect(blob.contains("Care → Health"))
         #expect(blob.contains("Thriving, Stable, Needs Attention and Recovering"))
         #expect(blob.contains("This chapter does not prescribe treatments."))
+        let pests = TreeHealthKnowledge.lesson(id: "pests")
+        #expect(pests?.sections.map(\.heading).contains("Aphids — Bladlus") == true)
+        #expect(pests?.sections.map(\.heading).contains("Scale Insects — Skjoldlus") == true)
+        #expect(pests?.sections.map(\.heading).contains("Spider Mites — Spinnmidd") == true)
+        #expect(pests?.sections.map(\.heading).contains("Mealybugs — Ullus") == true)
+        #expect(pests?.sections.map(\.heading).contains("Thrips — Trips") == true)
+        #expect(pests?.sections.map(\.heading).contains("Caterpillars and Chewing Insects — Larver og gnagere") == true)
+        #expect(pests?.sections.flatMap(\.figures).map(\.assetName) == [
+            "pest_aphids", "pest_beech_aphid", "pest_scale_insects", "pest_spider_mites",
+            "pest_mealybugs", "pest_thrips", "pest_caterpillars"
+        ])
+        #expect(blob.contains("Observe first. Identify correctly. Respond proportionately."))
+        #expect(blob.contains("Symptoms alone are not sufficient for a reliable diagnosis."))
         #expect(!blob.localizedCaseInsensitiveContains("imidacloprid"))
         #expect(!blob.localizedCaseInsensitiveContains("spray every"))
         #expect(!blob.localizedCaseInsensitiveContains("botrytis cinerea"))

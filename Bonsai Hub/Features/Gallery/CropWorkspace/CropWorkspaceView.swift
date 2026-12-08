@@ -75,17 +75,10 @@ struct CropWorkspaceView: View {
     private func loadSavedMetadata() {
         let fallback = imageService.legacyPresentationMetadata(for: imageID)?.cropNormalizedRect.cgRect
             ?? CropGeometry.unitBounds
+        let shared = sharedCrop(fallback: fallback)
         var loaded: [CropLivePreviewSurface: CGRect] = [:]
         for surface in CropLivePreviewSurface.allCases {
-            if let exact = imageService.exactPresentationMetadata(for: imageID, context: surface.context) {
-                loaded[surface] = exact.cropNormalizedRect.cgRect
-            } else {
-                let normalized = CropGeometry.normalizedAspect(
-                    visualAspect: surface.visualAspectRatio,
-                    imageSize: imagePixelSize
-                )
-                loaded[surface] = CropGeometry.matchingAspect(fallback, aspectRatio: normalized)
-            }
+            loaded[surface] = shared
         }
         suppressDirty = true
         crops = loaded
@@ -280,10 +273,35 @@ struct CropWorkspaceView: View {
         hasUnsavedChanges = true
     }
 
+    /// One crop for every frame. Gallery Card is the saved crop when the frames used to differ.
+    private func sharedCrop(fallback: CGRect) -> CGRect {
+        if let gallery = imageService.exactPresentationMetadata(for: imageID, context: .galleryCard) {
+            return gallery.cropNormalizedRect.cgRect
+        }
+        if let any = CropLivePreviewSurface.allCases.compactMap({ surface in
+            imageService.exactPresentationMetadata(for: imageID, context: surface.context)
+        }).first {
+            return any.cropNormalizedRect.cgRect
+        }
+        let normalized = CropGeometry.normalizedAspect(
+            visualAspect: CropLivePreviewSurface.galleryCard.visualAspectRatio,
+            imageSize: imagePixelSize
+        )
+        return CropGeometry.matchingAspect(fallback, aspectRatio: normalized)
+    }
+
+    private func applySharedCrop(_ rect: CGRect) {
+        var next = crops
+        for surface in CropLivePreviewSurface.allCases {
+            next[surface] = rect
+        }
+        crops = next
+    }
+
     private var selectedCropBinding: Binding<CGRect> {
         Binding(
             get: { crops[selectedPreview, default: CropGeometry.unitBounds] },
-            set: { crops[selectedPreview] = $0 }
+            set: { applySharedCrop($0) }
         )
     }
 

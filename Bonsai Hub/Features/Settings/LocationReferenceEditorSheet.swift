@@ -126,6 +126,7 @@ struct LocationReferenceEditorSheet: View {
             }
         }
         .frame(minWidth: 480, minHeight: 560)
+        .saveWhenLibraryCloses { save() }
     }
 
     private var gardenSiblingLocations: [LocationReference] {
