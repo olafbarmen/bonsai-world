@@ -46,14 +46,22 @@ extension View {
     /// Do not wrap in `ignoresSafeArea(.top)` — that asserts with `GeometryReader` (Dashboard).
     func bonsaiWorkspaceNavigationTitle(
         _ title: String,
+        helpMessage: String? = nil,
         onBack: (() -> Void)? = nil
     ) -> some View {
-        modifier(BonsaiWorkspaceNavigationTitleModifier(title: title, onBack: onBack))
+        modifier(
+            BonsaiWorkspaceNavigationTitleModifier(
+                title: title,
+                helpMessage: helpMessage,
+                onBack: onBack
+            )
+        )
     }
 }
 
 private struct BonsaiWorkspaceNavigationTitleModifier: ViewModifier {
     let title: String
+    var helpMessage: String? = nil
     var onBack: (() -> Void)? = nil
     @Environment(\.faloShellProvidesLeadingInset) private var shellProvidesLeadingInset
 
@@ -86,17 +94,22 @@ private struct BonsaiWorkspaceNavigationTitleModifier: ViewModifier {
                 .accessibilityLabel("Back")
             }
 
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // When the shell already insets the page, keep a small leading pad so
-                // list-column titles (Pots / Inventory) are not clipped at the sidebar edge.
-                .padding(.leading, leadingInset)
-                .padding(.trailing, trailingInset)
-                .padding(.top, onBack == nil ? FaloSpacing.small : 0)
-                .padding(.bottom, FaloSpacing.medium)
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .center, spacing: FaloSpacing.small) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                if let helpMessage {
+                    ContextualHelpButton(title: title, message: helpMessage)
+                }
+            }
+            // When the shell already insets the page, keep a small leading pad so
+            // list-column titles (Pots / Inventory) are not clipped at the sidebar edge.
+            .padding(.leading, leadingInset)
+            .padding(.trailing, trailingInset)
+            .padding(.top, onBack == nil ? FaloSpacing.small : 0)
+            .padding(.bottom, FaloSpacing.medium)
 
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

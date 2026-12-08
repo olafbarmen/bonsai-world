@@ -2,11 +2,16 @@
 //  MobileContextualHelpButton.swift
 //  Bonsai World
 //
-//  Compact “?” help — short explanation on demand (Part 1.4).
-//  Keeps pages focused; lengthy intro text lives behind this control.
+//  One Help glyph everywhere: questionmark.circle alone — no toolbar chrome,
+//  no capsule, not inside another button.
 //
 
 import SwiftUI
+
+enum MobileHelpGlyph {
+    static let systemName = "questionmark.circle"
+    static let font: Font = .system(size: 22, weight: .regular)
+}
 
 struct MobileContextualHelpButton: View {
     let title: String
@@ -18,13 +23,13 @@ struct MobileContextualHelpButton: View {
         Button {
             isPresented = true
         } label: {
-            Image(systemName: "questionmark.circle")
-                .font(.body.weight(.medium))
+            Image(systemName: MobileHelpGlyph.systemName)
+                .font(MobileHelpGlyph.font)
                 .foregroundStyle(BonsaiWorldColors.accent)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderless)
         .accessibilityLabel("Help")
         .accessibilityHint(title)
         .sheet(isPresented: $isPresented) {

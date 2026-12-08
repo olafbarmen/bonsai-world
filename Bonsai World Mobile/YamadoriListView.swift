@@ -69,12 +69,18 @@ struct YamadoriListView: View {
             MobileYamadoriTabMemory.selected = newValue
         }
         .toolbar {
-            if selectedTab == .yamadories {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("New Yamadori") {
-                        isShowingNew = true
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: FaloSpacing.small) {
+                    MobileContextualHelpButton(
+                        title: "Yamadori",
+                        message: "Trips and finds. Open a trip for its finds, or a find for the tree material. New Yamadori starts a trip."
+                    )
+                    if selectedTab == .yamadories {
+                        Button("New Yamadori") {
+                            isShowingNew = true
+                        }
+                        .accessibilityLabel("New Yamadori")
                     }
-                    .accessibilityLabel("New Yamadori")
                 }
             }
         }

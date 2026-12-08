@@ -44,6 +44,7 @@ struct NurseryPropagationWorkspaceView: View {
         .faloWorkspaceCanvas()
         .bonsaiWorkspaceNavigationTitle(
             kind.title,
+            helpMessage: "Cuttings and air layers in progress. Open a project for stage and notes. Context Tools has New, Advance, Transfer to Tree, and Mark Failed.",
             onBack: appState.openedNurseryProjectID == nil ? nil : { appState.showCurrentList() }
         )
         .sheet(isPresented: $isCreatePresented) {

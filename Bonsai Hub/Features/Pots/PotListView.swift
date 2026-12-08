@@ -109,7 +109,10 @@ struct PotListView: View {
                 .padding(.bottom, FaloSpacing.medium)
             }
         }
-        .bonsaiWorkspaceNavigationTitle("Pots")
+        .bonsaiWorkspaceNavigationTitle(
+            "Pots",
+            helpMessage: "Inventory pots. Open a pot for size, brand, and the tree using it. Context Tools has New Pot and Edit."
+        )
         .onAppear { reconcileSelection() }
         .onChange(of: filter) { _, _ in reconcileSelection() }
         .onChange(of: potService.pots.map(\.id)) { _, _ in reconcileSelection() }

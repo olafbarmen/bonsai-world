@@ -58,5 +58,13 @@ struct MobileLibraryView: View {
         .background(BonsaiWorldColors.canvas)
         .navigationTitle("Library")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                MobileContextualHelpButton(
+                    title: "Library",
+                    message: "Images, BonsAI, the handbook, Care Calendar, Species Library, Fertilizer Guides, and Seed Stratification. Open a row to go there."
+                )
+            }
+        }
     }
 }

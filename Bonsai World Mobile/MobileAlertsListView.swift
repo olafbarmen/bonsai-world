@@ -192,6 +192,14 @@ struct MobileAlertsListView: View {
         .background(BonsaiWorldColors.canvas)
         .navigationTitle("Alerts")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                MobileContextualHelpButton(
+                    title: "Alerts",
+                    message: "Overdue work, trees that need attention, and weather risks. Open a row to go to Tasks, a tree, or Care."
+                )
+            }
+        }
         .task {
             let garden = library.defaultGarden
             await weather.refreshIfNeeded(

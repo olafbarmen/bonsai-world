@@ -59,10 +59,16 @@ struct InventoryListView: View {
                     .accessibilityLabel("Low only")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New Item") {
-                    isShowingNew = true
+                HStack(spacing: FaloSpacing.small) {
+                    MobileContextualHelpButton(
+                        title: initialKind?.title ?? "Inventory",
+                        message: "Supplies on hand. Open an item for quantity and notes. Low only shows items that need restocking."
+                    )
+                    Button("New Item") {
+                        isShowingNew = true
+                    }
+                    .accessibilityLabel("New Item")
                 }
-                .accessibilityLabel("New Item")
             }
         }
         .onAppear {

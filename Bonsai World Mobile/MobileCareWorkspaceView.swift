@@ -38,6 +38,20 @@ enum MobileCarePage: String, CaseIterable, Identifiable, Hashable, Sendable {
     ]
 
     var isPrimary: Bool { Self.primaryPickerCases.contains(self) }
+
+    /// Same copy as Mac Care Help.
+    var helpMessage: String {
+        switch self {
+        case .watering: CarePageHelp.watering
+        case .fertilizing: CarePageHelp.fertilizing
+        case .placement: CarePageHelp.placement
+        case .winter: CarePageHelp.winter
+        case .spring: CarePageHelp.spring
+        case .repotting: CarePageHelp.repotting
+        case .health: CarePageHelp.health
+        case .seasonal: CarePageHelp.seasonal
+        }
+    }
 }
 
 /// Care front. Four boxes across, then the chosen page's list underneath.
@@ -80,6 +94,16 @@ struct MobileCareFrontView: View {
         .background(BonsaiWorldColors.canvas)
         .navigationTitle("Care")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if selected == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MobileContextualHelpButton(
+                        title: "Care",
+                        message: "Care pages for watering, fertilizing, placement, winter, spring, repotting, health, and seasonal work. Open a page to see due tasks and register work."
+                    )
+                }
+            }
+        }
     }
 
     private func careBox(_ page: MobileCarePage, index: Int) -> some View {
@@ -207,6 +231,11 @@ struct MobileCareWorkspaceView: View {
         }
         .background(BonsaiWorldColors.canvas)
         .modifier(CarePageNavigationTitle(isShown: showsPagePicker))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                MobileContextualHelpButton(title: page.title, message: page.helpMessage)
+            }
+        }
         .sheet(item: $workSheet) { request in
             AddWorkLogView(
                 treeID: request.treeID,

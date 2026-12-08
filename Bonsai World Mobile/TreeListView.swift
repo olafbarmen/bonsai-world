@@ -227,6 +227,10 @@ struct TreeListView: View {
                 .font(FaloTypography.greeting)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             Spacer(minLength: FaloSpacing.small)
+            MobileContextualHelpButton(
+                title: "My Trees",
+                message: "Your trees live here. Open a tree for Overview, photos, care and history. Use Edit to change details."
+            )
             Button {
                 isShowingNewTree = true
             } label: {
@@ -485,23 +489,23 @@ struct TreeListCard: View {
         HStack(alignment: .center, spacing: FaloSpacing.small) {
             MobileTreeImage(tree: tree, style: .treeList)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(rowTitle)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(FaloTypography.body.weight(.semibold))
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 0) {
                     if let secondaryLine {
                         Text(secondaryLine)
-                            .font(.system(size: 11))
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                             .lineLimit(1)
                     }
 
                     if showsBotanical {
                         Text(botanical)
-                            .font(.system(size: 11))
+                            .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textSecondary)
                             .lineLimit(1)
                     }
@@ -522,7 +526,7 @@ struct TreeListCard: View {
                                     .lineLimit(1)
                             }
                         }
-                        .font(.system(size: 11))
+                        .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textTertiary)
                     }
 
@@ -531,7 +535,7 @@ struct TreeListCard: View {
                         Text(repotLine)
                             .lineLimit(1)
                     }
-                    .font(.system(size: 11))
+                    .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textTertiary)
                 }
                 .padding(.trailing, statusColumnWidth + FaloSpacing.small)
@@ -579,7 +583,7 @@ struct TreeListCard: View {
                 .foregroundStyle(BonsaiWorldColors.accent)
             }
         }
-        .font(.system(size: 11, weight: .semibold))
+        .font(FaloTypography.caption.weight(.semibold))
     }
 
     private var healthColor: Color {

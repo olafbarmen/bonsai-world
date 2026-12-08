@@ -32,7 +32,10 @@ struct ProjectsWorkspaceView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .faloWorkspaceCanvas()
-        .bonsaiWorkspaceNavigationTitle("Projects")
+        .bonsaiWorkspaceNavigationTitle(
+            "Projects",
+            helpMessage: "Tree projects in progress. Open a project for steps, photos, and linked trees. Context Tools has New Project."
+        )
         .sheet(isPresented: $isPresentingNew) {
             NewTreeProjectSheet { draft in
                 do {

@@ -434,7 +434,7 @@ struct TreeProfileView: View {
 
                 VStack(alignment: .leading, spacing: FaloSpacing.small) {
                     Text(FaloDisplayValue.text(tree.bonsaiName, empty: "Untitled Tree"))
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(FaloTypography.pageTitle.weight(.semibold))
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
@@ -1536,7 +1536,7 @@ struct TreeProfileView: View {
 
     private func profileSectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 22, weight: .semibold))
+            .font(FaloTypography.sectionHeading)
             .foregroundStyle(BonsaiWorldColors.textPrimary)
             .textCase(nil)
     }

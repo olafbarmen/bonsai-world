@@ -64,7 +64,10 @@ struct TasksWorkspaceView: View {
             }
         }
         .faloWorkspaceCanvas()
-        .bonsaiWorkspaceNavigationTitle("Tasks")
+        .bonsaiWorkspaceNavigationTitle(
+            "Tasks",
+            helpMessage: "Due and planned work for your trees. Complete, postpone, or open the tree. Context Tools has New Task and Manage Schedules."
+        )
         .onAppear {
             consumeWantsNewTask()
             consumeWantsManageSchedules()

@@ -48,7 +48,10 @@ struct GardensWorkspaceView: View {
                 .faloWarmContentList()
             }
         }
-        .bonsaiWorkspaceNavigationTitle("Gardens")
+        .bonsaiWorkspaceNavigationTitle(
+            "Gardens",
+            helpMessage: "Gardens are the properties where your trees live. Open a garden for its locations and notes. Context Tools has New Garden."
+        )
         .navigationSplitViewColumnWidth(min: 220, ideal: 300)
         .onAppear { ensureDefaultSelection() }
         .onChange(of: appState.selectedSection) { _, section in

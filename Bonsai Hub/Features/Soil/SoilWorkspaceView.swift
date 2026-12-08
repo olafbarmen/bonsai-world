@@ -48,7 +48,10 @@ struct SoilWorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .bonsaiWorkspaceNavigationTitle("Soil")
+        .bonsaiWorkspaceNavigationTitle(
+            "Soil",
+            helpMessage: "Soil stock and mixes. Switch Stock / Mixes in the list. Context Tools has New Soil Mix and stock actions."
+        )
         .onChange(of: selectedTab) { _, tab in
             switch tab {
             case .stock:

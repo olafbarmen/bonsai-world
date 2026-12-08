@@ -30,7 +30,10 @@ struct CareWorkspaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .faloWorkspaceCanvas()
-        .bonsaiWorkspaceNavigationTitle("Care")
+        .bonsaiWorkspaceNavigationTitle(
+            "Care",
+            helpMessage: "Care pages for watering, fertilizing, placement, winter, spring, repotting, health, and seasonal work. Each page also has Help for that page’s buttons and lists."
+        )
     }
 
     private var carePagePicker: some View {

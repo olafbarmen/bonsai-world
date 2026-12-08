@@ -50,6 +50,7 @@ struct SeedWorkspaceView: View {
         .faloWorkspaceCanvas()
         .bonsaiWorkspaceNavigationTitle(
             "Seeds",
+            helpMessage: "Seed batches and stages. Open a batch for process, photos and notes. Context Tools has New Seed Batch and stage actions.",
             onBack: appState.openedSeedBatchID == nil ? nil : { appState.showCurrentList() }
         )
         .sheet(isPresented: $isCreatePresented) {

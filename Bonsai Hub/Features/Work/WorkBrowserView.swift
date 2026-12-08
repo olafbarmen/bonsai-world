@@ -74,7 +74,10 @@ struct WorkBrowserView: View {
             }
         }
         .faloWorkspaceCanvas()
-        .bonsaiWorkspaceNavigationTitle("Work")
+        .bonsaiWorkspaceNavigationTitle(
+            "Work",
+            helpMessage: "Work Types are reference. To log completed care or styling, open a tree in My Trees, then Context Tools → Add Work."
+        )
         .navigationSplitViewColumnWidth(min: 280, ideal: 360, max: 480)
         .sheet(isPresented: Binding(
             get: { addWorkTreeID != nil },

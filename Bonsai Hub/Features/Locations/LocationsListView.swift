@@ -174,7 +174,10 @@ struct LocationsListView: View {
                 .frame(minHeight: 180)
                 .frame(maxHeight: .infinity)
         }
-        .bonsaiWorkspaceNavigationTitle("Locations")
+        .bonsaiWorkspaceNavigationTitle(
+            "Locations",
+            helpMessage: "Places inside a garden — benches, shelves, and zones. Open a location to see which trees stand there. Context Tools has New Location."
+        )
         .navigationSplitViewColumnWidth(min: 280, ideal: 360, max: 480)
         .onChange(of: appState.selectedLocationID) { _, newID in
             selectedMapTreeID = nil

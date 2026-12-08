@@ -68,7 +68,10 @@ struct InventoryStockListView: View {
                 compactList
             }
         }
-        .bonsaiWorkspaceNavigationTitle(kind.title)
+        .bonsaiWorkspaceNavigationTitle(
+            kind.title,
+            helpMessage: "Supplies on hand. Open an item for quantity and notes. Context Tools has New Item and Edit."
+        )
         .onAppear { reconcileSelection() }
         .onChange(of: kind) { _, _ in reconcileSelection() }
         .onChange(of: inventoryStock.items.map(\.id)) { _, _ in reconcileSelection() }

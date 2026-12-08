@@ -109,9 +109,15 @@ struct TreeBrowseGlance: View {
     private func header(rowCount: Int) -> some View {
         HStack(alignment: .center, spacing: FaloSpacing.medium) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("My Trees")
-                    .font(FaloTypography.greeting)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                HStack(alignment: .center, spacing: FaloSpacing.small) {
+                    Text("My Trees")
+                        .font(FaloTypography.greeting)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    ContextualHelpButton(
+                        title: "My Trees",
+                        message: "Your trees live here. Open a tree for Overview, photos, care and history. Use Context Tools for New Tree, Add Work, Add Journal, and more."
+                    )
+                }
                 Text("\(rowCount) \(rowCount == 1 ? "tree" : "trees")")
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)

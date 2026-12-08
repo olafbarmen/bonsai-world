@@ -152,7 +152,10 @@ struct GalleryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .faloWorkspaceCanvas()
-        .bonsaiWorkspaceNavigationTitle("Images")
+        .bonsaiWorkspaceNavigationTitle(
+            "Images",
+            helpMessage: "Photos from trees, seeds, and finds. Primary marks a tree’s main photo. Context Tools has import and edit actions."
+        )
         .onAppear {
             reconcileSelection(with: entries)
             appState.selectedMediaImageID = primarySelectedImageID

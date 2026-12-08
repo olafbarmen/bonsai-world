@@ -57,7 +57,10 @@ struct CollectionsView: View {
                 )
             }
         }
-        .bonsaiWorkspaceNavigationTitle("Collections")
+        .bonsaiWorkspaceNavigationTitle(
+            "Collections",
+            helpMessage: "Groups of trees you name yourself. Open a collection to see its trees. Context Tools has New Collection and Edit."
+        )
         .navigationSplitViewColumnWidth(min: 220, ideal: 300)
         .onAppear {
             scheduleDefaultSelection()

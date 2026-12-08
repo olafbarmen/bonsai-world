@@ -385,10 +385,18 @@ struct ContentView: View {
     private var yamadoriContent: some View {
         if appState.yamadoriWorkspaceTripID != nil {
             YamadoriDetailView()
-                .bonsaiWorkspaceNavigationTitle("Yamadori", onBack: { appState.showCurrentList() })
+                .bonsaiWorkspaceNavigationTitle(
+                    "Yamadori",
+                    helpMessage: "Trips and finds. Open a trip for its finds, or a find for the tree material. Context Tools starts New Yamadori and Collect.",
+                    onBack: { appState.showCurrentList() }
+                )
         } else if appState.yamadoriWorkspaceFindID != nil {
             YamadoriFindDetailView()
-                .bonsaiWorkspaceNavigationTitle("Yamadori", onBack: { appState.showCurrentList() })
+                .bonsaiWorkspaceNavigationTitle(
+                    "Yamadori",
+                    helpMessage: "Trips and finds. Open a trip for its finds, or a find for the tree material. Context Tools starts New Yamadori and Collect.",
+                    onBack: { appState.showCurrentList() }
+                )
         } else {
             YamadoriWorkspaceView()
         }

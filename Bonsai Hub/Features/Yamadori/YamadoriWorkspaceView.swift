@@ -206,9 +206,15 @@ struct YamadoriWorkspaceView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: FaloSpacing.medium) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Yamadori")
-                    .font(FaloTypography.greeting)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                HStack(alignment: .center, spacing: FaloSpacing.small) {
+                    Text("Yamadori")
+                        .font(FaloTypography.greeting)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    ContextualHelpButton(
+                        title: "Yamadori",
+                        message: "Trips and finds. Open a trip for its finds, or a find for the tree material. Context Tools starts New Yamadori and Collect."
+                    )
+                }
                 Text(countLine)
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)

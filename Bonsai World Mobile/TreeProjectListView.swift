@@ -43,7 +43,13 @@ struct TreeProjectListView: View {
         .toolbarColorScheme(.light, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New Project") { isShowingNew = true }
+                HStack(spacing: FaloSpacing.small) {
+                    MobileContextualHelpButton(
+                        title: "Projects",
+                        message: "Tree projects in progress. Open a project for steps, photos, and linked trees. New Project adds one."
+                    )
+                    Button("New Project") { isShowingNew = true }
+                }
             }
         }
         .sheet(isPresented: $isShowingNew, onDismiss: {
