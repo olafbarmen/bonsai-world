@@ -2,7 +2,7 @@
 //  MobileNotificationsSettingsView.swift
 //  Bonsai World
 //
-//  Settings → Notifications — Today / Overdue / Weather (local). Care dates in Settings → Care.
+//  My World → Notifications — per-element Off / In app only / On phone (G4).
 //
 
 import SwiftUI
@@ -12,9 +12,20 @@ struct MobileNotificationsSettingsView: View {
     @Environment(DemoLibrary.self) private var library
     @Environment(\.openURL) private var openURL
 
-    @State private var todayTasksEnabled = MobileTodayTasksNotifier.isTodayEnabled
-    @State private var overdueEnabled = MobileTodayTasksNotifier.isOverdueEnabled
-    @State private var weatherAlertsEnabled = MobileWeatherAlertsNotifier.isEnabled
+    @State private var todayTasks = MobileNotificationPreferences.delivery(for: .todayTasks)
+    @State private var overdueCare = MobileNotificationPreferences.delivery(for: .overdueCare)
+    @State private var weatherCare = MobileNotificationPreferences.delivery(for: .weatherCare)
+    @State private var winterCare = MobileNotificationPreferences.delivery(for: .winterCare)
+    @State private var springCare = MobileNotificationPreferences.delivery(for: .springCare)
+    @State private var greenhouseCheck = MobileNotificationPreferences.delivery(for: .greenhouseCheck)
+    @State private var fertilizerBags = MobileNotificationPreferences.delivery(for: .fertilizerBags)
+    @State private var workTypeModes: [UUID: NotificationDeliveryMode] = {
+        Dictionary(
+            uniqueKeysWithValues: MobileNotificationPreferences.workTypesForSettings.map {
+                ($0.id, MobileNotificationPreferences.delivery(forWorkTypeID: $0.id))
+            }
+        )
+    }()
     @State private var weather = MobileWeatherService()
 
     private var hasGardenPosition: Bool {
@@ -25,16 +36,14 @@ struct MobileNotificationsSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Today Tasks at 07:00", isOn: $todayTasksEnabled)
-                    .onChange(of: todayTasksEnabled) { _, newValue in
-                        MobileTodayTasksNotifier.isTodayEnabled = newValue
-                        library.refreshCareNotifications()
-                    }
-                Toggle("Overdue Care at 07:00", isOn: $overdueEnabled)
-                    .onChange(of: overdueEnabled) { _, newValue in
-                        MobileTodayTasksNotifier.isOverdueEnabled = newValue
-                        library.refreshCareNotifications()
-                    }
+                deliveryPicker("Today Tasks", selection: $todayTasks) { mode in
+                    MobileNotificationPreferences.setDelivery(mode, for: .todayTasks)
+                    library.refreshCareNotifications()
+                }
+                deliveryPicker("Overdue Care", selection: $overdueCare) { mode in
+                    MobileNotificationPreferences.setDelivery(mode, for: .overdueCare)
+                    library.refreshCareNotifications()
+                }
                 Button("Open Notification Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         openURL(url)
@@ -42,18 +51,17 @@ struct MobileNotificationsSettingsView: View {
                 }
                 .foregroundStyle(BonsaiWorldColors.accent)
             } header: {
-                sectionTitle("Tasks")
+                sectionTitle("Digests")
             } footer: {
-                Text("Local reminders on this iPhone. Today covers due tasks; Overdue covers care that can still be done late.")
+                Text("On phone uses the lock screen and Notification Center at 07:00, even when Bonsai World is closed. In app only keeps the row on Home → Alerts.")
                     .font(FaloTypography.caption)
             }
 
             Section {
-                Toggle("Weather Care Alerts", isOn: $weatherAlertsEnabled)
-                    .onChange(of: weatherAlertsEnabled) { _, newValue in
-                        MobileWeatherAlertsNotifier.isEnabled = newValue
-                        Task { await refreshWeatherAlerts() }
-                    }
+                deliveryPicker("Weather Care", selection: $weatherCare) { mode in
+                    MobileNotificationPreferences.setDelivery(mode, for: .weatherCare)
+                    Task { await refreshWeatherAlerts() }
+                }
                 if !hasGardenPosition {
                     Text("Set a Garden Position under Gardens → Edit Map so weather can load.")
                         .font(FaloTypography.caption)
@@ -62,12 +70,50 @@ struct MobileNotificationsSettingsView: View {
             } header: {
                 sectionTitle("Weather")
             } footer: {
-                Text("Heat, frost, heavy rain, and strong wind. Morning note at 07:15, and a heads-up when you open the app if risks change.")
+                Text("Heat, frost, heavy rain, and strong wind. On phone: morning note at 07:15, and a heads-up when risks change.")
                     .font(FaloTypography.caption)
             }
 
             Section {
-                Text("These preferences stay on this iPhone. No Mac or cloud push is required.")
+                deliveryPicker("Winter Care", selection: $winterCare) { mode in
+                    MobileNotificationPreferences.setDelivery(mode, for: .winterCare)
+                    library.refreshCareNotifications()
+                }
+                deliveryPicker("Spring Care", selection: $springCare) { mode in
+                    MobileNotificationPreferences.setDelivery(mode, for: .springCare)
+                    library.refreshCareNotifications()
+                }
+                deliveryPicker("Greenhouse check", selection: $greenhouseCheck) { mode in
+                    MobileNotificationPreferences.setDelivery(mode, for: .greenhouseCheck)
+                    library.refreshCareNotifications()
+                }
+                deliveryPicker("Fertilizer bags", selection: $fertilizerBags) { mode in
+                    MobileNotificationPreferences.setDelivery(mode, for: .fertilizerBags)
+                    library.refreshCareNotifications()
+                }
+            } header: {
+                sectionTitle("Care system")
+            } footer: {
+                Text("Controls Home → Alerts and whether these tasks count toward phone digests. Change freely through the year.")
+                    .font(FaloTypography.caption)
+            }
+
+            Section {
+                ForEach(MobileNotificationPreferences.workTypesForSettings) { item in
+                    deliveryPicker(item.name, selection: workTypeBinding(item.id)) { mode in
+                        MobileNotificationPreferences.setDelivery(mode, forWorkTypeID: item.id)
+                        library.refreshCareNotifications()
+                    }
+                }
+            } header: {
+                sectionTitle("Work types")
+            } footer: {
+                Text("Mute a type (for example Watering in summer or on holiday) without turning off all care alerts.")
+                    .font(FaloTypography.caption)
+            }
+
+            Section {
+                Text("These preferences stay on this iPhone. Off · In app only · On phone (app can be closed).")
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
             }
@@ -78,6 +124,28 @@ struct MobileNotificationsSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await refreshWeatherAlerts()
+        }
+    }
+
+    private func workTypeBinding(_ id: UUID) -> Binding<NotificationDeliveryMode> {
+        Binding(
+            get: { workTypeModes[id] ?? .onPhone },
+            set: { workTypeModes[id] = $0 }
+        )
+    }
+
+    private func deliveryPicker(
+        _ title: String,
+        selection: Binding<NotificationDeliveryMode>,
+        onChange: @escaping (NotificationDeliveryMode) -> Void
+    ) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(NotificationDeliveryMode.allCases) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        .onChange(of: selection.wrappedValue) { _, newValue in
+            onChange(newValue)
         }
     }
 

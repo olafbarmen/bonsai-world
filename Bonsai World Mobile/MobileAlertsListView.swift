@@ -19,13 +19,13 @@ enum MobileHomeAlerts {
     @MainActor
     static func rows(library: DemoLibrary, weather: MobileWeatherService) -> [MobileHomeAlertRow] {
         var rows: [MobileHomeAlertRow] = []
-        let overdue = library.pendingTasks(due: .overdue)
-        if !overdue.isEmpty {
+        let overdueInApp = library.notificationTasks(due: .overdue, channel: .inAppOnly)
+        if MobileNotificationPreferences.delivery(for: .overdueCare).showsInApp, !overdueInApp.isEmpty {
             rows.append(
                 MobileHomeAlertRow(
                     id: "overdue",
                     title: "Overdue",
-                    value: overdue.count.formatted(),
+                    value: overdueInApp.count.formatted(),
                     systemImage: "exclamationmark.circle",
                     route: .tasks
                 )
@@ -43,8 +43,9 @@ enum MobileHomeAlerts {
                 )
             )
         }
-        let repotting = overdue.filter { $0.workTypeID == CanonicalWorkTypeID.repotting }.count
-        if repotting > 0 {
+        let repotMode = MobileNotificationPreferences.delivery(forWorkTypeID: CanonicalWorkTypeID.repotting)
+        let repotting = overdueInApp.filter { $0.workTypeID == CanonicalWorkTypeID.repotting }.count
+        if repotMode.showsInApp, repotting > 0 {
             rows.append(
                 MobileHomeAlertRow(
                     id: "repotting",
@@ -56,7 +57,7 @@ enum MobileHomeAlerts {
             )
         }
         let winter = library.treesNeedingWinterCareChecklist(snapshot: weather.snapshot).count
-        if winter > 0 {
+        if MobileNotificationPreferences.delivery(for: .winterCare).showsInApp, winter > 0 {
             rows.append(
                 MobileHomeAlertRow(
                     id: "winter",
@@ -68,7 +69,7 @@ enum MobileHomeAlerts {
             )
         }
         let spring = library.treesNeedingSpringCareChecklist().count
-        if spring > 0 {
+        if MobileNotificationPreferences.delivery(for: .springCare).showsInApp, spring > 0 {
             rows.append(
                 MobileHomeAlertRow(
                     id: "spring",
@@ -80,7 +81,7 @@ enum MobileHomeAlerts {
             )
         }
         let greenhouse = library.locationsNeedingGreenhouseSpringCheck().count
-        if greenhouse > 0 {
+        if MobileNotificationPreferences.delivery(for: .greenhouseCheck).showsInApp, greenhouse > 0 {
             rows.append(
                 MobileHomeAlertRow(
                     id: "greenhouse",
@@ -103,7 +104,8 @@ enum MobileHomeAlerts {
                 )
             )
         }
-        if let snapshot = weather.snapshot {
+        if MobileNotificationPreferences.delivery(for: .weatherCare).showsInApp,
+           let snapshot = weather.snapshot {
             for risk in WeatherRiskAssessment.todaysRisks(for: snapshot) {
                 rows.append(
                     MobileHomeAlertRow(

@@ -6781,9 +6781,53 @@ final class DemoLibrary: @unchecked Sendable {
     /// Schedules or clears Today + Overdue local notifications (07:00).
     func refreshCareNotifications() {
         MobileTodayTasksNotifier.sync(
-            todayCount: pendingTasks(due: .today).count,
-            overdueCount: pendingTasks(due: .overdue).count
+            todayCount: notificationTasks(due: .today, channel: .onPhone).count,
+            overdueCount: notificationTasks(due: .overdue, channel: .onPhone).count
         )
+    }
+
+    /// Pending tasks filtered by My World → Notifications delivery (work type + Care system).
+    func notificationTasks(
+        due horizon: MobileTasksHorizon,
+        channel: NotificationDeliveryMode
+    ) -> [MobileTaskItem] {
+        pendingTasks(due: horizon).filter { item in
+            allowsNotification(item, channel: channel)
+        }
+    }
+
+    private func allowsNotification(_ item: MobileTaskItem, channel: NotificationDeliveryMode) -> Bool {
+        let workMode = MobileNotificationPreferences.delivery(forWorkTypeID: item.workTypeID)
+        guard matchesChannel(workMode, channel: channel) else { return false }
+
+        if let kind = systemKind(for: item) {
+            let kindMode = MobileNotificationPreferences.delivery(forSystemKind: kind)
+            return matchesChannel(kindMode, channel: channel)
+        }
+        return true
+    }
+
+    private func matchesChannel(
+        _ mode: NotificationDeliveryMode,
+        channel: NotificationDeliveryMode
+    ) -> Bool {
+        switch channel {
+        case .off:
+            return false
+        case .inAppOnly:
+            return mode.showsInApp
+        case .onPhone:
+            return mode.showsOnPhone
+        }
+    }
+
+    private func systemKind(for item: MobileTaskItem) -> CareTaskSystemKind? {
+        if let taskID = item.careTaskID {
+            return task(id: taskID)?.systemKind
+        }
+        // Schedule occurrences use ``CareScheduleSystemKind`` (e.g. autoRepotting);
+        // work-type delivery still applies via ``workTypeID``.
+        return nil
     }
 
     /// Schedules weather-care local alerts from current Open-Meteo risks (needs Garden Position).

@@ -2,8 +2,7 @@
 //  MobileTodayTasksNotifier.swift
 //  Bonsai World
 //
-//  Local 07:00 reminders for Today Tasks and Overdue care.
-//  Grower can disable each kind in Settings → Notifications.
+//  Local 07:00 reminders for Today Tasks and Overdue care when delivery is On phone.
 //
 
 import Foundation
@@ -13,28 +12,27 @@ enum MobileTodayTasksNotifier {
     static let todayRequestID = "bonsai.world.today.tasks.0700"
     static let overdueRequestID = "bonsai.world.overdue.tasks.0700"
 
-    private static let todayEnabledKey = "bonsai.world.today.tasks.enabled"
-    private static let overdueEnabledKey = "bonsai.world.overdue.tasks.enabled"
-
-    /// Grower preference. Default on.
+    /// Back-compat for older call sites.
     static var isTodayEnabled: Bool {
-        get {
-            if UserDefaults.standard.object(forKey: todayEnabledKey) == nil { return true }
-            return UserDefaults.standard.bool(forKey: todayEnabledKey)
+        get { MobileNotificationPreferences.delivery(for: .todayTasks).showsOnPhone }
+        set {
+            MobileNotificationPreferences.setDelivery(
+                newValue ? .onPhone : .off,
+                for: .todayTasks
+            )
         }
-        set { UserDefaults.standard.set(newValue, forKey: todayEnabledKey) }
     }
 
-    /// Grower preference. Default on.
     static var isOverdueEnabled: Bool {
-        get {
-            if UserDefaults.standard.object(forKey: overdueEnabledKey) == nil { return true }
-            return UserDefaults.standard.bool(forKey: overdueEnabledKey)
+        get { MobileNotificationPreferences.delivery(for: .overdueCare).showsOnPhone }
+        set {
+            MobileNotificationPreferences.setDelivery(
+                newValue ? .onPhone : .off,
+                for: .overdueCare
+            )
         }
-        set { UserDefaults.standard.set(newValue, forKey: overdueEnabledKey) }
     }
 
-    /// Back-compat for Settings that still read the old name.
     static var isEnabled: Bool {
         get { isTodayEnabled }
         set { isTodayEnabled = newValue }
@@ -43,7 +41,9 @@ enum MobileTodayTasksNotifier {
     /// Request permission (if needed) and schedule or clear the daily 07:00 notifications.
     static func sync(todayCount: Int, overdueCount: Int = 0) {
         let center = UNUserNotificationCenter.current()
-        let needsAuth = isTodayEnabled || isOverdueEnabled
+        let todayOnPhone = MobileNotificationPreferences.delivery(for: .todayTasks).showsOnPhone
+        let overdueOnPhone = MobileNotificationPreferences.delivery(for: .overdueCare).showsOnPhone
+        let needsAuth = todayOnPhone || overdueOnPhone
 
         guard needsAuth else {
             center.removePendingNotificationRequests(withIdentifiers: [todayRequestID, overdueRequestID])
@@ -55,10 +55,22 @@ enum MobileTodayTasksNotifier {
             case .notDetermined:
                 center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
                     guard granted else { return }
-                    applySchedule(todayCount: todayCount, overdueCount: overdueCount, center: center)
+                    applySchedule(
+                        todayCount: todayCount,
+                        overdueCount: overdueCount,
+                        todayOnPhone: todayOnPhone,
+                        overdueOnPhone: overdueOnPhone,
+                        center: center
+                    )
                 }
             case .authorized, .provisional, .ephemeral:
-                applySchedule(todayCount: todayCount, overdueCount: overdueCount, center: center)
+                applySchedule(
+                    todayCount: todayCount,
+                    overdueCount: overdueCount,
+                    todayOnPhone: todayOnPhone,
+                    overdueOnPhone: overdueOnPhone,
+                    center: center
+                )
             case .denied:
                 center.removePendingNotificationRequests(withIdentifiers: [todayRequestID, overdueRequestID])
             @unknown default:
@@ -67,14 +79,20 @@ enum MobileTodayTasksNotifier {
         }
     }
 
-    private static func applySchedule(todayCount: Int, overdueCount: Int, center: UNUserNotificationCenter) {
+    private static func applySchedule(
+        todayCount: Int,
+        overdueCount: Int,
+        todayOnPhone: Bool,
+        overdueOnPhone: Bool,
+        center: UNUserNotificationCenter
+    ) {
         center.removePendingNotificationRequests(withIdentifiers: [todayRequestID, overdueRequestID])
 
         var date = DateComponents()
         date.hour = 7
         date.minute = 0
 
-        if isTodayEnabled, todayCount > 0 {
+        if todayOnPhone, todayCount > 0 {
             let content = UNMutableNotificationContent()
             content.title = "Today's Tasks"
             content.body = todayCount == 1
@@ -85,7 +103,7 @@ enum MobileTodayTasksNotifier {
             center.add(UNNotificationRequest(identifier: todayRequestID, content: content, trigger: trigger))
         }
 
-        if isOverdueEnabled, overdueCount > 0 {
+        if overdueOnPhone, overdueCount > 0 {
             let content = UNMutableNotificationContent()
             content.title = "Overdue Care"
             content.body = overdueCount == 1
