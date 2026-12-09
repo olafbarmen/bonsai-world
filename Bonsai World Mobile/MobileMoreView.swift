@@ -2,7 +2,7 @@
 //  MobileMoreView.swift
 //  Bonsai World
 //
-//  More tab — Settings. Field worlds live on Home.
+//  More tab — My World. Field worlds live on Home.
 //
 
 import SwiftUI
@@ -17,7 +17,7 @@ struct MobileMoreView: View {
                     onOpenSettings()
                 } label: {
                     HStack {
-                        Label("Settings", systemImage: "gearshape")
+                        Label("My World", systemImage: "globe")
                             .font(FaloTypography.caption)
                             .foregroundStyle(BonsaiWorldColors.textPrimary)
                         Spacer(minLength: 0)
@@ -31,10 +31,10 @@ struct MobileMoreView: View {
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(BonsaiWorldColors.surface)
-                .accessibilityLabel("Settings")
-                .accessibilityHint("Opens Settings sheet")
+                .accessibilityLabel("My World")
+                .accessibilityHint("Opens My World")
             } footer: {
-                Text("Library stays on this device. Export or Import in Settings.")
+                Text("Library stays on this device. Export or Import in My World → Library.")
                     .font(FaloTypography.caption)
             }
         }

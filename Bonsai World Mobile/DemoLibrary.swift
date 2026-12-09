@@ -62,6 +62,8 @@ final class DemoLibrary: @unchecked Sendable {
     /// Settings → Reference Data flat lists (standalone; seeded from PreviewData).
     private(set) var referenceCatalog: MobileReferenceCatalog
     private(set) var inventoryStock: [InventoryStockItem]
+    /// Economy Other Assets / Education / Services (`Database/EconomyLedger.json`).
+    private(set) var economyLedgerEntries: [EconomyLedgerEntry]
     private(set) var pots: [Pot]
     private(set) var displayTables: [DisplayTable]
     private(set) var nurseryPropagationProjects: [NurseryPropagationProject]
@@ -178,6 +180,7 @@ final class DemoLibrary: @unchecked Sendable {
         self.soilMixes = []
         self.referenceCatalog = .seededFromPreview()
         self.inventoryStock = []
+        self.economyLedgerEntries = []
         self.pots = []
         self.displayTables = []
         self.nurseryPropagationProjects = []
@@ -1568,6 +1571,7 @@ final class DemoLibrary: @unchecked Sendable {
         self.soilMixes = []
         self.referenceCatalog = .seededFromPreview()
         self.inventoryStock = []
+        self.economyLedgerEntries = []
         self.pots = []
         self.displayTables = []
         self.nurseryPropagationProjects = []
@@ -5934,6 +5938,37 @@ final class DemoLibrary: @unchecked Sendable {
         persistAll()
     }
 
+    func economyEntries(kind: EconomyLedgerKind) -> [EconomyLedgerEntry] {
+        economyLedgerEntries
+            .filter { $0.kind == kind }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    @discardableResult
+    func upsertEconomyLedgerEntry(_ entry: EconomyLedgerEntry) -> EconomyLedgerEntry? {
+        let trimmed = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var saved = entry
+        saved.title = trimmed
+        saved.notes = entry.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.updatedAt = .now
+        if let index = economyLedgerEntries.firstIndex(where: { $0.id == entry.id }) {
+            saved.createdAt = economyLedgerEntries[index].createdAt
+            economyLedgerEntries[index] = saved
+        } else {
+            saved.createdAt = .now
+            economyLedgerEntries.append(saved)
+        }
+        persistAll()
+        return saved
+    }
+
+    func deleteEconomyLedgerEntry(id: UUID) {
+        guard economyLedgerEntries.contains(where: { $0.id == id }) else { return }
+        economyLedgerEntries.removeAll { $0.id == id }
+        persistAll()
+    }
+
     private static func completesInstantly(workTypeID: UUID) -> Bool {
         workTypeID == CanonicalWorkTypeID.watering
     }
@@ -6018,6 +6053,7 @@ final class DemoLibrary: @unchecked Sendable {
         acquisitionMethodID: UUID? = nil,
         acquisitionSourceName: String = "",
         purchasePrice: Decimal? = nil,
+        currentValue: Decimal? = nil,
         acquisitionNotes: String = "",
         lastRepottedDate: Date? = nil,
         repottingIntervalYears: Int? = nil,
@@ -6060,6 +6096,7 @@ final class DemoLibrary: @unchecked Sendable {
             acquisitionMethodID: acquisitionMethodID,
             acquisitionSourceName: acquisitionSourceName.trimmingCharacters(in: .whitespacesAndNewlines),
             purchasePrice: purchasePrice,
+            currentValue: currentValue,
             acquisitionNotes: acquisitionNotes.trimmingCharacters(in: .whitespacesAndNewlines),
             lastRepottedDate: lastRepottedDate,
             repottingIntervalYears: repottingIntervalYears,
@@ -6244,6 +6281,7 @@ final class DemoLibrary: @unchecked Sendable {
         acquisitionMethodID: UUID?,
         acquisitionSourceName: String,
         purchasePrice: Decimal?,
+        currentValue: Decimal? = nil,
         acquisitionNotes: String,
         lastRepottedDate: Date?,
         repottingIntervalYears: Int?,
@@ -6275,6 +6313,7 @@ final class DemoLibrary: @unchecked Sendable {
         trees[index].acquisitionMethodID = acquisitionMethodID
         trees[index].acquisitionSourceName = acquisitionSourceName.trimmingCharacters(in: .whitespacesAndNewlines)
         trees[index].purchasePrice = purchasePrice
+        trees[index].currentValue = currentValue
         trees[index].acquisitionNotes = acquisitionNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         trees[index].lastRepottedDate = lastRepottedDate
         trees[index].repottingIntervalYears = repottingIntervalYears.map { max(1, min(20, $0)) }
@@ -7214,6 +7253,25 @@ final class DemoLibrary: @unchecked Sendable {
                     print(lastLoadError ?? "")
                 }
                 do {
+                    if let loaded = try store.loadEconomyLedger() {
+                        economyLedgerEntries = loaded
+                    } else if store.isICloudDrive {
+                        economyLedgerEntries = []
+                    } else {
+                        economyLedgerEntries = []
+                        saveSeedFileIfLocal(store: store, name: "Economy Ledger") {
+                            try store.saveEconomyLedger(economyLedgerEntries)
+                        }
+                    }
+                } catch MobileLibraryStoreError.notLocal {
+                    economyLedgerEntries = []
+                    requestICloudDownload()
+                } catch {
+                    economyLedgerEntries = []
+                    lastLoadError = "Bonsai World could not load Economy Ledger: \(error.localizedDescription)"
+                    print(lastLoadError ?? "")
+                }
+                do {
                     if let loaded = try store.loadPots() {
                         pots = loaded
                     } else if store.isICloudDrive {
@@ -7326,6 +7384,7 @@ final class DemoLibrary: @unchecked Sendable {
                 seedBatches = []
                 soilMixes = []
                 inventoryStock = []
+                economyLedgerEntries = []
                 pots = []
                 displayTables = []
                 nurseryPropagationProjects = []
@@ -7365,6 +7424,7 @@ final class DemoLibrary: @unchecked Sendable {
             seedBatches = []
             soilMixes = []
             inventoryStock = []
+            economyLedgerEntries = []
             pots = []
             displayTables = []
             nurseryPropagationProjects = []
@@ -7849,6 +7909,7 @@ final class DemoLibrary: @unchecked Sendable {
             MobileLibraryPackageLayout.seedBatchesFileName,
             MobileLibraryPackageLayout.soilMixesFileName,
             MobileLibraryPackageLayout.inventoryStockFileName,
+            MobileLibraryPackageLayout.economyLedgerFileName,
             MobileLibraryPackageLayout.potsFileName,
             MobileLibraryPackageLayout.displayTablesFileName,
             MobileLibraryPackageLayout.nurseryPropagationProjectsFileName,
@@ -8208,6 +8269,9 @@ final class DemoLibrary: @unchecked Sendable {
             }
             try persistIfResident(store, MobileLibraryPackageLayout.inventoryStockFileName) {
                 try store.saveInventoryStock(inventoryStock)
+            }
+            try persistIfResident(store, MobileLibraryPackageLayout.economyLedgerFileName) {
+                try store.saveEconomyLedger(economyLedgerEntries)
             }
             try persistIfResident(store, MobileLibraryPackageLayout.potsFileName) {
                 try store.savePots(pots)

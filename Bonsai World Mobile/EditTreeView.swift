@@ -37,6 +37,7 @@ struct EditTreeView: View {
     @State private var acquisitionMethodID: UUID?
     @State private var acquisitionSourceName = ""
     @State private var purchasePriceText = ""
+    @State private var currentValueText = ""
     @State private var acquisitionNotes = ""
     @State private var knowsLastRepotted = false
     @State private var lastRepottedDate = Date.now
@@ -100,6 +101,7 @@ struct EditTreeView: View {
             || acquisitionMethodID != tree.acquisitionMethodID
             || acquisitionSourceName != tree.acquisitionSourceName
             || purchasePriceText != purchasePriceDisplay(tree.purchasePrice)
+            || currentValueText != purchasePriceDisplay(tree.currentValue)
             || acquisitionNotes != tree.acquisitionNotes
             || knowsLastRepotted != (tree.lastRepottedDate != nil)
             || (knowsLastRepotted && !Calendar.current.isDate(lastRepottedDate, inSameDayAs: tree.lastRepottedDate ?? lastRepottedDate))
@@ -267,7 +269,13 @@ struct EditTreeView: View {
                 TextField("Purchase Price (\(regional.currency.code))", text: $purchasePriceText)
                     .keyboardType(.decimalPad)
                     .accessibilityLabel("Purchase Price (\(regional.currency.code))")
-                Text("Optional. Saved for later — Economy is not built yet.")
+                Text("Optional. Used in Economy for purchase totals.")
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+                TextField("Current Value (\(regional.currency.code))", text: $currentValueText)
+                    .keyboardType(.decimalPad)
+                    .accessibilityLabel("Current Value (\(regional.currency.code))")
+                Text("Optional. Leave empty to use Purchase Price in Economy.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
                 TextField("Acquisition Notes", text: $acquisitionNotes, axis: .vertical)
@@ -440,6 +448,7 @@ struct EditTreeView: View {
         acquisitionMethodID = tree.acquisitionMethodID
         acquisitionSourceName = tree.acquisitionSourceName
         purchasePriceText = purchasePriceDisplay(tree.purchasePrice)
+        currentValueText = purchasePriceDisplay(tree.currentValue)
         acquisitionNotes = tree.acquisitionNotes
         if let date = tree.lastRepottedDate {
             knowsLastRepotted = true
@@ -528,6 +537,7 @@ struct EditTreeView: View {
             acquisitionMethodID: acquisitionMethodID,
             acquisitionSourceName: acquisitionSourceName,
             purchasePrice: decimal(from: purchasePriceText),
+            currentValue: decimal(from: currentValueText),
             acquisitionNotes: acquisitionNotes,
             lastRepottedDate: knowsLastRepotted ? lastRepottedDate : nil,
             repottingIntervalYears: plansRepottingInterval ? repottingIntervalYears : nil,

@@ -485,8 +485,20 @@ struct Bonsai_HubApp: App {
             .environment(seasonalPrepService)
             .environment(growingIntelligence)
             .environment(weatherService)
+            .environment(careNotificationService)
             .task(id: taskService.revision) {
                 careNotificationService.refresh()
+            }
+            .task(id: weatherService.snapshot?.fetchedAt.timeIntervalSince1970 ?? -1) {
+                let garden = userProfile.defaultGarden
+                let hasPosition = garden?.latitude != nil && garden?.longitude != nil
+                let risks: [String]
+                if let snapshot = weatherService.snapshot {
+                    risks = WeatherRiskAssessment.todaysRisks(for: snapshot)
+                } else {
+                    risks = []
+                }
+                MacWeatherAlertsNotifier.sync(risks: risks, hasGardenPosition: hasPosition)
             }
             .task(id: seasonalCareSyncToken) {
                 try? winterCareService.syncWinterCareTask(snapshot: weatherService.snapshot)

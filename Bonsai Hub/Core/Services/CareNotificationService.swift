@@ -24,8 +24,12 @@ final class CareNotificationService {
     func refresh() {
         taskService.pruneExpiredMissedOneOffTasks()
         _ = taskService.revision
-        let todayCount = taskService.pendingOccurrences(due: .today).count
-        let overdueCount = taskService.pendingOccurrences(due: .overdue).count
+        let todayCount = MacCareNotificationPreferences.isTodayEnabled
+            ? taskService.pendingOccurrences(due: .today).count
+            : 0
+        let overdueCount = MacCareNotificationPreferences.isOverdueEnabled
+            ? taskService.pendingOccurrences(due: .overdue).count
+            : 0
         scheduler.apply(
             CareNotificationPlanner.plan(todayCount: todayCount, overdueCount: overdueCount)
         )

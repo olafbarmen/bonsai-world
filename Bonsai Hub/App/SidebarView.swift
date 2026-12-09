@@ -317,7 +317,7 @@ struct SidebarView: View {
                 }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Settings")
+        .accessibilityLabel("My World")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

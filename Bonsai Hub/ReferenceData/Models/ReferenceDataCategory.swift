@@ -163,6 +163,8 @@ struct ReferenceDataDraft: Identifiable, Hashable, Sendable {
 
 enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case gettingStarted
+    case macAndIPhone
+    case sendFeedback
     case userProfile
     case regionalSettings
     case referenceData
@@ -179,7 +181,9 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .gettingStarted: "Getting Started"
+        case .gettingStarted: "Welcome to Bonsai World"
+        case .macAndIPhone: "Mac and iPhone"
+        case .sendFeedback: "Send feedback"
         case .userProfile: "User Profile"
         case .regionalSettings: "Regional Settings"
         case .referenceData: "Reference Data"
@@ -196,7 +200,9 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
 
     var systemImage: String {
         switch self {
-        case .gettingStarted: "questionmark.circle"
+        case .gettingStarted: "hand.wave"
+        case .macAndIPhone: "laptopcomputer.and.iphone"
+        case .sendFeedback: "envelope"
         case .userProfile: "person.crop.circle"
         case .regionalSettings: "globe"
         case .referenceData: "list.bullet.rectangle"

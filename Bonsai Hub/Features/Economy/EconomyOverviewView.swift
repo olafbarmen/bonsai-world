@@ -308,7 +308,7 @@ struct EconomyOverviewView: View {
         collapsibleCard(
             title: "Sold trees",
             isExpanded: $salesExpanded,
-            purchase: nil,
+            purchase: 0,
             current: salesTotal
         ) {
             Text("\(soldTrees.count) with a sale price")
@@ -386,7 +386,7 @@ struct EconomyOverviewView: View {
             title: "Education / Courses",
             isExpanded: $educationExpanded,
             purchase: educationTotal,
-            current: nil,
+            current: 0,
             trailing: {
                 Button("Add") {
                     editingEntry = nil
@@ -428,7 +428,7 @@ struct EconomyOverviewView: View {
         collapsibleCard(
             title: "Services income",
             isExpanded: $servicesExpanded,
-            purchase: nil,
+            purchase: 0,
             current: 0
         ) {
             emptyLine("Later: income from courses you teach and maintenance work for others.")
@@ -584,8 +584,13 @@ struct EconomyOverviewView: View {
                     value: current
                 )
 
-                trailing()
-                    .frame(width: CollapsedColumns.trailing, alignment: .trailing)
+                // Color.clear reserves width — EmptyView() would not, and Add would shift amounts.
+                ZStack(alignment: .trailing) {
+                    Color.clear
+                        .frame(width: CollapsedColumns.trailing, height: 1)
+                    trailing()
+                }
+                .frame(width: CollapsedColumns.trailing, alignment: .trailing)
             }
 
             if isExpanded.wrappedValue {
@@ -597,27 +602,17 @@ struct EconomyOverviewView: View {
         .faloRaisedSurface(fillOpacity: 0.55)
     }
 
-    /// Always reserves the amount column width — blank when that total is unused.
+    /// Always a money amount (including 0,00) — never a dash — so every row aligns the same way.
     private func collapsedTotalSlot(accessibilityLabel: String, value: Decimal?) -> some View {
-        Group {
-            if let value {
-                Text(money(value))
-                    .font(FaloTypography.body.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .accessibilityLabel("\(accessibilityLabel), \(money(value))")
-            } else {
-                Text("—")
-                    .font(FaloTypography.body.weight(.semibold))
-                    .foregroundStyle(BonsaiWorldColors.textTertiary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .accessibilityLabel("\(accessibilityLabel), none")
-            }
-        }
-        .frame(width: CollapsedColumns.amount, alignment: .trailing)
+        let amount = value ?? 0
+        return Text(money(amount))
+            .font(FaloTypography.body.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(BonsaiWorldColors.textPrimary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(width: CollapsedColumns.amount, alignment: .trailing)
+            .accessibilityLabel("\(accessibilityLabel), \(money(amount))")
     }
 
     private func emptyLine(_ text: String) -> some View {

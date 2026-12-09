@@ -2,7 +2,7 @@
 //  MobileSettingsView.swift
 //  Bonsai World
 //
-//  Settings hub — same sections and destinations as Mac SettingsView.
+//  My World hub — same sections and destinations as Mac SettingsView.
 //
 
 import SwiftUI
@@ -19,18 +19,30 @@ struct MobileSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Account") {
+                Section("Personal") {
+                    settingsLink("Welcome to Bonsai World") {
+                        MobileGettingStartedView()
+                    }
+                    settingsLink("Mac and iPhone") {
+                        MobileMacAndIPhoneView()
+                    }
+                    settingsLink("Send feedback") {
+                        MobileFeedbackView()
+                    }
                     settingsLink("User Profile") {
                         MobileUserProfileSettingsView()
+                    }
+                }
+
+                Section("Appearance") {
+                    settingsLink("Appearance") {
+                        MobileAppearanceSettingsView()
                     }
                 }
 
                 Section("Preferences") {
                     settingsLink("Regional Settings") {
                         MobileRegionalSettingsView()
-                    }
-                    settingsLink("Appearance") {
-                        MobileAppearanceSettingsView()
                     }
                     // Experience + Social deferred —
                     // Documentation/Project/DeferredSettingsFeatures.md
@@ -42,19 +54,13 @@ struct MobileSettingsView: View {
                     }
                 }
 
-                Section("Data") {
+                Section("Catalog") {
                     settingsLink("Reference Data") {
                         MobileReferenceDataSettingsView()
                     }
-                }
-
-                Section("Inventory") {
                     settingsLink("Pot Brands & Makers") {
                         MobilePotBrandsAndMakersView()
                     }
-                }
-
-                Section("Bonsai Knowledge") {
                     settingsLink("Seed Stratification") {
                         MobileSeedStratificationSettingsView()
                     }
@@ -64,12 +70,9 @@ struct MobileSettingsView: View {
                     settingsLink("Library Management") {
                         MobileLibraryManagementView()
                     }
-                    settingsLink("Getting Started") {
-                        MobileGettingStartedView()
-                    }
                 }
 
-                Section("About") {
+                Section("System") {
                     VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                         Text("Bonsai World")
                             .font(FaloTypography.caption)
@@ -84,7 +87,7 @@ struct MobileSettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(BonsaiWorldColors.canvas)
-            .navigationTitle("Settings")
+            .navigationTitle("My World")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -104,16 +107,17 @@ struct MobileSettingsView: View {
         _ title: String,
         @ViewBuilder destination: () -> Destination
     ) -> some View {
-        NavigationLink(title) {
+        NavigationLink {
             destination()
+        } label: {
+            Text(title)
+                .font(FaloTypography.caption)
+                .foregroundStyle(BonsaiWorldColors.textPrimary)
         }
-        .font(FaloTypography.caption)
-        .foregroundStyle(BonsaiWorldColors.textPrimary)
-        .accessibilityLabel(title)
+        .listRowBackground(BonsaiWorldColors.surface)
     }
 }
 
 #Preview {
     MobileSettingsView()
-        .environment(DemoLibrary.preview)
 }

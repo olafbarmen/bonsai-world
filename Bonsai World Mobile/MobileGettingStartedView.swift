@@ -2,7 +2,7 @@
 //  MobileGettingStartedView.swift
 //  Bonsai World
 //
-//  Settings → Getting Started — same collapsed sections as Mac, wording for the phone.
+//  Settings → Welcome to Bonsai World — same themes as Mac, wording for the phone.
 //
 
 import SwiftUI
@@ -33,7 +33,7 @@ struct MobileGettingStartedView: View {
                         systemImage: "square.grid.2x2",
                         paragraphs: [
                             "Bonsai World is your home for the trees you care for. It helps you see what you have, where each tree lives, what needs attention, and what you have already done — without turning care into paperwork.",
-                            "On iPhone, Home is the starting point: Attention and Tasks, then Field worlds (Trees, Yamadori, Seeds, and the rest), Knowledge, and Places."
+                            "On iPhone, Home is the starting point: Attention and Tasks, then Field worlds (Trees, Yamadori, Seeds, Inventory, Economy, and the rest), Knowledge, and Places."
                         ]
                     )
 
@@ -59,12 +59,24 @@ struct MobileGettingStartedView: View {
 
                     collapseBox(
                         title: "Garden",
-                        excerpt: "Trees, collections, and locations — day to day.",
+                        excerpt: "Trees, collections, gardens, and locations.",
                         systemImage: "tree",
                         paragraphs: [
                             "Garden is where your living collection lives day to day.",
                             "My Trees holds the trees you care for. Open a tree to see Overview — Design & development, Care & next step, and Tree story — then edit details, add photos, assign a pot, and follow its timeline of work and notes.",
-                            "Collections let you group trees the way you think about them — for example by style, bench, or a project. Locations and Gardens map where trees and spots actually stand."
+                            "Collections let you group trees the way you think about them — for example by style, bench, or a project.",
+                            "Gardens are the named places you grow — a home garden, a mountain plot, a club space. Each garden can have its own climate notes and care timing.",
+                            "Locations are the spots inside a garden (or elsewhere) where a tree actually stands — a bench, a greenhouse, a winter shelf. Put trees on real Locations so placement and care stay connected to the ground."
+                        ]
+                    )
+
+                    collapseBox(
+                        title: "Shaping",
+                        excerpt: "Design intent and work in progress on each tree.",
+                        systemImage: "pencil.and.outline",
+                        paragraphs: [
+                            "Shaping is where design lives — the plan for a tree’s form, and the work still in progress.",
+                            "Open a tree and use its Shaping view to record what you intend and what is underway. Home also surfaces trees with shaping in progress so you can jump straight back into that work."
                         ]
                     )
 
@@ -109,12 +121,34 @@ struct MobileGettingStartedView: View {
                     )
 
                     collapseBox(
+                        title: "Economy",
+                        excerpt: "Purchase, current value, sales, and ledger for the collection.",
+                        systemImage: "sterlingsign.circle",
+                        paragraphs: [
+                            "Economy is where money and value for the collection come together — not a bank, but a clear view of what you have spent, what you hold, and what has come back in.",
+                            "Open Economy from Home for Trees in care, Pots, and Inventory (purchase and current totals), Sold trees, other assets, education, and services, plus Money spent, Holdings, and Income at the bottom.",
+                            "Purchase and current amounts on trees and pots feed this overview. Currency lives in Settings."
+                        ]
+                    )
+
+                    collapseBox(
                         title: "Media",
-                        excerpt: "Images and recent work across the library.",
+                        excerpt: "Images — and Documents and Videos on Mac.",
                         systemImage: "photo.on.rectangle",
                         paragraphs: [
-                            "Images browses every photo in your library. You can focus on one tree, filter Primary Images, and open a tree’s photos from the tree itself. Mark a primary photo so lists and Overview show the face you want.",
-                            "Work lists recent work across trees so care history is easy to scan without opening each profile."
+                            "Media keeps the files that belong with your library — not only pictures.",
+                            "On iPhone, Images browses every photo. You can focus on one tree, filter Primary Images, and open a tree’s photos from the tree itself. Mark a primary photo so lists and Overview show the face you want.",
+                            "On Mac, Media also holds Documents (PDFs and related files) and Videos next to the same library."
+                        ]
+                    )
+
+                    collapseBox(
+                        title: "Work",
+                        excerpt: "What you have already done — history across trees.",
+                        systemImage: "wrench.and.screwdriver",
+                        paragraphs: [
+                            "Work is the record of care and techniques you have already carried out — linked to the trees they belong to.",
+                            "Open Work when you want to scan recent activity across the collection without opening each tree. Completing a Task often creates Work so plans and deeds stay connected. Each tree also shows its own work history."
                         ]
                     )
 
@@ -134,16 +168,26 @@ struct MobileGettingStartedView: View {
                         systemImage: "questionmark.circle",
                         paragraphs: [
                             "Many hubs show a question-mark control near the title or next to New…. Tap it for a short note about that page — what it is for, and how to use it.",
-                            "Page help is meant to be brief. For the full tour of the app, stay here in Getting Started."
+                            "Page help is meant to be brief. For the full tour of the app, stay here in Welcome to Bonsai World."
                         ]
                     )
 
                     collapseBox(
-                        title: "Library Management",
-                        excerpt: "Profile, sync, backup, and this iPhone’s library.",
-                        systemImage: "gearshape",
+                        title: "Context Tools",
+                        excerpt: "Mac action strip — on iPhone the actions live on each page.",
+                        systemImage: "sidebar.squares.leading",
                         paragraphs: [
-                            "Settings holds your profile name, regional preferences, notifications, and Library Management.",
+                            "On Mac, Context Tools sits at the bottom of the left sidebar. It changes with the page — add, import, delete, and other actions for what you are looking at right now.",
+                            "iPhone has no Context Tools strip. The same kinds of actions live in each page’s own buttons and menus. If you use both devices, look for Context Tools on Mac when a button seems missing from the main workspace."
+                        ]
+                    )
+
+                    collapseBox(
+                        title: "My World",
+                        excerpt: "Personal, preferences, catalog lists, and library storage.",
+                        systemImage: "globe",
+                        paragraphs: [
+                            "My World is the place for you and the library around the trees. Personal holds Welcome and your profile. Appearance and Preferences cover look, region, notifications, and care dates. Catalog holds reference lists such as pot brands. Library is only Library Management — storage, sync, and backup.",
                             "Each device keeps a complete library in the app’s private folder. When iCloud is available, record changes sync with Mac — iCloud is transport, not the working disk. Use Sync now when you want to fetch or push pending changes. You can also choose whether this iPhone keeps full original photos or lighter local copies.",
                             "From Library Management you can export a ZIP backup, import a package, clear photos, or reset to demo."
                         ]
@@ -154,18 +198,17 @@ struct MobileGettingStartedView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(BonsaiWorldColors.canvas)
-        .navigationTitle("Getting Started")
+        .navigationTitle("Welcome to Bonsai World")
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             Text("How to find your way around Bonsai World")
-                .font(FaloTypography.caption)
-                .fontWeight(.semibold)
+                .font(FaloTypography.headline)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
             Text("Open a section below for a short guide. The first section is About the program itself.")
-                .font(FaloTypography.caption)
+                .font(FaloTypography.body)
                 .foregroundStyle(BonsaiWorldColors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -181,7 +224,7 @@ struct MobileGettingStartedView: View {
             VStack(alignment: .leading, spacing: FaloSpacing.small) {
                 ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
                     Text(paragraph)
-                        .font(FaloTypography.caption)
+                        .font(FaloTypography.body)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

@@ -52,6 +52,7 @@ struct NewTreeView: View {
     @State private var acquisitionMethodID: UUID?
     @State private var acquisitionSourceName = ""
     @State private var purchasePriceText = ""
+    @State private var currentValueText = ""
     @State private var acquisitionNotes = ""
     @State private var knowsLastRepotted = false
     @State private var lastRepottedDate = Date.now
@@ -335,7 +336,13 @@ struct NewTreeView: View {
                         .font(FaloTypography.caption)
                         .keyboardType(.decimalPad)
                         .accessibilityLabel("Purchase Price (\(regional.currency.code))")
-                    Text("Optional. Saved for later — Economy is not built yet.")
+                    Text("Optional. Used in Economy for purchase totals.")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    TextField("Current Value (\(regional.currency.code))", text: $currentValueText)
+                        .keyboardType(.decimalPad)
+                        .accessibilityLabel("Current Value (\(regional.currency.code))")
+                    Text("Optional. Leave empty to use Purchase Price in Economy.")
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textSecondary)
                     TextField("Acquisition Notes", text: $acquisitionNotes, axis: .vertical)
@@ -612,6 +619,7 @@ struct NewTreeView: View {
             acquisitionMethodID: acquisitionMethodID,
             acquisitionSourceName: acquisitionSourceName,
             purchasePrice: decimal(from: purchasePriceText),
+            currentValue: decimal(from: currentValueText),
             acquisitionNotes: acquisitionNotes,
             lastRepottedDate: knowsLastRepotted ? lastRepottedDate : nil,
             repottingIntervalYears: plansRepottingInterval ? repottingIntervalYears : nil,

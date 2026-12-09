@@ -56,6 +56,8 @@ enum MobileLibraryPackageLayout {
     /// Same path as Mac `LibraryPackageLayout.botanicalCatalogFileName`.
     static let botanicalCatalogFileName = "Database/BotanicalCatalog.json"
     static let inventoryStockFileName = "Database/InventoryStock.json"
+    /// Same path as Mac `LibraryPackageLayout.economyLedgerFileName`.
+    static let economyLedgerFileName = "Database/EconomyLedger.json"
     /// Same path as Mac `LibraryPackageLayout.potsFileName`.
     static let potsFileName = "Database/Pots.json"
     /// Same path as Mac `LibraryPackageLayout.displayTablesFileName`.
@@ -755,6 +757,28 @@ struct MobileLibraryStore {
             encoder: encoder,
             name: "inventory stock",
             relativePath: MobileLibraryPackageLayout.inventoryStockFileName
+        )
+    }
+
+    /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
+    func loadEconomyLedger() throws -> [EconomyLedgerEntry]? {
+        guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.economyLedgerFileName) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(LibraryEconomyLedgerFile.self, from: data).entries
+    }
+
+    func saveEconomyLedger(_ entries: [EconomyLedgerEntry]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try saveJSON(
+            LibraryEconomyLedgerFile(entries: entries),
+            encoder: encoder,
+            name: "economy ledger",
+            relativePath: MobileLibraryPackageLayout.economyLedgerFileName
         )
     }
 

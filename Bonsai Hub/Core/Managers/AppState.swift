@@ -664,7 +664,7 @@ final class AppState {
             break
         }
         if section == .settings, selectedSettingsPane == nil {
-            selectedSettingsPane = .userProfile
+            selectedSettingsPane = .gettingStarted
         }
     }
 

@@ -48,7 +48,7 @@ enum AppModule: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .inventory: "Inventory"
         case .media: "Media"
         case .knowledge: "Knowledge"
-        case .settings: "Settings"
+        case .settings: "My World"
         case .propagation: "Propagation"
         case .locations: "Locations"
         case .workshop: "Workshop"
@@ -71,7 +71,7 @@ enum AppModule: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .inventory: "shippingbox"
         case .media: "photo.on.rectangle.angled"
         case .knowledge: "book"
-        case .settings: "gearshape"
+        case .settings: "globe"
         case .propagation: "arrow.triangle.branch"
         case .locations: "mappin.and.ellipse"
         case .workshop: "wrench.and.screwdriver"
@@ -438,7 +438,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .socialLinks: "Links"
         case .socialSharedTrees: "Shared Trees"
 
-        case .settings: "Settings"
+        case .settings: "My World"
         }
     }
 

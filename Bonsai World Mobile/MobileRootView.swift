@@ -25,6 +25,7 @@ enum MobileRoute: Hashable {
     case inventory(lowOnly: Bool)
     case inventoryKind(InventoryStockKind)
     case inventoryItem(UUID)
+    case economy
     case pots
     case pot(UUID)
     case gardens
@@ -367,6 +368,8 @@ struct MobileRootView: View {
             }
         case .inventoryItem(let itemID):
             InventoryItemProfileView(itemID: itemID)
+        case .economy:
+            MobileEconomyOverviewView()
         case .pots:
             PotListView { potID in
                 path.wrappedValue.append(.pot(potID))

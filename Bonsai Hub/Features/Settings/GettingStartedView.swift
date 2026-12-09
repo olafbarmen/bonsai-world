@@ -2,7 +2,7 @@
 //  GettingStartedView.swift
 //  Bonsai World
 //
-//  Settings → Getting Started — how to use Bonsai World, written for the grower.
+//  Settings → Welcome to Bonsai World — how to use the app, written for the grower.
 //  Collapsed sections match Knowledge (HandbookCollapseBox). Includes About.
 //
 
@@ -20,11 +20,14 @@ struct GettingStartedView: View {
                     dashboardBox
                     tasksBox
                     gardenBox
+                    shapingBox
                     careBox
                     nurseryBox
                     yamadoriBox
                     inventoryBox
+                    economyBox
                     mediaBox
+                    workBox
                     knowledgeBox
                     helpBox
                     contextToolsBox
@@ -38,7 +41,7 @@ struct GettingStartedView: View {
         .faloScrollSurface()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .faloWorkspaceCanvas()
-        .bonsaiWorkspaceNavigationTitle("Getting Started")
+        .bonsaiWorkspaceNavigationTitle("Welcome to Bonsai World")
     }
 
     private var intro: some View {
@@ -79,7 +82,7 @@ struct GettingStartedView: View {
         ) {
             guideParagraphs([
                 "Bonsai World is your home for the trees you care for. It helps you see what you have, where each tree lives, what needs attention, and what you have already done — without turning care into paperwork.",
-                "Everything starts from your trees. The left sidebar is ordered the way most growers work through a day: first an overview, then today’s work, then the garden, then care, nursery, yamadori, and the things you keep in stock."
+                "Everything starts from your trees. The left sidebar is ordered the way most growers work through a day: first an overview, then today’s work, then the garden and shaping, then care, nursery, yamadori, inventory, and economy."
             ])
         }
     }
@@ -113,14 +116,29 @@ struct GettingStartedView: View {
     private var gardenBox: some View {
         HandbookCollapseBox(
             title: "Garden",
-            excerpt: "Trees, collections, and locations — the living collection day to day.",
+            excerpt: "Trees, collections, gardens, and locations — the living collection.",
             systemImage: "tree"
         ) {
             guideParagraphs([
                 "Garden is where your living collection lives day to day.",
                 "Trees shows My Trees and Former Trees. Add a new tree from scratch, or duplicate an existing tree’s info when you are registering a similar one. Open a tree to see Overview — Design & development, Care & next step, and Tree story — then edit details (changes save as you go), add photos, assign a pot, and follow its timeline of work and notes. Edit → Undo can restore a deleted tree or a saved tree edit on Mac.",
                 "Collections let you group trees the way you think about them — for example by style, bench, or a project you are working on. You can build a collection by hand, or use smart collections that gather trees that match rules you set.",
-                "Locations is the map of your gardens and places. Put trees and spots where they actually stand so weather and placement stay connected to real ground."
+                "Gardens are the named places you grow — a home garden, a mountain plot, a club space. Each garden can have its own climate notes and care timing. Settings also holds your garden list for profile and weather.",
+                "Locations are the spots inside a garden (or elsewhere) where a tree actually stands — a bench, a greenhouse, a winter shelf. Put trees on real Locations so placement, winter and spring care, and weather stay connected to the ground."
+            ])
+        }
+    }
+
+    private var shapingBox: some View {
+        HandbookCollapseBox(
+            title: "Shaping",
+            excerpt: "Design intent and work in progress on each tree.",
+            systemImage: "pencil.and.outline"
+        ) {
+            guideParagraphs([
+                "Shaping is where design lives — the plan for a tree’s form, and the work still in progress.",
+                "Open Shaping from the sidebar for trees that have shaping notes, or open a tree and switch to its Shaping view. Record what you intend (style, direction, next steps) and what is underway so the collection’s design work stays visible, not only in your head.",
+                "Dashboard also surfaces trees with shaping in progress so you can jump straight back into that work."
             ])
         }
     }
@@ -178,15 +196,44 @@ struct GettingStartedView: View {
         }
     }
 
+    private var economyBox: some View {
+        HandbookCollapseBox(
+            title: "Economy",
+            excerpt: "Purchase, current value, sales, and ledger for the collection.",
+            systemImage: "sterlingsign.circle"
+        ) {
+            guideParagraphs([
+                "Economy is where money and value for the collection come together — not a bank, but a clear view of what you have spent, what you hold, and what has come back in.",
+                "Open sections for Trees in care, Pots, and Inventory to see purchase and current totals. Sold trees show disposal income. You can also add other assets, education, and services as ledger entries. At the bottom, Money spent, Holdings, and Income summarize the picture.",
+                "Purchase and current amounts on trees and pots feed this overview. Currency and related preferences live in Settings."
+            ])
+        }
+    }
+
     private var mediaBox: some View {
         HandbookCollapseBox(
             title: "Media",
-            excerpt: "Images, documents, and videos with your library.",
+            excerpt: "Images, Documents, Videos, and related files.",
             systemImage: "photo.on.rectangle"
         ) {
             guideParagraphs([
-                "Media holds the pictures of your trees and work. Under Images you can import photos, crop a presentation view without changing the original file, and rotate when needed. Mark a primary photo on a tree so lists and Overview show the face you want.",
-                "Documents and Videos are there when you want to keep related files with the library. Browse Images from here, or open a tree’s photos from the tree itself."
+                "Media keeps the files that belong with your library — not only pictures.",
+                "Images is for photos of trees and work. Import, crop a presentation view without changing the original, rotate when needed, and mark a primary photo so lists and Overview show the face you want. You can browse all images here, or open a tree’s photos from the tree itself.",
+                "Documents holds PDFs and other files you want next to the collection — invoices, notes from a workshop, species sheets. Videos (and related media types) are there when you want moving reference with the same library."
+            ])
+        }
+    }
+
+    private var workBox: some View {
+        HandbookCollapseBox(
+            title: "Work",
+            excerpt: "What you have already done — the history across trees.",
+            systemImage: "wrench.and.screwdriver"
+        ) {
+            guideParagraphs([
+                "Work is the record of care and techniques you have already carried out — watering, wiring, repotting, and the rest — linked to the trees they belong to.",
+                "Open Work when you want to scan recent activity across the collection without opening each tree. Completing a Task often creates Work so the calendar of plans and the history of deeds stay connected.",
+                "On Mac, Work also lives under Workshop alongside Calendar. On each tree, the same history appears in the tree’s own timeline."
             ])
         }
     }
@@ -212,7 +259,7 @@ struct GettingStartedView: View {
         ) {
             guideParagraphs([
                 "Many workspace pages show a question-mark control near the title or next to New…. Tap it for a short note about that page — what it is for, and where related tools live.",
-                "Page help is meant to be brief. For the full tour of the app, stay here in Getting Started."
+                "Page help is meant to be brief. For the full tour of the app, stay here in Welcome to Bonsai World."
             ])
         }
     }
@@ -220,24 +267,25 @@ struct GettingStartedView: View {
     private var contextToolsBox: some View {
         HandbookCollapseBox(
             title: "Context Tools",
-            excerpt: "Actions for the area you are in right now (Mac).",
-            systemImage: "wrench.and.screwdriver"
+            excerpt: "The action strip for the page you are on (Mac).",
+            systemImage: "sidebar.squares.leading"
         ) {
             guideParagraphs([
-                "At the bottom of the left sidebar you will always find Context Tools. This is the place to do something in the area you are in right now.",
-                "The tools change as you move — for example Tree Tools when you are in Garden → Trees. Look here first when you want to add a tree, import photos, or take the next step for the page you have open. On iPhone, the same kinds of actions live in the page’s own buttons and menus."
+                "Context Tools sits at the bottom of the left sidebar on Mac. It is not a separate module — it is the place to act on whatever you are looking at right now.",
+                "The tools change with the page: Tree Tools when you are in Garden → Trees, pot or inventory actions when you are in Inventory, import and media actions when you are in Media, and so on. Look here first when you want to add something, delete, import photos, or take the next step for the open page.",
+                "If a button seems “missing” from the main workspace, check Context Tools before searching the menus. On iPhone there is no Context Tools strip; the same kinds of actions live in each page’s own buttons and menus."
             ])
         }
     }
 
     private var librarySettingsBox: some View {
         HandbookCollapseBox(
-            title: "Library & Settings",
-            excerpt: "Profile, sync, backup, and how your data lives on this Mac.",
-            systemImage: "gearshape"
+            title: "My World",
+            excerpt: "Personal, preferences, catalog lists, and library storage.",
+            systemImage: "globe"
         ) {
             guideParagraphs([
-                "Settings is for you and your library: profile name and gardens, regional preferences, appearance, notifications, and reference lists such as pot brands.",
+                "My World is the place for you and the library around the trees — not the day-to-day garden workspace. Personal holds Welcome and your profile. Appearance and Preferences cover look, region, notifications, and care dates. Catalog holds reference lists such as pot brands. Library is only Library Management — where the library lives, sync, and backup.",
                 "Each device keeps a complete library in the app’s private folder. When iCloud is available, record changes sync between Mac and iPhone — iCloud is transport, not the working disk. Use Sync now in Library Management when you want to fetch or push pending changes.",
                 "Library Management is where your data lives on this Mac. From here you can see the library folder, make a backup ZIP, restore from a backup, or switch to another library. Keep backup and restore here so everyday care stays in the workspace, not buried in file menus."
             ])

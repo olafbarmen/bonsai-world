@@ -600,6 +600,10 @@ struct ContentView: View {
         switch appState.selectedSettingsPane {
         case .gettingStarted:
             GettingStartedView()
+        case .macAndIPhone:
+            MacAndIPhoneView()
+        case .sendFeedback:
+            FeedbackSettingsView()
         case .userProfile:
             UserProfileView()
         case .regionalSettings:
@@ -624,9 +628,9 @@ struct ContentView: View {
             SeedStratificationSettingsView()
         case .none:
             ContentUnavailableView(
-                "Settings",
-                systemImage: "gearshape",
-                description: Text("Choose a settings pane.")
+                "My World",
+                systemImage: "globe",
+                description: Text("Choose an item.")
             )
         }
     }

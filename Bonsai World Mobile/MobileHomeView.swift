@@ -55,6 +55,7 @@ struct MobileHomeView: View {
                     doorwaySection(title: "Nursery", items: nurseryDoorways)
                     doorwaySection(title: "Yamadori", items: yamadoriDoorways)
                     doorwaySection(title: "Inventory", items: inventoryDoorways)
+                    doorwaySection(title: "Economy", items: economyDoorways)
                     doorwaySection(title: "Media", items: mediaDoorways)
                     doorwaySection(title: "Knowledge", items: knowledgeDoorways)
                 }
@@ -689,6 +690,13 @@ struct MobileHomeView: View {
             (.inventoryKind(.tool), "Tools", stockKindCaption(.tool)),
             (.inventoryKind(.chemical), "Chemicals", stockKindCaption(.chemical)),
             (.inventoryKind(.consumable), "Consumables", stockKindCaption(.consumable))
+        ]
+    }
+
+    /// Mac sidebar Economy — single overview workspace.
+    private var economyDoorways: [(MobileRoute, String, String)] {
+        [
+            (.economy, "Economy", "Overview")
         ]
     }
 
