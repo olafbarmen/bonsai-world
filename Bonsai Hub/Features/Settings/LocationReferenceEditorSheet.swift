@@ -282,8 +282,13 @@ struct LocationReferenceEditorSheet: View {
             return
         }
 
+        let before = draft.entityID.flatMap { manager.location(id: $0) }
         switch manager.saveLocation(toSave) {
         case .success(let savedID):
+            if let before, let after = manager.location(id: savedID) {
+                appState.libraryUndo.noteLocationEdit(before: before, after: after)
+                appState.libraryUndo.closeLocationEdit(before.id)
+            }
             if let onSaved {
                 onSaved(savedID)
                 dismiss()

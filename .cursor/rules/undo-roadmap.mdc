@@ -9,4 +9,6 @@ alwaysApply: true
 
 **Done (U2):** Edit → Undo / Cmd+Z also covers a saved tree edit (including Shaping and photo name, date, gallery, and delete), a saved Yamadori trip or Find edit, Add Find, Delete Find, Delete Yamadori, Transfer to Tree, a saved collection edit, adding or removing a tree from a collection, and Delete Collection.
 
-Do not assume Undo exists for other actions (tasks, pots, work, locations) until built.
+**Done (U3):** Edit → Undo / Cmd+Z also covers a saved pot edit and Delete Pot; a saved Care Task or Schedule edit and delete; Add Work; a saved Location edit (including map pin) and Delete Location (Reference Data).
+
+Do not assume Undo exists for nursery propagation, seeds, soil stock, inventory stock, or other actions until built.

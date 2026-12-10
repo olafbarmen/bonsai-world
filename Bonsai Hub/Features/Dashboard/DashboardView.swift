@@ -127,6 +127,8 @@ private struct DashboardAdaptiveContent: View {
             }
             ShapingInProgressDashboardCard(fillsRowHeight: false)
                 .frame(width: contentWidth, alignment: .topLeading)
+            RecentActivityDashboardCard(fillsRowHeight: false)
+                .frame(width: contentWidth, alignment: .topLeading)
             CollectionOverviewDashboardCard()
                 .frame(width: contentWidth, alignment: .topLeading)
             DashboardKnowledgeCard()

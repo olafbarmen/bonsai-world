@@ -470,11 +470,29 @@ struct CareWateringView: View {
     }
 
     private func waterAllDue() {
-        var completed = 0
-        for occurrence in needsOccurrences where occurrence.isInstant {
-            if (try? taskService.completeOccurrenceInstantly(occurrence)) != nil {
-                completed += 1
+        let candidates = needsOccurrences.filter(\.isInstant)
+        var completedIDs: [UUID] = []
+        var completedNames: [String] = []
+        LibraryActivityStore.shared.suppressing {
+            for occurrence in candidates {
+                if (try? taskService.completeOccurrenceInstantly(occurrence)) != nil {
+                    if let treeID = occurrence.treeID {
+                        completedIDs.append(treeID)
+                        let name = treeService.getTree(id: treeID).map { TreePresentation.title(for: $0) } ?? "Tree"
+                        completedNames.append(name)
+                    }
+                }
             }
+        }
+        let completed = completedIDs.count
+        if completed > 0 {
+            LibraryActivityStore.shared.record(
+                title: completed == 1 ? "Watered 1 tree" : "Watered \(completed) trees",
+                detail: completedNames.prefix(6).joined(separator: ", ")
+                    + (completedNames.count > 6 ? "…" : ""),
+                relatedTreeIDs: completedIDs,
+                relatedNames: completedNames
+            )
         }
         statusMessage = completed == 0
             ? "Nothing completed."

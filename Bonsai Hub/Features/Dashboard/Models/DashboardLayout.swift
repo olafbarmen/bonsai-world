@@ -61,8 +61,8 @@ struct DashboardLayout: Hashable, Codable, Sendable {
             DashboardCardPlacement(id: .shapingInProgress, prominence: .secondary),
             DashboardCardPlacement(id: .collectionOverview, prominence: .secondary),
             DashboardCardPlacement(id: .knowledge, prominence: .secondary),
+            DashboardCardPlacement(id: .recentWork, prominence: .secondary),
             DashboardCardPlacement(id: .upcoming, prominence: .secondary, isHidden: true),
-            DashboardCardPlacement(id: .recentWork, prominence: .secondary, isHidden: true),
             DashboardCardPlacement(id: .repotting, prominence: .secondary, isHidden: true),
             DashboardCardPlacement(id: .quickStatistics, prominence: .secondary, isHidden: true),
             DashboardCardPlacement(id: .todaysCare, prominence: .primary, isHidden: true)

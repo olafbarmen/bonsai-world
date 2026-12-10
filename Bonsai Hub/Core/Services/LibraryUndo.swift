@@ -2,7 +2,8 @@
 //  LibraryUndo.swift
 //  Bonsai World
 //
-//  Edit → Undo / Cmd+Z for tree edits, photos, Yamadori, and collections.
+//  Edit → Undo / Cmd+Z for tree edits, photos, Yamadori, collections,
+//  pots, tasks/schedules, work, and locations (U1–U3).
 //  One undo step per editing session (autosave stays inside that step).
 //
 
@@ -26,6 +27,10 @@ final class LibraryUndoTarget {
     private weak var treeService: TreeService?
     private weak var yamadoriService: YamadoriService?
     private weak var imageService: ImageService?
+    private weak var potService: PotService?
+    private weak var taskService: TaskService?
+    private weak var workService: WorkService?
+    private weak var referenceDataManager: ReferenceDataManager?
     weak var undoManager: UndoManager?
 
     private var isApplying = false
@@ -33,15 +38,27 @@ final class LibraryUndoTarget {
     private var openYamadoriEdits: [UUID: RecordBox<Yamadori>] = [:]
     private var openFindEdits: [UUID: RecordBox<YamadoriFind>] = [:]
     private var openCollectionEdits: [UUID: RecordBox<Collection>] = [:]
+    private var openPotEdits: [UUID: RecordBox<Pot>] = [:]
+    private var openCareTaskEdits: [UUID: RecordBox<CareTask>] = [:]
+    private var openCareScheduleEdits: [UUID: RecordBox<CareSchedule>] = [:]
+    private var openLocationEdits: [UUID: RecordBox<LocationReference>] = [:]
 
     func attach(
         treeService: TreeService,
         yamadoriService: YamadoriService,
-        imageService: ImageService
+        imageService: ImageService,
+        potService: PotService,
+        taskService: TaskService,
+        workService: WorkService,
+        referenceDataManager: ReferenceDataManager
     ) {
         self.treeService = treeService
         self.yamadoriService = yamadoriService
         self.imageService = imageService
+        self.potService = potService
+        self.taskService = taskService
+        self.workService = workService
+        self.referenceDataManager = referenceDataManager
     }
 
     // MARK: - Tree fields and photos
@@ -222,6 +239,114 @@ final class LibraryUndoTarget {
         undoManager.setActionName("Edit Collection")
     }
 
+    // MARK: - Pots (U3)
+
+    func notePotEdit(before: Pot, after: Pot) {
+        noteRecord(
+            before: before,
+            after: after,
+            open: &openPotEdits,
+            actionName: "Edit Pot"
+        ) { [weak self] value, manager in
+            self?.applyPot(value, undoManager: manager, actionName: "Edit Pot", inverse: nil)
+        }
+    }
+
+    func closePotEdit(_ id: UUID) {
+        openPotEdits[id] = nil
+    }
+
+    func notePotDeleted(_ pot: Pot) {
+        guard !isApplying, let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { target in
+            target.restoreDeletedPot(pot, undoManager: undoManager)
+        }
+        undoManager.setActionName("Delete Pot")
+    }
+
+    // MARK: - Tasks / Schedules (U3)
+
+    func noteCareTaskEdit(before: CareTask, after: CareTask) {
+        noteRecord(
+            before: before,
+            after: after,
+            open: &openCareTaskEdits,
+            actionName: "Edit Task"
+        ) { [weak self] value, manager in
+            self?.applyCareTask(value, undoManager: manager, actionName: "Edit Task", inverse: nil)
+        }
+    }
+
+    func closeCareTaskEdit(_ id: UUID) {
+        openCareTaskEdits[id] = nil
+    }
+
+    func noteCareTaskDeleted(_ task: CareTask) {
+        guard !isApplying, let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { target in
+            target.restoreDeletedCareTask(task, undoManager: undoManager)
+        }
+        undoManager.setActionName("Delete Task")
+    }
+
+    func noteCareScheduleEdit(before: CareSchedule, after: CareSchedule) {
+        noteRecord(
+            before: before,
+            after: after,
+            open: &openCareScheduleEdits,
+            actionName: "Edit Schedule"
+        ) { [weak self] value, manager in
+            self?.applyCareSchedule(value, undoManager: manager, actionName: "Edit Schedule", inverse: nil)
+        }
+    }
+
+    func closeCareScheduleEdit(_ id: UUID) {
+        openCareScheduleEdits[id] = nil
+    }
+
+    func noteCareScheduleDeleted(_ schedule: CareSchedule) {
+        guard !isApplying, let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { target in
+            target.restoreDeletedCareSchedule(schedule, undoManager: undoManager)
+        }
+        undoManager.setActionName("Delete Schedule")
+    }
+
+    // MARK: - Work (U3)
+
+    func noteWorkCreated(_ record: WorkRecord) {
+        guard !isApplying, let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { target in
+            target.undoCreatedWork(record, undoManager: undoManager)
+        }
+        undoManager.setActionName("Add Work")
+    }
+
+    // MARK: - Locations (U3)
+
+    func noteLocationEdit(before: LocationReference, after: LocationReference) {
+        noteRecord(
+            before: before,
+            after: after,
+            open: &openLocationEdits,
+            actionName: "Edit Location"
+        ) { [weak self] value, manager in
+            self?.applyLocation(value, undoManager: manager, actionName: "Edit Location", inverse: nil)
+        }
+    }
+
+    func closeLocationEdit(_ id: UUID) {
+        openLocationEdits[id] = nil
+    }
+
+    func noteLocationDeleted(_ location: LocationReference) {
+        guard !isApplying, let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { target in
+            target.restoreDeletedLocation(location, undoManager: undoManager)
+        }
+        undoManager.setActionName("Delete Location")
+    }
+
     // MARK: - Apply
 
     private func applyTree(_ box: TreeEditBox, forward: Bool, undoManager: UndoManager?) {
@@ -269,10 +394,12 @@ final class LibraryUndoTarget {
         isApplying = true
         let current = yamadoriService?.getYamadori(id: trip.id)
         defer { isApplying = false }
-        if yamadoriService?.getYamadori(id: trip.id) != nil {
-            _ = try? yamadoriService?.updateYamadori(trip)
-        } else {
-            _ = try? yamadoriService?.createYamadori(trip)
+        LibraryActivityStore.shared.suppressing {
+            if yamadoriService?.getYamadori(id: trip.id) != nil {
+                _ = try? yamadoriService?.updateYamadori(trip)
+            } else {
+                _ = try? yamadoriService?.createYamadori(trip)
+            }
         }
         openYamadoriEdits[trip.id] = nil
         let next = inverse ?? current
@@ -292,10 +419,12 @@ final class LibraryUndoTarget {
         isApplying = true
         let current = yamadoriService?.getFind(id: find.id)
         defer { isApplying = false }
-        if yamadoriService?.getFind(id: find.id) != nil {
-            _ = try? yamadoriService?.updateFind(find)
-        } else {
-            _ = try? yamadoriService?.createFind(find)
+        LibraryActivityStore.shared.suppressing {
+            if yamadoriService?.getFind(id: find.id) != nil {
+                _ = try? yamadoriService?.updateFind(find)
+            } else {
+                _ = try? yamadoriService?.createFind(find)
+            }
         }
         openFindEdits[find.id] = nil
         let next = inverse ?? current
@@ -309,9 +438,11 @@ final class LibraryUndoTarget {
     private func restoreDeletedYamadori(trip: Yamadori, finds: [YamadoriFind], undoManager: UndoManager?) {
         isApplying = true
         defer { isApplying = false }
-        _ = try? yamadoriService?.createYamadori(trip)
-        for find in finds {
-            _ = try? yamadoriService?.createFind(find)
+        LibraryActivityStore.shared.suppressing {
+            _ = try? yamadoriService?.createYamadori(trip)
+            for find in finds {
+                _ = try? yamadoriService?.createFind(find)
+            }
         }
         undoManager?.registerUndo(withTarget: self) { target in
             target.redoDeleteYamadori(trip: trip, finds: finds, undoManager: undoManager)
@@ -332,7 +463,9 @@ final class LibraryUndoTarget {
     private func restoreDeletedFind(_ find: YamadoriFind, undoManager: UndoManager?) {
         isApplying = true
         defer { isApplying = false }
-        _ = try? yamadoriService?.createFind(find)
+        LibraryActivityStore.shared.suppressing {
+            _ = try? yamadoriService?.createFind(find)
+        }
         undoManager?.registerUndo(withTarget: self) { target in
             target.redoDeleteFind(find, undoManager: undoManager)
         }
@@ -365,16 +498,18 @@ final class LibraryUndoTarget {
         let find = forward ? box.afterFind : box.beforeFind
         let tree = forward ? Optional(box.afterTree) : box.beforeTree
         let createdTreeID = box.beforeTree?.id == box.afterTree.id ? nil : box.afterTree.id
-        if yamadoriService?.getFind(id: find.id) != nil {
-            _ = try? yamadoriService?.updateFind(find)
-        } else {
-            _ = try? yamadoriService?.createFind(find)
-        }
-        if let tree {
-            _ = try? treeService?.restoreTreeSnapshot(tree)
-        }
-        if !forward, let createdTreeID {
-            try? treeService?.deleteTree(id: createdTreeID)
+        LibraryActivityStore.shared.suppressing {
+            if yamadoriService?.getFind(id: find.id) != nil {
+                _ = try? yamadoriService?.updateFind(find)
+            } else {
+                _ = try? yamadoriService?.createFind(find)
+            }
+            if let tree {
+                _ = try? treeService?.restoreTreeSnapshot(tree)
+            }
+            if !forward, let createdTreeID {
+                try? treeService?.deleteTree(id: createdTreeID)
+            }
         }
         undoManager?.registerUndo(withTarget: self) { target in
             target.applyTransfer(box, forward: !forward, undoManager: undoManager)
@@ -445,6 +580,186 @@ final class LibraryUndoTarget {
             )
         }
         undoManager?.setActionName(actionName)
+    }
+
+    private func applyPot(
+        _ pot: Pot,
+        undoManager: UndoManager?,
+        actionName: String,
+        inverse: Pot?
+    ) {
+        isApplying = true
+        let current = potService?.getPot(id: pot.id)
+        defer { isApplying = false }
+        if potService?.getPot(id: pot.id) != nil {
+            _ = try? potService?.updatePot(pot)
+        } else {
+            _ = try? potService?.createPot(pot)
+        }
+        openPotEdits[pot.id] = nil
+        let next = inverse ?? current
+        guard let next else { return }
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.applyPot(next, undoManager: undoManager, actionName: actionName, inverse: pot)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    private func restoreDeletedPot(_ pot: Pot, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        _ = try? potService?.createPot(pot)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.redoDeletePot(pot, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Delete Pot")
+    }
+
+    private func redoDeletePot(_ pot: Pot, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        try? potService?.deletePot(id: pot.id)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.restoreDeletedPot(pot, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Delete Pot")
+    }
+
+    private func applyCareTask(
+        _ task: CareTask,
+        undoManager: UndoManager?,
+        actionName: String,
+        inverse: CareTask?
+    ) {
+        isApplying = true
+        let current = taskService?.tasks.first(where: { $0.id == task.id })
+        defer { isApplying = false }
+        _ = try? taskService?.restoreTaskSnapshot(task)
+        openCareTaskEdits[task.id] = nil
+        let next = inverse ?? current
+        guard let next else { return }
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.applyCareTask(next, undoManager: undoManager, actionName: actionName, inverse: task)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    private func restoreDeletedCareTask(_ task: CareTask, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        _ = try? taskService?.restoreTaskSnapshot(task)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.redoDeleteCareTask(task, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Delete Task")
+    }
+
+    private func redoDeleteCareTask(_ task: CareTask, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        try? taskService?.deleteTask(id: task.id)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.restoreDeletedCareTask(task, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Delete Task")
+    }
+
+    private func applyCareSchedule(
+        _ schedule: CareSchedule,
+        undoManager: UndoManager?,
+        actionName: String,
+        inverse: CareSchedule?
+    ) {
+        isApplying = true
+        let current = taskService?.schedules.first(where: { $0.id == schedule.id })
+        defer { isApplying = false }
+        _ = try? taskService?.restoreScheduleSnapshot(schedule)
+        openCareScheduleEdits[schedule.id] = nil
+        let next = inverse ?? current
+        guard let next else { return }
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.applyCareSchedule(next, undoManager: undoManager, actionName: actionName, inverse: schedule)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    private func restoreDeletedCareSchedule(_ schedule: CareSchedule, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        _ = try? taskService?.restoreScheduleSnapshot(schedule)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.redoDeleteCareSchedule(schedule, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Delete Schedule")
+    }
+
+    private func redoDeleteCareSchedule(_ schedule: CareSchedule, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        try? taskService?.deleteSchedule(id: schedule.id)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.restoreDeletedCareSchedule(schedule, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Delete Schedule")
+    }
+
+    private func undoCreatedWork(_ record: WorkRecord, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        try? workService?.deleteWork(id: record.id)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.restoreCreatedWork(record, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Add Work")
+    }
+
+    private func restoreCreatedWork(_ record: WorkRecord, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        _ = try? workService?.importWorkRecord(record)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.undoCreatedWork(record, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Add Work")
+    }
+
+    private func applyLocation(
+        _ location: LocationReference,
+        undoManager: UndoManager?,
+        actionName: String,
+        inverse: LocationReference?
+    ) {
+        isApplying = true
+        let current = referenceDataManager?.location(id: location.id)
+        defer { isApplying = false }
+        referenceDataManager?.restoreLocation(location)
+        openLocationEdits[location.id] = nil
+        let next = inverse ?? current
+        guard let next else { return }
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.applyLocation(next, undoManager: undoManager, actionName: actionName, inverse: location)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    private func restoreDeletedLocation(_ location: LocationReference, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        referenceDataManager?.restoreLocation(location)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.redoDeleteLocation(location, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Delete Location")
+    }
+
+    private func redoDeleteLocation(_ location: LocationReference, undoManager: UndoManager?) {
+        isApplying = true
+        defer { isApplying = false }
+        referenceDataManager?.delete(location.id, in: .locations)
+        undoManager?.registerUndo(withTarget: self) { target in
+            target.restoreDeletedLocation(location, undoManager: undoManager)
+        }
+        undoManager?.setActionName("Delete Location")
     }
 
     private func noteRecord<Value: Identifiable>(

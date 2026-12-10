@@ -105,6 +105,11 @@ final class TreeProjectService {
         let created = try repository.createProject(project)
         reload()
         noteCloudKitChange(id: created.id)
+        let label = created.title.isEmpty ? (created.projectCode.isEmpty ? "Project" : created.projectCode) : created.title
+        LibraryActivityStore.shared.record(
+            title: "New project “\(label)”",
+            relatedTreeIDs: created.treeIDs
+        )
         return created
     }
 
@@ -123,9 +128,15 @@ final class TreeProjectService {
     }
 
     func deleteProject(id: UUID) throws {
+        let label = projects.first(where: { $0.id == id }).map { project in
+            project.title.isEmpty ? (project.projectCode.isEmpty ? "Project" : project.projectCode) : project.title
+        }
         try repository.deleteProject(id: id)
         reload()
         noteCloudKitChange(id: id, deleted: true)
+        if let label {
+            LibraryActivityStore.shared.record(title: "Deleted project “\(label)”")
+        }
     }
 
     /// Merges Tree Projects from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.

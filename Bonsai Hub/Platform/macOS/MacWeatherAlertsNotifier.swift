@@ -11,17 +11,19 @@ import Foundation
 
 enum MacWeatherAlertsNotifier {
     static let morningRequestID = "bonsai.world.weather.alerts.0715"
-    private static let enabledKey = "bonsai.world.weather.alerts.enabled"
     private static let lastFingerprintKey = "bonsai.world.weather.alerts.lastFingerprint"
     private static let lastPromptDayKey = "bonsai.world.weather.alerts.lastPromptDay"
 
     /// Grower preference. Default on once Garden Position exists.
+    /// Backed by ``MacNotificationPreferences`` (Mac and app).
     static var isEnabled: Bool {
-        get {
-            if UserDefaults.standard.object(forKey: enabledKey) == nil { return true }
-            return UserDefaults.standard.bool(forKey: enabledKey)
+        get { MacNotificationPreferences.delivery(for: .weatherCare).showsOnMac }
+        set {
+            MacNotificationPreferences.setDelivery(
+                newValue ? .onPhone : .off,
+                for: .weatherCare
+            )
         }
-        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
     /// Schedule morning digest and, when useful, a near-term heads-up from current risks.
@@ -31,7 +33,8 @@ enum MacWeatherAlertsNotifier {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
-        guard isEnabled, hasGardenPosition else {
+        let onMac = MacNotificationPreferences.delivery(for: .weatherCare).showsOnMac
+        guard onMac, hasGardenPosition else {
             center.removePendingNotificationRequests(withIdentifiers: [morningRequestID])
             return
         }

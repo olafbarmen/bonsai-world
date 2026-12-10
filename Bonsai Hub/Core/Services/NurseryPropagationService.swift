@@ -428,7 +428,12 @@ final class NurseryPropagationService {
             }
         }
         project.updatedAt = .now
-        return try commitUpdate(project)
+        let saved = try commitUpdate(project)
+        LibraryActivityStore.shared.record(
+            title: "\(saved.projectCode) → \(saved.stage.title(for: saved.kind))",
+            detail: saved.kind.singularTitle
+        )
+        return saved
     }
 
     @discardableResult
@@ -500,9 +505,11 @@ final class NurseryPropagationService {
                 try? taskService.deleteTask(id: next.id)
             }
         }
+        let label = "\(project.kind.singularTitle) \(project.projectCode)"
         try repository.deleteProject(id: id)
         reload()
         noteCloudKitChange(id: id, deleted: true)
+        LibraryActivityStore.shared.record(title: "Deleted \(label)")
     }
 
     // MARK: - Air Layer tasks
@@ -750,6 +757,10 @@ final class NurseryPropagationService {
         let saved = try repository.createProject(project)
         reload()
         noteCloudKitChange(id: saved.id)
+        LibraryActivityStore.shared.record(
+            title: "New \(saved.kind.singularTitle.lowercased()) \(saved.projectCode)",
+            detail: saved.botanicalName
+        )
         return saved
     }
 

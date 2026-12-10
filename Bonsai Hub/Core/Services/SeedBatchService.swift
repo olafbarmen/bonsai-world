@@ -754,7 +754,7 @@ final class SeedBatchService {
                 try? taskService.deleteTask(id: task.id)
             }
         }
-        try commitDelete(id: id)
+        try commitDelete(id: id, activityTitle: "Deleted seed batch \(batch.batchCode)")
     }
 
 
@@ -785,6 +785,10 @@ final class SeedBatchService {
         let saved = try repository.createBatch(batch)
         reload()
         noteCloudKitChange(id: saved.id)
+        LibraryActivityStore.shared.record(
+            title: "New seed batch \(saved.batchCode)",
+            detail: saved.botanicalName
+        )
         return saved
     }
 
@@ -795,10 +799,13 @@ final class SeedBatchService {
         return saved
     }
 
-    private func commitDelete(id: UUID) throws {
+    private func commitDelete(id: UUID, activityTitle: String? = nil) throws {
         try repository.deleteBatch(id: id)
         reload()
         noteCloudKitChange(id: id, deleted: true)
+        if let activityTitle {
+            LibraryActivityStore.shared.record(title: activityTitle)
+        }
     }
 
     private func noteCloudKitChange(id: UUID, deleted: Bool = false) {

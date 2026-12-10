@@ -18,6 +18,7 @@ struct MobileHomeView: View {
     @State private var isShowingNotes = false
     @State private var isTakingPhoto = false
     @State private var showsShapingTrees = false
+    @State private var isRecentActivityPresented = false
     @State private var weather = MobileWeatherService()
     @Bindable private var regional = MobileRegionalPreferences.shared
 
@@ -82,6 +83,9 @@ struct MobileHomeView: View {
         }
         .sheet(isPresented: $showsShapingTrees) {
             shapingTreesSheet
+        }
+        .sheet(isPresented: $isRecentActivityPresented) {
+            MobileRecentActivityListView()
         }
         .task { await refreshWeather() }
         .onChange(of: scenePhase) { _, phase in
@@ -516,46 +520,50 @@ struct MobileHomeView: View {
     }
 
     private var recentWorkSection: some View {
-        let latest = library.recentWork(limit: 1).first
+        let preview = LibraryActivityStore.shared.previewEvents.prefix(3)
         return VStack(alignment: .leading, spacing: FaloSpacing.small) {
-            sectionHeader("Recent Work", showsViewAll: latest != nil) {
-                appendMobileRoute(.work)
+            sectionHeader("Recent activity", showsViewAll: !preview.isEmpty) {
+                isRecentActivityPresented = true
             }
-            if let latest {
-                Button {
-                    if let treeID = latest.treeIDs.first {
-                        openMobileTree(treeID)
-                    } else {
-                        appendMobileRoute(.work)
-                    }
-                } label: {
-                    HStack(spacing: FaloSpacing.small) {
-                        if let treeID = latest.treeIDs.first, let tree = library.tree(id: treeID) {
-                            MobileTreeImage(tree: tree, style: .list)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(CanonicalWorkTypeID.name(for: latest.workTypeID))
-                                .font(FaloTypography.caption)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                            Text(recentWorkSubtitle(latest))
-                                .font(FaloTypography.caption)
-                                .foregroundStyle(BonsaiWorldColors.textSecondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(FaloCardTypography.sectionTitle)
-                            .foregroundStyle(BonsaiWorldColors.textTertiary)
-                    }
-                    .padding(FaloSpacing.small)
-                    .background(homeCardFill, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            } else {
-                Text("No work yet.")
+            if preview.isEmpty {
+                Text("No recent activity.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
+            } else {
+                VStack(alignment: .leading, spacing: FaloSpacing.small) {
+                    ForEach(Array(preview)) { event in
+                        Button {
+                            if let treeID = event.relatedTreeIDs.first, event.relatedTreeIDs.count == 1 {
+                                openMobileTree(treeID)
+                            } else {
+                                isRecentActivityPresented = true
+                            }
+                        } label: {
+                            HStack(spacing: FaloSpacing.small) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(event.title)
+                                        .font(FaloTypography.caption)
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                                        .lineLimit(2)
+                                    if let detail = event.detail, !detail.isEmpty {
+                                        Text(detail)
+                                            .font(FaloTypography.caption)
+                                            .foregroundStyle(BonsaiWorldColors.textSecondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(FaloCardTypography.sectionTitle)
+                                    .foregroundStyle(BonsaiWorldColors.textTertiary)
+                            }
+                            .padding(FaloSpacing.small)
+                            .background(homeCardFill, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
     }

@@ -139,6 +139,10 @@ final class YamadoriService {
         let created = try repository.createYamadori(yamadori)
         reload()
         noteTripCloudKitChange(id: created.id)
+        let name = created.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        LibraryActivityStore.shared.record(
+            title: name.isEmpty ? "New yamadori trip" : "New yamadori trip “\(name)”"
+        )
         return created
     }
 
@@ -167,6 +171,7 @@ final class YamadoriService {
         let created = try repository.createFind(find)
         reload()
         noteFindCloudKitChange(id: created.id)
+        LibraryActivityStore.shared.record(title: "New find \(created.yamadoriCode)")
         return created
     }
 
@@ -293,6 +298,7 @@ final class YamadoriService {
     }
 
     func deleteYamadori(id: UUID) throws {
+        let name = getYamadori(id: id)?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let cascadedFindIDs = repository.finds(forYamadoriID: id).map(\.id)
         try repository.deleteYamadori(id: id)
         reload()
@@ -300,6 +306,9 @@ final class YamadoriService {
         for findID in cascadedFindIDs {
             noteFindCloudKitChange(id: findID, deleted: true)
         }
+        LibraryActivityStore.shared.record(
+            title: name.isEmpty ? "Deleted yamadori trip" : "Deleted yamadori trip “\(name)”"
+        )
     }
 
     // MARK: - Update Find
@@ -655,7 +664,9 @@ final class YamadoriService {
             primaryImageID: primaryImageID,
             imageIDs: imageIDs
         )
-        let created = try treeService.createTree(tree)
+        let created = try LibraryActivityStore.shared.suppressing {
+            try treeService.createTree(tree)
+        }
 
         find.status = .collected
         find.collectionDate = date
@@ -668,6 +679,13 @@ final class YamadoriService {
             )
         )
         let updated = try updateFind(find)
+        let title = TreePresentation.title(for: created)
+        LibraryActivityStore.shared.record(
+            title: "Collected \(created.bonsaiName)",
+            detail: title == created.bonsaiName ? nil : title,
+            relatedTreeIDs: [created.id],
+            relatedNames: [title]
+        )
         return (updated, created)
     }
 
@@ -695,42 +713,56 @@ final class YamadoriService {
             collectBatchCompleted = 0
         }
 
-        for id in findIDs {
-            defer { collectBatchCompleted += 1 }
+        LibraryActivityStore.shared.suppressing {
+            for id in findIDs {
+                defer { collectBatchCompleted += 1 }
 
-            guard let find = getFind(id: id) else {
-                failures.append((code: id.uuidString, message: "Find not found."))
-                continue
-            }
-            if !find.status.isUncollected {
-                skippedAlreadyCollected += 1
-                continue
-            }
-            guard find.genusID != nil, find.speciesID != nil else {
-                failures.append((code: find.yamadoriCode, message: YamadoriServiceError.genusAndSpeciesRequired.localizedDescription))
-                continue
-            }
-            guard let names = namesByFindID[id] else {
-                failures.append((code: find.yamadoriCode, message: YamadoriServiceError.genusAndSpeciesRequired.localizedDescription))
-                continue
-            }
+                guard let find = getFind(id: id) else {
+                    failures.append((code: id.uuidString, message: "Find not found."))
+                    continue
+                }
+                if !find.status.isUncollected {
+                    skippedAlreadyCollected += 1
+                    continue
+                }
+                guard find.genusID != nil, find.speciesID != nil else {
+                    failures.append((code: find.yamadoriCode, message: YamadoriServiceError.genusAndSpeciesRequired.localizedDescription))
+                    continue
+                }
+                guard let names = namesByFindID[id] else {
+                    failures.append((code: find.yamadoriCode, message: YamadoriServiceError.genusAndSpeciesRequired.localizedDescription))
+                    continue
+                }
 
-            do {
-                let result = try markCollected(
-                    id: id,
-                    draft: draft,
-                    acquisitionMethodID: acquisitionMethodID,
-                    treeStageID: treeStageID,
-                    genusName: names.genus,
-                    speciesName: names.species,
-                    cultivarName: names.cultivar,
-                    validLocationIDs: validLocationIDs,
-                    date: date
-                )
-                trees.append(result.tree)
-            } catch {
-                failures.append((code: find.yamadoriCode, message: error.localizedDescription))
+                do {
+                    let result = try markCollected(
+                        id: id,
+                        draft: draft,
+                        acquisitionMethodID: acquisitionMethodID,
+                        treeStageID: treeStageID,
+                        genusName: names.genus,
+                        speciesName: names.species,
+                        cultivarName: names.cultivar,
+                        validLocationIDs: validLocationIDs,
+                        date: date
+                    )
+                    trees.append(result.tree)
+                } catch {
+                    failures.append((code: find.yamadoriCode, message: error.localizedDescription))
+                }
             }
+        }
+        if !trees.isEmpty {
+            let names = trees.map { TreePresentation.title(for: $0) }
+            LibraryActivityStore.shared.record(
+                title: trees.count == 1
+                    ? "Collected \(trees[0].bonsaiName)"
+                    : "Collected \(trees.count) finds",
+                detail: names.prefix(6).joined(separator: ", ")
+                    + (names.count > 6 ? "…" : ""),
+                relatedTreeIDs: trees.map(\.id),
+                relatedNames: names
+            )
         }
 
         return YamadoriCollectBatchResult(
@@ -1005,7 +1037,9 @@ final class YamadoriService {
             imageIDs: imageIDs
         )
 
-        let created = try treeService.createTree(tree)
+        let created = try LibraryActivityStore.shared.suppressing {
+            try treeService.createTree(tree)
+        }
 
         let now = Date.now
         find.status = .transferred
@@ -1020,6 +1054,7 @@ final class YamadoriService {
             )
         )
         _ = try updateFind(find)
+        recordMovedToMyTrees(tree: created, findCode: find.yamadoriCode)
         return created
     }
 
@@ -1097,6 +1132,7 @@ final class YamadoriService {
             )
         )
         _ = try updateFind(find)
+        recordMovedToMyTrees(tree: updated, findCode: find.yamadoriCode)
         return updated
     }
 
@@ -1155,7 +1191,19 @@ final class YamadoriService {
             tree.acquisitionNotes += "\(prefix)Moved to My Trees — \(trimmedTransfer)"
         }
 
-        return try treeService.graduateYamadoriTree(tree)
+        let updated = try treeService.graduateYamadoriTree(tree)
+        recordMovedToMyTrees(tree: updated, findCode: nil)
+        return updated
+    }
+
+    private func recordMovedToMyTrees(tree: Tree, findCode: String?) {
+        let title = TreePresentation.title(for: tree)
+        LibraryActivityStore.shared.record(
+            title: "Moved “\(title)” to My Trees",
+            detail: findCode,
+            relatedTreeIDs: [tree.id],
+            relatedNames: [title]
+        )
     }
 }
 

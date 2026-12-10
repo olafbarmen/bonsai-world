@@ -6773,12 +6773,12 @@ final class DemoLibrary: @unchecked Sendable {
         persistProfile()
     }
 
-    /// Schedules or clears the daily 07:00 Today Tasks local notification.
+    /// Schedules or clears Today Tasks local digests (``CareDigestSlotStore`` times).
     func refreshTodayTasksNotification() {
         refreshCareNotifications()
     }
 
-    /// Schedules or clears Today + Overdue local notifications (07:00).
+    /// Schedules or clears Today + Overdue local digests (``CareDigestSlotStore`` times).
     func refreshCareNotifications() {
         MobileTodayTasksNotifier.sync(
             todayCount: notificationTasks(due: .today, channel: .onPhone).count,
@@ -6835,8 +6835,13 @@ final class DemoLibrary: @unchecked Sendable {
     func refreshWeatherAlertsNotification(using weather: MobileWeatherService) {
         let garden = defaultGarden
         let hasPosition = garden?.latitude != nil && garden?.longitude != nil
+        MobileWeatherBackgroundRefresh.rememberGardenPosition(
+            latitude: garden?.latitude,
+            longitude: garden?.longitude
+        )
         let risks = weather.snapshot.map { WeatherRiskAssessment.todaysRisks(for: $0) } ?? []
         MobileWeatherAlertsNotifier.sync(risks: risks, hasGardenPosition: hasPosition)
+        MobileWeatherBackgroundRefresh.schedule()
     }
 
     /// Wipes the **On This iPhone** library to an empty catalog (Mac Empty Personal parity).

@@ -432,14 +432,38 @@ final class TreeService {
     /// belongs to a different Care-policy Collection.
     func addTreesToCollection(treeIDs: [UUID], collectionID: UUID) throws {
         let unique = Array(Set(treeIDs))
+        var added: [UUID] = []
         for treeID in unique where !isMember(treeID: treeID, collectionID: collectionID) {
             try addTree(treeID, to: collectionID)
+            added.append(treeID)
+        }
+        if !added.isEmpty {
+            let collectionName = collection(id: collectionID)?.name ?? "Collection"
+            let names = added.compactMap { getTree(id: $0).map { TreePresentation.title(for: $0) } }
+            LibraryActivityStore.shared.record(
+                title: added.count == 1
+                    ? "Added to “\(collectionName)”"
+                    : "Added \(added.count) trees to “\(collectionName)”",
+                detail: names.prefix(6).joined(separator: ", "),
+                relatedTreeIDs: added,
+                relatedNames: names
+            )
         }
     }
 
     /// Removes a tree from one Collection only. Does not delete the Tree.
     func removeTreeFromCollection(treeID: UUID, collectionID: UUID) {
+        let collectionName = collection(id: collectionID)?.name ?? "Collection"
+        let treeName = getTree(id: treeID).map { TreePresentation.title(for: $0) }
         try? removeTree(treeID, from: collectionID)
+        if let treeName {
+            LibraryActivityStore.shared.record(
+                title: "Removed from “\(collectionName)”",
+                detail: treeName,
+                relatedTreeIDs: [treeID],
+                relatedNames: [treeName]
+            )
+        }
     }
 
     /// Sets which Collections include this tree. Collection records are the source of truth.
@@ -706,6 +730,13 @@ final class TreeService {
             reload()
             refreshCollections()
             cloudSyncApplier?.noteLocalTreeSaved(id: created.id)
+            if syncOrigin == .local {
+                LibraryActivityStore.shared.record(
+                    title: "Added tree “\(TreePresentation.title(for: created))”",
+                    relatedTreeIDs: [created.id],
+                    relatedNames: [TreePresentation.title(for: created)]
+                )
+            }
             return created
         }
 
@@ -931,18 +962,26 @@ final class TreeService {
         guard var tree = getTree(id: id) else {
             throw TreeRepositoryError.notFound(id)
         }
+        let title = TreePresentation.title(for: tree)
         tree.disposalDate = nil
         tree.disposalMethodID = nil
         tree.disposalPartyName = ""
         tree.disposalPrice = nil
         tree.disposalNotes = ""
-        return try updateTree(tree)
+        let saved = try updateTree(tree)
+        LibraryActivityStore.shared.record(
+            title: "Returned “\(title)” to My Trees",
+            relatedTreeIDs: [id],
+            relatedNames: [title]
+        )
+        return saved
     }
 
     /// Removes the Tree, cleans manual Collection membership, and drops the
     /// photo-index binding. Does not delete gallery image assets, Work history,
     /// Pots, or Tasks — callers orchestrate those unlink / preserve steps.
     func deleteTree(id: UUID, syncOrigin: LibrarySyncOrigin = .local) throws {
+        let title = getTree(id: id).map { TreePresentation.title(for: $0) }
         try repository.deleteTree(id: id)
         removeTreeFromAllCollections(treeID: id, syncOrigin: syncOrigin)
         photoIndex?.removeBinding(treeID: id)
@@ -951,6 +990,13 @@ final class TreeService {
         bonsaiNameSequences?.reconcile(with: trees)
         if syncOrigin == .local {
             cloudSyncApplier?.noteLocalTreeDeleted(id: id)
+            if let title {
+                LibraryActivityStore.shared.record(
+                    title: "Deleted tree “\(title)”",
+                    relatedTreeIDs: [id],
+                    relatedNames: [title]
+                )
+            }
         }
     }
 
@@ -1116,11 +1162,17 @@ final class TreeService {
         guard var tree = getTree(id: treeID) else {
             throw TreeRepositoryError.notFound(treeID)
         }
+        let title = TreePresentation.title(for: tree)
         tree.imageIDs.removeAll { $0 == imageID }
         if tree.primaryImageID == imageID {
             tree.primaryImageID = tree.imageIDs.first
         }
         try updateTree(tree)
+        LibraryActivityStore.shared.record(
+            title: "Removed photo from “\(title)”",
+            relatedTreeIDs: [treeID],
+            relatedNames: [title]
+        )
     }
 
     /// Replaces gallery order (e.g. after Capture Date sort).
@@ -1207,8 +1259,14 @@ final class TreeService {
         guard var tree = getTree(id: id) else {
             throw TreeRepositoryError.notFound(id)
         }
+        let title = TreePresentation.title(for: tree)
         tree.healthStatus = healthStatus
         try updateTree(tree)
+        LibraryActivityStore.shared.record(
+            title: "Health → \(healthStatus.title) on “\(title)”",
+            relatedTreeIDs: [id],
+            relatedNames: [title]
+        )
     }
 
     /// Permanent identity is immutable after create. Always rejects changes.

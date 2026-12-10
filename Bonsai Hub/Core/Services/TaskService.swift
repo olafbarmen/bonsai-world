@@ -948,6 +948,25 @@ final class TaskService {
         return updated
     }
 
+    /// Restores a full task snapshot (Undo / CloudKit-style upsert). Keeps `id`.
+    @discardableResult
+    func restoreTaskSnapshot(_ task: CareTask) throws -> CareTask {
+        if taskRepository.getTask(id: task.id) != nil {
+            try taskRepository.updateTask(task)
+            if let index = tasks.firstIndex(where: { $0.id == task.id }) {
+                tasks[index] = task
+            } else {
+                tasks.append(task)
+            }
+        } else {
+            try taskRepository.createTask(task)
+            tasks.append(task)
+        }
+        revision += 1
+        noteCloudKitChange(id: task.id)
+        return task
+    }
+
     /// Drops pending system tasks of one kind so a turned-off auto task leaves Tasks.
     func deletePendingSystemTasks(kind: CareTaskSystemKind) throws {
         let ids = tasks.filter { $0.status == .pending && $0.systemKind == kind }.map(\.id)
@@ -1059,7 +1078,15 @@ final class TaskService {
         updated.status = .completed
         updated.completedAt = .now
         updated.resultingWorkRecordID = resultingWorkRecordID
-        return try updateTask(updated)
+        let saved = try updateTask(updated)
+        let names = source.treeIDs.compactMap { treeService.getTree(id: $0).map { TreePresentation.title(for: $0) } }
+        LibraryActivityStore.shared.record(
+            title: "Completed “\(source.title)”",
+            detail: names.isEmpty ? nil : names.joined(separator: ", "),
+            relatedTreeIDs: source.treeIDs,
+            relatedNames: names
+        )
+        return saved
     }
 
     /// Inventory pot reserved for this Repotting, when it is still held for that tree.
@@ -1248,6 +1275,23 @@ final class TaskService {
         revision += 1
         noteScheduleCloudKitChange(id: updated.id)
         return updated
+    }
+
+    /// Restores a full schedule snapshot (Undo). Keeps `id`.
+    @discardableResult
+    func restoreScheduleSnapshot(_ schedule: CareSchedule) throws -> CareSchedule {
+        if schedules.contains(where: { $0.id == schedule.id }) {
+            try scheduleRepository.updateSchedule(schedule)
+            if let index = schedules.firstIndex(where: { $0.id == schedule.id }) {
+                schedules[index] = schedule
+            }
+        } else {
+            try scheduleRepository.createSchedule(schedule)
+            schedules.append(schedule)
+        }
+        revision += 1
+        noteScheduleCloudKitChange(id: schedule.id)
+        return schedule
     }
 
     func deleteSchedule(id: UUID) throws {

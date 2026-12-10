@@ -627,7 +627,12 @@ struct PotDetailView: View {
             return
         }
         do {
+            let before = pot
             try potService.applyDetailDraft(id: pot.id, draft: draft)
+            if let after = potService.getPot(id: pot.id) {
+                appState.libraryUndo.notePotEdit(before: before, after: after)
+                appState.libraryUndo.closePotEdit(pot.id)
+            }
             self.draft = nil
             appState.potDetailInteractionMode = .viewing
         } catch {
@@ -651,6 +656,7 @@ struct PotDetailView: View {
         case .returnToAvailable:
             try? potService.returnToAvailable(potID: pot.id)
         case .deletePot:
+            appState.libraryUndo.notePotDeleted(pot)
             try? potService.deletePot(id: pot.id)
             appState.selectedPotID = nil
         case .cancel:

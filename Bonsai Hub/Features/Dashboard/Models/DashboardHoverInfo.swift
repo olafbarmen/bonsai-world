@@ -134,15 +134,16 @@ extension DashboardPlaceholderData {
             )
         case .recentWork:
             DashboardHoverInfo(
-                title: "Recent Work",
+                title: "Recent activity",
                 lines: [
-                    "Latest Work records from the library",
-                    "Tap opens the Tree"
+                    "Meaningful actions (not field autosave)",
+                    "Batch actions count as one row",
+                    "Open list for up to 100 events"
                 ]
             )
         case .shapingInProgress:
             DashboardHoverInfo(
-                title: "In Progress",
+                title: "Trees in Progress",
                 lines: [
                     "Trees with shaping content (filled field or status set)",
                     "Tap opens Shaping"

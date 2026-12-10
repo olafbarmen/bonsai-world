@@ -465,8 +465,10 @@ struct TaskDetailSheet: View {
     private func deleteSubject() {
         do {
             if let schedule {
+                appState.libraryUndo.noteCareScheduleDeleted(schedule)
                 try taskService.deleteSchedule(id: schedule.id)
             } else if let oneOffTask {
+                appState.libraryUndo.noteCareTaskDeleted(oneOffTask)
                 try taskService.deleteTask(id: oneOffTask.id)
             }
             dismiss()

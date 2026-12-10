@@ -11,6 +11,7 @@ import SwiftUI
 struct SchedulesListSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(TaskService.self) private var taskService
+    @Environment(AppState.self) private var appState
 
     @State private var editSubject: EditTaskSheet.Subject?
 
@@ -41,6 +42,7 @@ struct SchedulesListSheet: View {
                                     _ = try? taskService.setSchedule(schedule.id, isActive: isActive)
                                 },
                                 onDelete: {
+                                    appState.libraryUndo.noteCareScheduleDeleted(schedule)
                                     _ = try? taskService.deleteSchedule(id: schedule.id)
                                 }
                             )

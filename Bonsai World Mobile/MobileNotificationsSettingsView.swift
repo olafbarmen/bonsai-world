@@ -27,6 +27,7 @@ struct MobileNotificationsSettingsView: View {
         )
     }()
     @State private var weather = MobileWeatherService()
+    @State private var digestSlots = CareDigestSlotStore.slots
 
     private var hasGardenPosition: Bool {
         let garden = library.defaultGarden
@@ -44,6 +45,34 @@ struct MobileNotificationsSettingsView: View {
                     MobileNotificationPreferences.setDelivery(mode, for: .overdueCare)
                     library.refreshCareNotifications()
                 }
+                ForEach(digestSlots) { slot in
+                    HStack {
+                        DatePicker(
+                            "Digest time",
+                            selection: slotTimeBinding(slot),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .labelsHidden()
+                        Spacer(minLength: 0)
+                        if digestSlots.count > 0 {
+                            Button(role: .destructive) {
+                                CareDigestSlotStore.remove(slot)
+                                digestSlots = CareDigestSlotStore.slots
+                                library.refreshCareNotifications()
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Remove \(slot.displayLabel)")
+                        }
+                    }
+                }
+                if digestSlots.count < CareDigestSlot.maxCount {
+                    Button("Add time") {
+                        digestSlots = CareDigestSlotStore.addSlot()
+                        library.refreshCareNotifications()
+                    }
+                }
                 Button("Open Notification Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         openURL(url)
@@ -53,7 +82,7 @@ struct MobileNotificationsSettingsView: View {
             } header: {
                 sectionTitle("Digests")
             } footer: {
-                Text("On phone uses the lock screen and Notification Center at 07:00, even when Bonsai World is closed. In app only keeps the row on Home → Alerts.")
+                Text("iPhone and app: lock screen / Notification Center at your digest times when there is something to do (app can be closed), and Home → Alerts. Times use quarter hours. Empty list means no digest notifications. In app only: Alerts only.")
                     .font(FaloTypography.caption)
             }
 
@@ -70,7 +99,7 @@ struct MobileNotificationsSettingsView: View {
             } header: {
                 sectionTitle("Weather")
             } footer: {
-                Text("Heat, frost, heavy rain, and strong wind. On phone: morning note at 07:15, and a heads-up when risks change.")
+                Text("Heat, frost, heavy rain, and strong wind. iPhone and app: morning note at 07:15, and a heads-up when risks change — including when the app is closed, when iOS allows a background refresh.")
                     .font(FaloTypography.caption)
             }
 
@@ -113,7 +142,7 @@ struct MobileNotificationsSettingsView: View {
             }
 
             Section {
-                Text("These preferences stay on this iPhone. Off · In app only · On phone (app can be closed).")
+                Text("These preferences stay on this iPhone. Off · In app only · iPhone and app.")
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
             }
@@ -131,6 +160,20 @@ struct MobileNotificationsSettingsView: View {
         Binding(
             get: { workTypeModes[id] ?? .onPhone },
             set: { workTypeModes[id] = $0 }
+        )
+    }
+
+    private func slotTimeBinding(_ slot: CareDigestSlot) -> Binding<Date> {
+        Binding(
+            get: {
+                (digestSlots.first(where: { $0.id == slot.id }) ?? slot).date()
+            },
+            set: { newDate in
+                let updated = CareDigestSlot.from(date: newDate)
+                CareDigestSlotStore.replace(slot, with: updated)
+                digestSlots = CareDigestSlotStore.slots
+                library.refreshCareNotifications()
+            }
         )
     }
 

@@ -120,6 +120,10 @@ final class PotService {
         let created = try repository.createPot(pot)
         reload()
         noteCloudKitChange(id: created.id)
+        let name = created.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        LibraryActivityStore.shared.record(
+            title: name.isEmpty ? "Added pot" : "Added pot “\(name)”"
+        )
         return created
     }
 
@@ -186,6 +190,7 @@ final class PotService {
     /// — never for Sold, Broken, or Retired pots (use the lifecycle methods instead).
     /// Unlinks from any Tree first (with history) so the Tree never points at a missing Pot.
     func deletePot(id: UUID) throws {
+        let name = getPot(id: id)?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if let pot = getPot(id: id), let treeID = pot.linkedTreeID {
             try unassignCurrentPot(fromTreeID: treeID)
         } else if let tree = treeService.trees.first(where: { $0.currentPotID == id }) {
@@ -195,6 +200,9 @@ final class PotService {
         try repository.deletePot(id: id)
         reload()
         noteCloudKitChange(id: id, deleted: true)
+        LibraryActivityStore.shared.record(
+            title: name.isEmpty ? "Deleted pot" : "Deleted pot “\(name)”"
+        )
     }
 
     /// Merges Pots from CloudKit (last write wins on `modifiedDate`). Does not re-enqueue.
@@ -302,6 +310,13 @@ final class PotService {
         try updatePot(pot)
 
         treeService.setCurrentPotID(potID, forTreeID: treeID)
+        let treeTitle = treeService.getTree(id: treeID).map { TreePresentation.title(for: $0) } ?? "Tree"
+        let potName = pot.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        LibraryActivityStore.shared.record(
+            title: potName.isEmpty ? "Assigned pot to “\(treeTitle)”" : "Assigned “\(potName)” to “\(treeTitle)”",
+            relatedTreeIDs: [treeID],
+            relatedNames: [treeTitle]
+        )
     }
 
     /// Unassigns whichever pot is linked to `treeID`, returning it to Available.
@@ -328,6 +343,12 @@ final class PotService {
         try updatePot(pot)
 
         treeService.setCurrentPotID(nil, forTreeID: treeID)
+        let treeTitle = treeService.getTree(id: treeID).map { TreePresentation.title(for: $0) } ?? "Tree"
+        LibraryActivityStore.shared.record(
+            title: "Unassigned pot from “\(treeTitle)”",
+            relatedTreeIDs: [treeID],
+            relatedNames: [treeTitle]
+        )
     }
 
     /// Pot currently associated with a Tree via ``Pot/linkedTreeID``, or via the

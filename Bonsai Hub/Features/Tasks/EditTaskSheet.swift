@@ -22,6 +22,7 @@ struct EditTaskSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(TaskService.self) private var taskService
+    @Environment(AppState.self) private var appState
 
     @State private var title: String
     @State private var dueDate: Date
@@ -238,15 +239,19 @@ struct EditTaskSheet: View {
         do {
             switch subject {
             case .task(var task):
+                let before = task
                 let resolvedTitle = trimmedTitle.isEmpty
                     ? (taskService.workType(id: task.workTypeID)?.name ?? task.title)
                     : trimmedTitle
                 task.title = resolvedTitle
                 task.dueDate = dueDate
                 task.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-                _ = try taskService.updateTask(task)
+                let after = try taskService.updateTask(task)
+                appState.libraryUndo.noteCareTaskEdit(before: before, after: after)
+                appState.libraryUndo.closeCareTaskEdit(before.id)
 
             case .schedule(var schedule):
+                let before = schedule
                 let resolvedTitle = trimmedTitle.isEmpty
                     ? (taskService.workType(id: schedule.workTypeID)?.name ?? schedule.title)
                     : trimmedTitle
@@ -258,7 +263,9 @@ struct EditTaskSheet: View {
                 schedule.seasonalWindow = hasSeasonalWindow
                     ? CareScheduleSeasonalWindow(fromMonth: seasonFromMonth, toMonth: seasonToMonth)
                     : nil
-                _ = try taskService.updateSchedule(schedule)
+                let after = try taskService.updateSchedule(schedule)
+                appState.libraryUndo.noteCareScheduleEdit(before: before, after: after)
+                appState.libraryUndo.closeCareScheduleEdit(before.id)
             }
             onFinished()
             dismiss()
@@ -271,8 +278,10 @@ struct EditTaskSheet: View {
         do {
             switch subject {
             case .task(let task):
+                appState.libraryUndo.noteCareTaskDeleted(task)
                 try taskService.deleteTask(id: task.id)
             case .schedule(let schedule):
+                appState.libraryUndo.noteCareScheduleDeleted(schedule)
                 try taskService.deleteSchedule(id: schedule.id)
             }
             onFinished()

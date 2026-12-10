@@ -636,6 +636,22 @@ final class ReferenceDataManager {
         return .success(savedID)
     }
 
+    func location(id: UUID) -> LocationReference? {
+        store.locations.first { $0.id == id }
+    }
+
+    /// Upserts a full Location snapshot (Undo restore). Keeps `id`.
+    func restoreLocation(_ location: LocationReference) {
+        if let index = store.locations.firstIndex(where: { $0.id == location.id }) {
+            store.locations[index] = location
+        } else {
+            store.locations.append(location)
+        }
+        store.noteMutation()
+        persistLocationsIfNeeded()
+        cloudSyncApplier?.noteLocalLocation(id: location.id, deleted: false)
+    }
+
     /// Updates only the geographic position for an existing Location.
     func updateLocationPosition(id: UUID, position: GeographicPosition?) {
         guard let index = store.locations.firstIndex(where: { $0.id == id }) else { return }

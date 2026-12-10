@@ -16,6 +16,7 @@ struct AddWorkSheet: View {
     @Environment(ReferenceDataManager.self) private var referenceDataManager
     @Environment(TreeService.self) private var treeService
     @Environment(RepottingCareService.self) private var repottingCare
+    @Environment(AppState.self) private var appState
 
     let treeID: UUID
     /// Pre-selects a Work Type, e.g. when completing a Task that needs the full form.
@@ -207,6 +208,15 @@ struct AddWorkSheet: View {
                 fertilizerTypeID: requiresFertilizer ? fertilizerTypeID : nil,
                 soilMixID: canChooseSoilMix ? soilMixID : nil,
                 scheduleID: scheduleID
+            )
+            appState.libraryUndo.noteWorkCreated(record)
+            let workName = referenceData.workType(id: workTypeID)?.name ?? "Work"
+            let treeTitle = treeService.getTree(id: treeID).map { TreePresentation.title(for: $0) } ?? "Tree"
+            LibraryActivityStore.shared.record(
+                title: "Added work — \(workName)",
+                detail: treeTitle,
+                relatedTreeIDs: [treeID],
+                relatedNames: [treeTitle]
             )
             if isRepotting {
                 applyRepotToTree()

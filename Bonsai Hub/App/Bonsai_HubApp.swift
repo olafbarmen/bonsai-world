@@ -1148,7 +1148,11 @@ struct Bonsai_HubApp: App {
         appState.libraryUndo.attach(
             treeService: treeService,
             yamadoriService: yamadoriService,
-            imageService: imageService
+            imageService: imageService,
+            potService: potService,
+            taskService: taskService,
+            workService: workService,
+            referenceDataManager: referenceDataManager
         )
     }
 

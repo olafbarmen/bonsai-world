@@ -64,6 +64,13 @@
 			);
 			target = 7CAC7ED0301A9F2A00F98728 /* Bonsai Hub */;
 		};
+		A1B2C3D0301B000100000050 /* Exceptions for "Bonsai World Mobile" folder in "Bonsai World" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A1B2C3D0301B000100000003 /* Bonsai World */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -87,6 +94,9 @@
 		};
 		A1B2C3D0301B000100000002 /* Bonsai World Mobile */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A1B2C3D0301B000100000050 /* Exceptions for "Bonsai World Mobile" folder in "Bonsai World" target */,
+			);
 			path = "Bonsai World Mobile";
 			sourceTree = "<group>";
 		};
@@ -593,8 +603,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Bonsai World (Dev)";
 				INFOPLIST_KEY_CFBundleName = "Bonsai World";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Falo Bonsai";
-				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00 and warns when work is overdue. The iPhone app will use the same reminders.";
+				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00, 12:00, 16:00, and 20:00 and warns when work is overdue.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -628,8 +639,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Bonsai World";
 				INFOPLIST_KEY_CFBundleName = "Bonsai World";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Falo Bonsai";
-				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00 and warns when work is overdue. The iPhone app will use the same reminders.";
+				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00, 12:00, 16:00, and 20:00 and warns when work is overdue.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -719,11 +731,13 @@
 				DEVELOPMENT_TEAM = 9WV5826D66;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Bonsai World Mobile/Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Bonsai World";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Bonsai World uses the camera to photograph a tree in the field.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Bonsai World uses your location to place a pin on a Location or Yamadori Find.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Bonsai World saves the photo to your camera roll.";
-				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00.";
+				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00, 12:00, 16:00, and 20:00.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -757,11 +771,13 @@
 				DEVELOPMENT_TEAM = 9WV5826D66;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Bonsai World Mobile/Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Bonsai World";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Bonsai World uses the camera to photograph a tree in the field.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Bonsai World uses your location to place a pin on a Location or Yamadori Find.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Bonsai World saves the photo to your camera roll.";
-				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00.";
+				INFOPLIST_KEY_NSUserNotificationsUsageDescription = "Bonsai World reminds you of today's care at 07:00, 12:00, 16:00, and 20:00.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

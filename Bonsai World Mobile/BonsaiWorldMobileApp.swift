@@ -14,8 +14,20 @@ private struct MobileBackupShareItem: Identifiable {
     let url: URL
 }
 
+final class BonsaiWorldMobileAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        MobileWeatherBackgroundRefresh.register()
+        return true
+    }
+}
+
 @main
 struct BonsaiWorldMobileApp: App {
+    @UIApplicationDelegateAdaptor(BonsaiWorldMobileAppDelegate.self) private var appDelegate
+
     init() {
         // One page-title size on every screen. List pages were large; detail pages were inline.
         let headline = UIFont.preferredFont(forTextStyle: .headline)
@@ -129,9 +141,11 @@ struct BonsaiWorldMobileApp: App {
                             if phase == .background {
                                 LibraryCloseSave.flush()
                                 self.library?.saveBeforeLeaving()
+                                MobileWeatherBackgroundRefresh.schedule()
                                 return
                             }
                             guard phase == .active else { return }
+                            MobileWeatherBackgroundRefresh.schedule()
                             Task { @MainActor in
                                 self.library?.pullSharedLibraryFromCloud(forceReload: true)
                                 self.library?.retryMissingImages()

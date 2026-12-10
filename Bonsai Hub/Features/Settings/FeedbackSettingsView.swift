@@ -62,7 +62,7 @@ struct FeedbackSettingsView: View {
                         .foregroundStyle(.red)
                 }
             } footer: {
-                Text("Opens Mail addressed to \(BonsaiFeedbackMail.placeholderAddress). Replace that address when a production inbox is ready.")
+                Text("Opens Mail addressed to \(BonsaiFeedbackMail.placeholderAddress) (temporary — change later when a dedicated inbox is ready).")
                     .font(FaloTypography.caption)
             }
         }

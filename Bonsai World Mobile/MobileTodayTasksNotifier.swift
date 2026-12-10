@@ -2,15 +2,25 @@
 //  MobileTodayTasksNotifier.swift
 //  Bonsai World
 //
-//  Local 07:00 reminders for Today Tasks and Overdue care when delivery is On phone.
+//  Local digests for Today Tasks and Overdue care when delivery is iPhone and app.
+//  Slots come from ``CareDigestSlotStore`` (quarter hours; add/remove). Skips a
+//  slot when the count is zero (I2).
 //
 
 import Foundation
 import UserNotifications
 
 enum MobileTodayTasksNotifier {
-    static let todayRequestID = "bonsai.world.today.tasks.0700"
-    static let overdueRequestID = "bonsai.world.overdue.tasks.0700"
+    private static let todayPrefix = "bonsai.world.today.tasks."
+    private static let overduePrefix = "bonsai.world.overdue.tasks."
+
+    private static func todayID(_ slot: CareDigestSlot) -> String {
+        todayPrefix + slot.id
+    }
+
+    private static func overdueID(_ slot: CareDigestSlot) -> String {
+        overduePrefix + slot.id
+    }
 
     /// Back-compat for older call sites.
     static var isTodayEnabled: Bool {
@@ -38,7 +48,7 @@ enum MobileTodayTasksNotifier {
         set { isTodayEnabled = newValue }
     }
 
-    /// Request permission (if needed) and schedule or clear the daily 07:00 notifications.
+    /// Request permission (if needed) and schedule or clear the daily digests.
     static func sync(todayCount: Int, overdueCount: Int = 0) {
         let center = UNUserNotificationCenter.current()
         let todayOnPhone = MobileNotificationPreferences.delivery(for: .todayTasks).showsOnPhone
@@ -46,7 +56,7 @@ enum MobileTodayTasksNotifier {
         let needsAuth = todayOnPhone || overdueOnPhone
 
         guard needsAuth else {
-            center.removePendingNotificationRequests(withIdentifiers: [todayRequestID, overdueRequestID])
+            clearDigestRequests(on: center)
             return
         }
 
@@ -72,9 +82,22 @@ enum MobileTodayTasksNotifier {
                     center: center
                 )
             case .denied:
-                center.removePendingNotificationRequests(withIdentifiers: [todayRequestID, overdueRequestID])
+                clearDigestRequests(on: center)
             @unknown default:
                 break
+            }
+        }
+    }
+
+    private static func clearDigestRequests(on center: UNUserNotificationCenter) {
+        center.getPendingNotificationRequests { pending in
+            let ids = pending
+                .map(\.identifier)
+                .filter {
+                    $0.hasPrefix(todayPrefix) || $0.hasPrefix(overduePrefix)
+                }
+            if !ids.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: ids)
             }
         }
     }
@@ -86,32 +109,56 @@ enum MobileTodayTasksNotifier {
         overdueOnPhone: Bool,
         center: UNUserNotificationCenter
     ) {
-        center.removePendingNotificationRequests(withIdentifiers: [todayRequestID, overdueRequestID])
+        center.getPendingNotificationRequests { pending in
+            let stale = pending
+                .map(\.identifier)
+                .filter {
+                    $0.hasPrefix(todayPrefix) || $0.hasPrefix(overduePrefix)
+                }
+            if !stale.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: stale)
+            }
 
-        var date = DateComponents()
-        date.hour = 7
-        date.minute = 0
+            let slots = CareDigestSlotStore.slots
+            for slot in slots {
+                var date = DateComponents()
+                date.hour = slot.hour
+                date.minute = slot.minute
 
-        if todayOnPhone, todayCount > 0 {
-            let content = UNMutableNotificationContent()
-            content.title = "Today's Tasks"
-            content.body = todayCount == 1
-                ? "1 task is due today."
-                : "\(todayCount) tasks are due today."
-            content.sound = .default
-            let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: true)
-            center.add(UNNotificationRequest(identifier: todayRequestID, content: content, trigger: trigger))
-        }
+                if todayOnPhone, todayCount > 0 {
+                    let content = UNMutableNotificationContent()
+                    content.title = "Today's Tasks"
+                    content.body = todayCount == 1
+                        ? "1 task is due today."
+                        : "\(todayCount) tasks are due today."
+                    content.sound = .default
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: true)
+                    center.add(
+                        UNNotificationRequest(
+                            identifier: todayID(slot),
+                            content: content,
+                            trigger: trigger
+                        )
+                    )
+                }
 
-        if overdueOnPhone, overdueCount > 0 {
-            let content = UNMutableNotificationContent()
-            content.title = "Overdue Care"
-            content.body = overdueCount == 1
-                ? "1 task is overdue and still needs doing."
-                : "\(overdueCount) tasks are overdue and still need doing."
-            content.sound = .default
-            let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: true)
-            center.add(UNNotificationRequest(identifier: overdueRequestID, content: content, trigger: trigger))
+                if overdueOnPhone, overdueCount > 0 {
+                    let content = UNMutableNotificationContent()
+                    content.title = "Overdue Care"
+                    content.body = overdueCount == 1
+                        ? "1 task is overdue and still needs doing."
+                        : "\(overdueCount) tasks are overdue and still need doing."
+                    content.sound = .default
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: true)
+                    center.add(
+                        UNNotificationRequest(
+                            identifier: overdueID(slot),
+                            content: content,
+                            trigger: trigger
+                        )
+                    )
+                }
+            }
         }
     }
 }

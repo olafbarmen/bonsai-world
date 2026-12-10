@@ -82,10 +82,6 @@ struct YamadoriListView: View {
                     .accessibilityAddTraits(.isHeader)
 
                 Spacer(minLength: 0)
-
-                Button("Add Yamadori") {
-                    appState.presentNewYamadori()
-                }
             }
             .padding(.horizontal, FaloSpacing.medium)
             .padding(.top, FaloSpacing.small)

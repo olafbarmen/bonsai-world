@@ -8,8 +8,8 @@
 import Foundation
 
 enum BonsaiFeedbackMail {
-    /// Placeholder until a production inbox is configured.
-    static let placeholderAddress = "feedback@bonsaiworld.app"
+    /// Temporary inbox until a dedicated address is configured.
+    static let placeholderAddress = "olaf.barmen@gmail.com"
 
     static let mailSubject = "Bonsai World feedback"
 

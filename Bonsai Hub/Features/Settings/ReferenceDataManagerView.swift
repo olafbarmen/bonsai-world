@@ -11,6 +11,7 @@ import SwiftUI
 struct ReferenceDataManagerView: View {
     @Environment(ReferenceDataManager.self) private var manager
     @Environment(UserProfileStore.self) private var profile
+    @Environment(AppState.self) private var appState
 
     @State private var selectedCategory: ReferenceDataCategory = .botanicalLibrary
     @State private var selectedItemID: UUID?
@@ -82,6 +83,10 @@ struct ReferenceDataManagerView: View {
         ) {
             Button("Delete", role: .destructive) {
                 if let id = pendingDeleteID {
+                    if selectedCategory == .locations,
+                       let location = manager.location(id: id) {
+                        appState.libraryUndo.noteLocationDeleted(location)
+                    }
                     manager.delete(id, in: selectedCategory)
                     if selectedItemID == id {
                         selectedItemID = nil
@@ -94,7 +99,11 @@ struct ReferenceDataManagerView: View {
             }
         } message: {
             if let record = selectedRecord {
-                Text("“\(record.name)” will be removed from this session. This cannot be undone.")
+                if selectedCategory == .locations {
+                    Text("“\(record.name)” will be removed from this session. Use Edit → Undo to restore.")
+                } else {
+                    Text("“\(record.name)” will be removed from this session. This cannot be undone.")
+                }
             } else {
                 Text("This item will be removed from this session.")
             }

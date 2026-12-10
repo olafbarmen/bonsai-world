@@ -49,8 +49,8 @@ enum DashboardCardID: String, CaseIterable, Identifiable, Hashable, Codable, Sen
         case .careCalendar: "Care Calendar"
         case .library: "Library"
         case .knowledge: "Knowledge"
-        case .recentWork: "Recent Work"
-        case .shapingInProgress: "In Progress"
+        case .recentWork: "Recent activity"
+        case .shapingInProgress: "Trees in Progress"
         }
     }
 

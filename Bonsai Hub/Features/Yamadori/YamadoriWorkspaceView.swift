@@ -239,21 +239,6 @@ struct YamadoriWorkspaceView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            Button {
-                appState.presentNewYamadori()
-            } label: {
-                HStack(spacing: FaloSpacing.xSmall) {
-                    Text("Add Yamadori")
-                    Image(systemName: "plus")
-                }
-                .font(FaloTypography.caption.weight(.semibold))
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(BonsaiWorldColors.accent, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Add Yamadori")
         }
         .padding(.horizontal, FaloSpacing.large)
     }

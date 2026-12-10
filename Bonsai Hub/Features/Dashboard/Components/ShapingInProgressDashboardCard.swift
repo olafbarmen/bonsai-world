@@ -37,7 +37,7 @@ struct ShapingInProgressDashboardCard: View {
     }
 }
 
-/// Thumbnail + name — shared by Shaping popovers and the In Progress card.
+/// Thumbnail + name — shared by Shaping popovers and the Trees in Progress card.
 struct DashboardShapingTreeRow: View {
     let tree: Tree
 

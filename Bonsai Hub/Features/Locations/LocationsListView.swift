@@ -242,10 +242,15 @@ struct LocationsListView: View {
                 },
                 onAnnotationDrag: { id, coordinate in
                     guard id == appState.selectedLocationID else { return }
+                    guard let before = manager.location(id: id) else { return }
                     manager.updateLocationPosition(
                         id: id,
                         position: GeographicPosition(coordinate: coordinate, lastUpdated: .now)
                     )
+                    if let after = manager.location(id: id) {
+                        appState.libraryUndo.noteLocationEdit(before: before, after: after)
+                        appState.libraryUndo.closeLocationEdit(id)
+                    }
                     statusMessage = "Position updated for \(selectedLocation?.name ?? "Location")."
                 },
                 onAnnotationSelect: { annotation in
@@ -563,10 +568,15 @@ struct LocationsListView: View {
             statusMessage = "Select a Location first."
             return
         }
+        let before = location
         manager.updateLocationPosition(
             id: location.id,
             position: GeographicPosition(coordinate: coordinate, lastUpdated: .now)
         )
+        if let after = manager.location(id: location.id) {
+            appState.libraryUndo.noteLocationEdit(before: before, after: after)
+            appState.libraryUndo.closeLocationEdit(location.id)
+        }
         statusMessage = "Position saved for \(location.name)."
         applyCamera(
             LocationMapCamera(center: coordinate, visibleMeters: 80),

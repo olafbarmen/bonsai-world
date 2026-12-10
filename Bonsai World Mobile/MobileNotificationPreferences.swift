@@ -19,7 +19,7 @@ enum NotificationDeliveryMode: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .off: "Off"
         case .inAppOnly: "In app only"
-        case .onPhone: "On phone"
+        case .onPhone: "iPhone and app"
         }
     }
 

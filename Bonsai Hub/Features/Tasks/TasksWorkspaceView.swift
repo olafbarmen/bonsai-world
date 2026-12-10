@@ -19,6 +19,7 @@ import SwiftUI
 struct TasksWorkspaceView: View {
     @Environment(AppState.self) private var appState
     @Environment(TaskService.self) private var taskService
+    @Environment(TreeService.self) private var treeService
     @Environment(GreenhouseCareService.self) private var greenhouseCare
     @Environment(WinterCareService.self) private var winterCare
     @Environment(FertilizerBagsService.self) private var fertilizerBags
@@ -309,34 +310,55 @@ struct TasksWorkspaceView: View {
         var greenhouseCompleted = 0
         var winterCareCompleted = 0
         var fertilizerBagsCompleted = 0
-        for occurrence in items {
-            if occurrence.isGreenhouseSpringCheck, case .task(let task) = occurrence.source {
-                if (try? greenhouseCare.completeCheck(for: task.locationIDs)) != nil {
-                    greenhouseCompleted += 1
+        var batchTreeIDs: [UUID] = []
+        var batchNames: [String] = []
+        LibraryActivityStore.shared.suppressing {
+            for occurrence in items {
+                if occurrence.isGreenhouseSpringCheck, case .task(let task) = occurrence.source {
+                    if (try? greenhouseCare.completeCheck(for: task.locationIDs)) != nil {
+                        greenhouseCompleted += 1
+                    }
+                    continue
                 }
-                continue
-            }
-            if case .task(let task) = occurrence.source,
-               task.systemKind == .winterCare,
-               let treeID = occurrence.treeID {
-                if (try? winterCare.markAllStepsDone(for: treeID, snapshot: weatherService.snapshot)) != nil {
-                    winterCareCompleted += 1
+                if case .task(let task) = occurrence.source,
+                   task.systemKind == .winterCare,
+                   let treeID = occurrence.treeID {
+                    if (try? winterCare.markAllStepsDone(for: treeID, snapshot: weatherService.snapshot)) != nil {
+                        winterCareCompleted += 1
+                        batchTreeIDs.append(treeID)
+                        batchNames.append(treeService.getTree(id: treeID).map { TreePresentation.title(for: $0) } ?? "Tree")
+                    }
+                    continue
                 }
-                continue
-            }
-            if case .task(let task) = occurrence.source,
-               task.systemKind == .fertilizerBags,
-               let treeID = occurrence.treeID {
-                if (try? fertilizerBags.markBagsReplaced(for: treeID)) != nil {
-                    fertilizerBagsCompleted += 1
+                if case .task(let task) = occurrence.source,
+                   task.systemKind == .fertilizerBags,
+                   let treeID = occurrence.treeID {
+                    if (try? fertilizerBags.markBagsReplaced(for: treeID)) != nil {
+                        fertilizerBagsCompleted += 1
+                        batchTreeIDs.append(treeID)
+                        batchNames.append(treeService.getTree(id: treeID).map { TreePresentation.title(for: $0) } ?? "Tree")
+                    }
+                    continue
                 }
-                continue
-            }
-            if let result = try? taskService.completeOccurrenceInstantly(occurrence) {
-                results.append(result)
+                if let result = try? taskService.completeOccurrenceInstantly(occurrence) {
+                    results.append(result)
+                    if let treeID = occurrence.treeID {
+                        batchTreeIDs.append(treeID)
+                        batchNames.append(treeService.getTree(id: treeID).map { TreePresentation.title(for: $0) } ?? "Tree")
+                    }
+                }
             }
         }
         let completedCount = results.count + greenhouseCompleted + winterCareCompleted + fertilizerBagsCompleted
+        if completedCount > 0 {
+            LibraryActivityStore.shared.record(
+                title: completedCount == 1 ? "Completed 1 task" : "Completed \(completedCount) tasks",
+                detail: batchNames.prefix(6).joined(separator: ", ")
+                    + (batchNames.count > 6 ? "…" : ""),
+                relatedTreeIDs: batchTreeIDs,
+                relatedNames: batchNames
+            )
+        }
         guard completedCount > 0 || skippedNeedingDetails > 0 else { return }
 
         let message: String

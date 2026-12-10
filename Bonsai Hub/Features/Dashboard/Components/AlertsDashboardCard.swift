@@ -14,7 +14,7 @@ struct AlertsDashboardCard: View {
     var fillsRowHeight: Bool = false
 
     @Environment(WeatherService.self) private var weatherService
-    @Environment(TaskService.self) private var taskService
+    @Environment(CareNotificationService.self) private var careNotificationService
     @Environment(TreeService.self) private var treeService
     @Environment(WorkService.self) private var workService
     @Environment(AppState.self) private var appState
@@ -29,18 +29,34 @@ struct AlertsDashboardCard: View {
     var body: some View {
         // Snapshot once per body — overdue/pendingOccurrences is expensive if repeated.
         let snapshot = weatherService.snapshot
-        let overdueCount = taskService.pendingOccurrences(due: .overdue).count
-        let weatherRisks = snapshot.map { WeatherRiskAssessment.todaysRisks(for: $0) } ?? []
+        let showOverdue = MacNotificationPreferences.delivery(for: .overdueCare).showsInApp
+        let overdueInApp = showOverdue
+            ? careNotificationService.inAppOccurrences(due: .overdue)
+            : []
+        let overdueCount = overdueInApp.count
+        let weatherRisks: [String] = {
+            guard MacNotificationPreferences.delivery(for: .weatherCare).showsInApp else { return [] }
+            return snapshot.map { WeatherRiskAssessment.todaysRisks(for: $0) } ?? []
+        }()
         let healthAttentionCount = treeService.trees.filter {
             $0.isInCare
                 && ($0.healthStatus == .needsAttention || $0.healthStatus == .recovering)
         }.count
-        let overdueRepottingCount = taskService.pendingOccurrences(due: .overdue).filter {
-            workService.isRepotting(workTypeID: $0.workTypeID)
-        }.count
-        let winterCareCount = winterCare.treesNeedingWinterCare(snapshot: snapshot).count
-        let springCareCount = springCare.treesNeedingSpringCare().count
-        let greenhouseCount = greenhouseCare.locationsNeedingCheck().count
+        let showRepotting = MacNotificationPreferences.delivery(
+            forWorkTypeID: CanonicalWorkTypeID.repotting
+        ).showsInApp
+        let overdueRepottingCount = showRepotting
+            ? overdueInApp.filter { workService.isRepotting(workTypeID: $0.workTypeID) }.count
+            : 0
+        let winterCareCount = MacNotificationPreferences.delivery(for: .winterCare).showsInApp
+            ? winterCare.treesNeedingWinterCare(snapshot: snapshot).count
+            : 0
+        let springCareCount = MacNotificationPreferences.delivery(for: .springCare).showsInApp
+            ? springCare.treesNeedingSpringCare().count
+            : 0
+        let greenhouseCount = MacNotificationPreferences.delivery(for: .greenhouseCheck).showsInApp
+            ? greenhouseCare.locationsNeedingCheck().count
+            : 0
         let winterActive = winterCare.isWinterCareActive(snapshot: snapshot)
         let springActive = springCare.isSpringCareActive()
         let placementGapCount = growingIntelligence.placementAdvice(
