@@ -93,8 +93,9 @@ enum WorkTypePreviewData {
             next("Heat Protection", .seasonal),
 
             // Propagation — Grafting moved to Shaping (same seed n as before)
-            next("Seed Sowing", .propagation),
-            next("Stratification", .propagation),
+            // Stratification / sowing checks complete in Tasks (Select All / Complete All).
+            next("Seed Sowing", .propagation, behaviour: tasksCompleteInstantly),
+            next("Stratification", .propagation, behaviour: tasksCompleteInstantly),
             next("Scarification", .propagation),
             next("Cutting", .propagation),
             next("Air Layer", .propagation),

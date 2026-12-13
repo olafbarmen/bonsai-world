@@ -2,7 +2,7 @@
 //  NewDisplayTableView.swift
 //  Bonsai World
 //
-//  Add Table sheet — exhibition / display table.
+//  Add Table sheet — Display (exhibition) or Work (workshop).
 //
 
 import SwiftUI
@@ -14,11 +14,18 @@ struct NewDisplayTableView: View {
     @Environment(DisplayTableService.self) private var displayTableService
     @Environment(ImageImportService.self) private var imageImportService
 
+    @State private var role: DisplayTableRole = .display
     @State private var name = ""
     @State private var tableType = ""
     @State private var maker = ""
     @State private var countryOrigin = ""
     @State private var madeYearText = ""
+
+    @State private var workKind: DisplayTableWorkKind = .turntable
+    @State private var capacityKilogramsText = ""
+    @State private var heightAdjustable = false
+    @State private var minHeightMillimetres: Int?
+    @State private var maxHeightMillimetres: Int?
 
     @State private var isPhysicalExpanded = true
     @State private var lengthMillimetres: Int?
@@ -31,10 +38,11 @@ struct NewDisplayTableView: View {
     @State private var condition = ""
     @State private var weightGramsText = ""
 
-    @State private var isPurchaseExpanded = false
+    @State private var isPurchaseExpanded = true
     @State private var purchaseDate = Date.now
     @State private var hasPurchaseDate = false
     @State private var purchasePriceText = ""
+    @State private var currentValueText = ""
     @State private var purchaseSellerName = ""
     @State private var purchaseNotes = ""
 
@@ -44,15 +52,34 @@ struct NewDisplayTableView: View {
     @State private var selectedImageID: UUID?
 
     private var system: MeasurementSystem { appSettings.measurementSystem }
+    private var isWork: Bool { role == .work }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Identity") {
+                    Picker("Role", selection: $role) {
+                        ForEach(DisplayTableRole.allCases, id: \.self) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
                     TextField("Name", text: $name)
-                        .help("Optional label, e.g. \"Dark Keyaki display #1\"")
-                    TextField("Type", text: $tableType)
-                        .help("e.g. Display, Accent, Shohin stand")
+                        .help(
+                            isWork
+                                ? "Optional label, e.g. \"Workshop turntable\""
+                                : "Optional label, e.g. \"Dark Keyaki display #1\""
+                        )
+                    if isWork {
+                        Picker("Kind", selection: $workKind) {
+                            ForEach(DisplayTableWorkKind.allCases, id: \.self) { kind in
+                                Text(kind.title).tag(kind)
+                            }
+                        }
+                    } else {
+                        TextField("Type", text: $tableType)
+                            .help("e.g. Accent, Shohin stand")
+                    }
                     TextField("Maker", text: $maker)
                     TextField("Country / Origin", text: $countryOrigin)
                     TextField("Made Year", text: $madeYearText)
@@ -68,6 +95,17 @@ struct NewDisplayTableView: View {
                     }
                 )
 
+                if isWork {
+                    Section("Work") {
+                        TextField("Capacity (kg)", text: $capacityKilogramsText)
+                        Toggle("Height adjustable", isOn: $heightAdjustable)
+                        if heightAdjustable {
+                            dimensionField(title: "Min height", dimension: .potHeight, value: $minHeightMillimetres)
+                            dimensionField(title: "Max height", dimension: .potHeight, value: $maxHeightMillimetres)
+                        }
+                    }
+                }
+
                 DisclosureGroup("Physical", isExpanded: $isPhysicalExpanded) {
                     dimensionField(title: "Length", dimension: .potLength, value: $lengthMillimetres)
                     dimensionField(title: "Width", dimension: .potWidth, value: $widthMillimetres)
@@ -78,20 +116,25 @@ struct NewDisplayTableView: View {
                             Text(name).tag(name)
                         }
                     }
-                    TextField("Wood species", text: $woodSpecies)
-                        .help("e.g. Keyaki, Rosewood, Zelkova")
-                    TextField("Finish", text: $finish)
-                        .help("e.g. Lacquer, Oil, Natural")
+                    if !isWork {
+                        TextField("Wood species", text: $woodSpecies)
+                            .help("e.g. Keyaki, Rosewood, Zelkova")
+                        TextField("Finish", text: $finish)
+                            .help("e.g. Lacquer, Oil, Natural")
+                    }
                     TextField("Shape", text: $shape)
                     TextField("Condition", text: $condition)
-                    TextField("Weight (g)", text: $weightGramsText)
+                    if !isWork {
+                        TextField("Weight (g)", text: $weightGramsText)
+                    }
                 }
 
                 DisclosureGroup("Purchase", isExpanded: $isPurchaseExpanded) {
+                    TextField("Purchase Price (\(appSettings.currency.code))", text: $purchasePriceText)
+                    TextField("Current Value (\(appSettings.currency.code))", text: $currentValueText)
                     Toggle("Purchased", isOn: $hasPurchaseDate)
                     if hasPurchaseDate {
                         DatePicker("Purchase Date", selection: $purchaseDate, displayedComponents: .date)
-                        TextField("Purchase Price (\(appSettings.currency.code))", text: $purchasePriceText)
                         TextField("Seller", text: $purchaseSellerName)
                         TextField("Purchase Notes", text: $purchaseNotes, axis: .vertical)
                             .lineLimit(2...4)
@@ -144,6 +187,7 @@ struct NewDisplayTableView: View {
 
     private func handleSave() {
         let draft = NewDisplayTableDraft(
+            role: role,
             name: name,
             tableType: tableType,
             maker: maker,
@@ -158,8 +202,15 @@ struct NewDisplayTableView: View {
             shape: shape,
             condition: condition,
             weightGrams: Int(weightGramsText.trimmingCharacters(in: .whitespacesAndNewlines)),
+            workKind: workKind,
+            capacityKilograms: Int(capacityKilogramsText.trimmingCharacters(in: .whitespacesAndNewlines)),
+            heightAdjustable: heightAdjustable,
+            minHeightMillimetres: minHeightMillimetres,
+            maxHeightMillimetres: maxHeightMillimetres,
             purchaseDate: hasPurchaseDate ? purchaseDate : nil,
-            purchasePrice: hasPurchaseDate ? CurrencyFormatting.parseAmount(purchasePriceText) : nil,
+            purchasePrice: CurrencyFormatting.parseAmount(purchasePriceText),
+            currentValue: CurrencyFormatting.parseAmount(currentValueText)
+                ?? CurrencyFormatting.parseAmount(purchasePriceText),
             purchaseSellerName: hasPurchaseDate ? purchaseSellerName : "",
             purchaseNotes: hasPurchaseDate ? purchaseNotes : "",
             notes: notes

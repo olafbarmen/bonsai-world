@@ -78,7 +78,7 @@ enum WorkingDomainCatalog {
                     "Winter Protection",
                     "Microclimate"
                 ],
-                contributingSections: [.locationsGardens, .locationsPlaces, .locationsMap],
+                contributingSections: [.locationsGardens, .locationsPlaces, .locationsGreenhouses, .locationsMap],
                 feedsGrowingIntelligence: true
             )
 

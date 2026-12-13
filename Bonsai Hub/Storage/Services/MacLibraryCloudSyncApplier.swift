@@ -91,6 +91,7 @@ final class MacLibraryCloudSyncApplier: LibraryCloudSyncApplying {
             guard let self, !self.isApplyingRemoteImages else { return }
             self.noteLocalImageChanged(id: imageID, deleted: deleted)
         }
+        BonsAIDialogCloudBridge.attach(engine: syncEngine)
         syncEngine.start(applier: self)
     }
 
@@ -654,6 +655,16 @@ final class MacLibraryCloudSyncApplier: LibraryCloudSyncApplying {
         }
         guard !upserts.isEmpty || !deletedIDs.isEmpty else { return }
         journalService?.applyRemoteJournalEntries(upserts: upserts, deletedIDs: deletedIDs)
+    }
+
+    // MARK: - BonsAI dialogs
+
+    func snapshotBonsAIDialogsForUpload() async -> [LibraryCloudBonsAIDialogPayload] {
+        BonsAIDialogStore.shared.cloudSyncPayloads()
+    }
+
+    func applyRemoteBonsAIDialogPayloads(_ payloads: [LibraryCloudBonsAIDialogPayload]) async {
+        BonsAIDialogStore.shared.applyRemoteCloudPayloads(payloads)
     }
 
     // MARK: - Soil stock

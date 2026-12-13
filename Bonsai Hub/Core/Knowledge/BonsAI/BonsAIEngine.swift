@@ -6,6 +6,7 @@
 //  A later model can replace ``BonsAIConversationEngine`` without changing the page.
 //
 
+import CoreGraphics
 import Foundation
 #if canImport(FoundationModels)
 import FoundationModels
@@ -22,13 +23,29 @@ enum BonsAIAvailability: Equatable {
         }
     }
 
+    /// Soft status for notes only — chat UI stays open (free path or Use API).
     static var current: BonsAIAvailability {
+        #if os(iOS)
+        return .ready
+        #else
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) {
             return SystemLanguageModel.default.bonsaiAvailability
         }
         #endif
-        return .unavailable("BonsAI needs iOS 26 or macOS 26 with Apple Intelligence.")
+        return .ready
+        #endif
+    }
+
+    static var freePathMessage: String? {
+        #if os(iOS)
+        return "To use BonsAI, select Use API and add a Claude or OpenAI key in Add-on. If you also use Bonsai World on Mac, library sync still works without a key."
+        #else
+        if case .unavailable(let message) = current {
+            return message + " Or check Use API under Ask."
+        }
+        return nil
+        #endif
     }
 }
 
@@ -71,12 +88,63 @@ final class BonsAIConversationEngine {
         self.context = context
     }
 
-    func reply(to prompt: String, imageJPEG: Data?) async throws -> String {
+    /// - Parameters:
+    ///   - useCloudAPI: When true, this Ask uses Claude/OpenAI credits. When false, prefer free Apple Intelligence.
+    ///   - cloudProvider: Provider for this Ask only (does not change Add-on selection permanently).
+    func reply(
+        to prompt: String,
+        imageJPEG: Data?,
+        useCloudAPI: Bool = false,
+        cloudProvider: BonsAIAPIProvider = .anthropic
+    ) async throws -> BonsAIReply {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let photo = imageJPEG.flatMap { $0.isEmpty ? nil : $0 }
         guard photo != nil || !trimmed.isEmpty else { throw BonsAIEngineError.emptyPrompt }
+
+        if BonsAIPhotoAnnotationParsing.wantsImageGeneration(prompt: trimmed) {
+            do {
+                return try await BonsAIOpenAIImages.reply(
+                    prompt: trimmed,
+                    imageJPEG: photo,
+                    context: context
+                )
+            } catch let error as BonsAIEngineError {
+                throw error
+            } catch {
+                throw BonsAIEngineError.unavailable(
+                    error.localizedDescription.isEmpty
+                        ? "BonsAI could not generate that image."
+                        : error.localizedDescription
+                )
+            }
+        }
+
+        if useCloudAPI {
+            do {
+                return try await BonsAICloudClient.reply(
+                    prompt: trimmed,
+                    imageJPEG: photo,
+                    context: context,
+                    provider: cloudProvider
+                )
+            } catch let error as BonsAIEngineError {
+                throw error
+            } catch {
+                throw BonsAIEngineError.unavailable(
+                    error.localizedDescription.isEmpty
+                        ? "BonsAI could not reach the cloud API."
+                        : error.localizedDescription
+                )
+            }
+        }
+
+        #if os(iOS)
+        throw BonsAIEngineError.unavailable(
+            "To use BonsAI, select Use API and add a Claude or OpenAI key in Add-on. If you also use Bonsai World on Mac, library sync still works without a key."
+        )
+        #else
         if let message = BonsAIAvailability.current.unavailableMessage {
-            throw BonsAIEngineError.unavailable(message)
+            throw BonsAIEngineError.unavailable(message + " Or check Use API under Ask.")
         }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) {
@@ -88,7 +156,10 @@ final class BonsAIConversationEngine {
             }
         }
         #endif
-        throw BonsAIEngineError.unavailable("BonsAI needs iOS 26 or macOS 26 with Apple Intelligence.")
+        throw BonsAIEngineError.unavailable(
+            "Apple Intelligence is not available. Check Use API under Ask, or add a key in Add-on."
+        )
+        #endif
     }
 
     #if canImport(FoundationModels)
@@ -151,32 +222,70 @@ private final class BonsAILiveSession {
         session = LanguageModelSession(instructions: context.instructions)
     }
 
-    func reply(to prompt: String, imageJPEG: Data?) async throws -> String {
+    func reply(to prompt: String, imageJPEG: Data?) async throws -> BonsAIReply {
         let enriched = BonsAIKnowledgeSupport.enrichedPrompt(prompt: prompt, tree: context.tree)
         guard let imageJPEG else {
             let response = try await session.respond(to: enriched)
-            return response.content
+            return BonsAIReply(text: response.content)
         }
         if #available(iOS 27.0, macOS 27.0, *) {
             guard let cgImage = BonsAIImageCodec.cgImage(from: imageJPEG) else {
                 throw BonsAIEngineError.unreadablePhoto
             }
-            let question = prompt.isEmpty
+            let wantsMarks = BonsAIPhotoAnnotationParsing.wantsMarkup(prompt: prompt)
+            let baseQuestion = prompt.isEmpty
                 ? "Look at this photo. Say what you can see that matters for a bonsai, and where you are unsure."
                 : enriched
+            let question: String
+            if wantsMarks {
+                question = baseQuestion + """
+
+
+                After your advice, on a new line write exactly \(BonsAIPhotoAnnotationParsing.marksPrefix) then JSON only:
+                {"marks":[{"kind":"circle","x":0.5,"y":0.4,"label":"short"},{"kind":"arrow","x":0.3,"y":0.6,"x2":0.45,"y2":0.5,"label":"wire"}]}
+                Use 2–5 marks. x,y are 0…1 from the top-left of the photo. Labels max 4 words in the language of the question. Do not say you cannot illustrate.
+                """
+            } else {
+                question = baseQuestion
+            }
             let built = Prompt {
                 question
                 Attachment(cgImage)
             }
             let response = try await session.respond(to: built)
-            return response.content
+            let raw = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = BonsAIPhotoAnnotationParsing.strippingMarksJSON(from: raw)
+            var annotated: Data?
+            if wantsMarks {
+                let marks = BonsAIPhotoAnnotationParsing.marks(from: raw)
+                annotated = BonsAIPhotoAnnotator.annotate(jpeg: imageJPEG, marks: marks)
+                if annotated == nil {
+                    annotated = await markupJPEGFallback(imageJPEG, cgImage: cgImage)
+                }
+            }
+            return BonsAIReply(text: text, annotatedJPEG: annotated)
         }
         guard !prompt.isEmpty else {
             throw BonsAIEngineError.unavailable(BonsAIPhotoSupport.needsNewerSystem)
         }
         let response = try await session.respond(to: enriched)
         let answer = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        return BonsAIPhotoSupport.needsNewerSystem + "\n\n" + answer
+        return BonsAIReply(text: BonsAIPhotoSupport.needsNewerSystem + "\n\n" + answer)
+    }
+
+    @available(iOS 27.0, macOS 27.0, *)
+    private func markupJPEGFallback(_ jpeg: Data, cgImage: CGImage) async -> Data? {
+        do {
+            let built = Prompt {
+                BonsAIPhotoAnnotationParsing.marksOnlyInstruction
+                Attachment(cgImage)
+            }
+            let response = try await session.respond(to: built)
+            let marks = BonsAIPhotoAnnotationParsing.marks(from: response.content)
+            return BonsAIPhotoAnnotator.annotate(jpeg: jpeg, marks: marks)
+        } catch {
+            return nil
+        }
     }
 }
 

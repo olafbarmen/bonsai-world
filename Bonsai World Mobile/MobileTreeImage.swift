@@ -59,11 +59,14 @@ struct MobileTreeImage: View {
                 .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
         }
         .accessibilityLabel(uiImage == nil ? "No photo" : "Tree photo")
-        .task(id: "\(tree.id.uuidString)-\(resolvedID?.uuidString ?? "")-\(styleKey)") {
+        .task(id: "\(tree.id.uuidString)-\(resolvedID?.uuidString ?? "")-\(styleKey)-\(library.presentationRevision)") {
             await prepareAndLoad()
         }
         .onChange(of: library.imageRevision) {
             guard uiImage == nil else { return }
+            Task { await loadImage() }
+        }
+        .onChange(of: library.presentationRevision) {
             Task { await loadImage() }
         }
         .onReceive(NotificationCenter.default.publisher(for: DemoLibrary.missingImageRetry)) { _ in
@@ -122,6 +125,7 @@ struct MobileTreeImage: View {
         let plan = library.imageDisplayCandidates(for: id, preferredMaxPixel: pixel)
         let root = plan?.root
         let paths = plan?.paths ?? []
+        let recipe = library.displayPresentationMetadata(for: id)
         var image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             MobileImageThumbnail.image(
                 imageID: id,
@@ -135,6 +139,29 @@ struct MobileTreeImage: View {
             image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 MobileImageThumbnail.imageFromJPEGData(data, imageID: id, maxPixel: pixel)
             }.value
+        }
+        if var presented = image, let recipe, needsPresentationApply(recipe) {
+            if let data = library.jpegData(for: id), !data.isEmpty {
+                presented = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                    MobileImagePresentationCropping.displayImage(
+                        from: data,
+                        normalizedCrop: recipe.cropNormalizedRect.cgRect,
+                        rotationDegrees: recipe.rotationDegrees,
+                        isMirroredHorizontally: recipe.isMirroredHorizontally,
+                        straightenDegrees: recipe.straightenDegrees,
+                        maxPixelSize: Int(pixel)
+                    )
+                }.value ?? presented
+            } else {
+                presented = MobileImagePresentationCropping.croppedImage(
+                    from: presented,
+                    normalizedCrop: recipe.cropNormalizedRect.cgRect,
+                    rotationDegrees: recipe.rotationDegrees,
+                    isMirroredHorizontally: recipe.isMirroredHorizontally,
+                    straightenDegrees: recipe.straightenDegrees
+                )
+            }
+            image = presented
         }
         guard resolvedID == id else { return }
         if let image {
@@ -152,6 +179,13 @@ struct MobileTreeImage: View {
                 await loadImage()
             }
         }
+    }
+
+    private func needsPresentationApply(_ recipe: ImagePresentationMetadata) -> Bool {
+        !MobileImagePresentationCropping.isFullFrame(recipe.cropNormalizedRect.cgRect)
+            || recipe.rotationDegrees != 0
+            || recipe.isMirroredHorizontally
+            || abs(recipe.straightenDegrees) > 0.01
     }
 
     private var side: CGFloat? {

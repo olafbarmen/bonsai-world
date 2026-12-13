@@ -3,7 +3,7 @@
 //  Bonsai World
 //
 //  Dominant crop surface — Original image with movable, resizable crop frame.
-//  Area outside the crop is darkened. Never modifies Original bytes.
+//  Zoom / pan for framing; free or locked aspect. Never modifies Original bytes.
 //
 
 import AppKit
@@ -13,11 +13,13 @@ struct CropWorkspaceCanvasView: View {
     let imageID: UUID
     @Binding var cropRect: CGRect
     @Binding var aspectMode: CropAspectRatioMode
+    @Binding var zoomLevel: Double
     var hidesCropOverlay: Bool = false
     /// When set, resize handles keep this normalized width/height ratio.
     var lockedNormalizedAspect: CGFloat? = nil
     var rotationDegrees: Int = 0
     var isMirroredHorizontally: Bool = false
+    var straightenDegrees: Double = 0
 
     @Environment(ImageService.self) private var imageService
 
@@ -27,18 +29,33 @@ struct CropWorkspaceCanvasView: View {
     @State private var didFail = false
     @State private var activeHandle: CropHandle?
     @State private var dragStartRect: CGRect = .zero
+    @State private var imagePan: CGSize = .zero
+    @State private var panDragStart: CGSize = .zero
+    @State private var isPanningImage = false
+    @GestureState private var magnifyBy: CGFloat = 1
 
     private let handleVisualSize: CGFloat = 12
     private let handleHitSize: CGFloat = 44
+    private let minZoom: Double = 1
+    private let maxZoom: Double = 5
+
+    private var effectiveZoom: Double {
+        min(maxZoom, max(minZoom, zoomLevel * Double(magnifyBy)))
+    }
 
     var body: some View {
         GeometryReader { geometry in
+            let baseFrame = fittedImageFrame(
+                in: geometry.size,
+                imageSize: imagePixelSize,
+                zoom: effectiveZoom
+            )
+            let imageFrame = baseFrame.offsetBy(dx: imagePan.width, dy: imagePan.height)
+
             ZStack {
                 CropCanvasBackground()
 
                 if let displayImage {
-                    let imageFrame = fittedImageFrame(in: geometry.size, imageSize: imagePixelSize)
-
                     displayImage
                         .resizable()
                         .scaledToFit()
@@ -59,11 +76,67 @@ struct CropWorkspaceCanvasView: View {
                     )
                 }
             }
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(magnificationGesture)
+            .simultaneousGesture(imagePanGesture(containerSize: geometry.size))
+            .onChange(of: zoomLevel) { _, newValue in
+                if newValue <= 1.01 {
+                    imagePan = .zero
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: "\(imageID.uuidString)-\(rotationDegrees)-\(isMirroredHorizontally)") {
+        .task(id: imageLoadToken) {
             await loadImage()
         }
+        .help(effectiveZoom > 1.01
+              ? "Drag empty area to pan · Pinch or use Zoom slider · Drag crop handles to frame"
+              : "Drag crop to move · Drag handles to resize · Zoom in for finer framing")
+    }
+
+    private var imageLoadToken: String {
+        let straightenKey = String(format: "%.1f", straightenDegrees)
+        return "\(imageID.uuidString)-\(rotationDegrees)-\(isMirroredHorizontally)-\(straightenKey)"
+    }
+
+    private var magnificationGesture: some Gesture {
+        MagnificationGesture()
+            .updating($magnifyBy) { value, state, _ in
+                state = value
+            }
+            .onEnded { value in
+                zoomLevel = min(maxZoom, max(minZoom, zoomLevel * Double(value)))
+            }
+    }
+
+    private func imagePanGesture(containerSize: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 2)
+            .onChanged { value in
+                guard effectiveZoom > 1.01, activeHandle == nil else { return }
+                if !isPanningImage {
+                    isPanningImage = true
+                    panDragStart = imagePan
+                }
+                imagePan = CGSize(
+                    width: panDragStart.width + value.translation.width,
+                    height: panDragStart.height + value.translation.height
+                )
+                imagePan = clampedPan(imagePan, containerSize: containerSize)
+            }
+            .onEnded { _ in
+                isPanningImage = false
+            }
+    }
+
+    private func clampedPan(_ pan: CGSize, containerSize: CGSize) -> CGSize {
+        let frame = fittedImageFrame(in: containerSize, imageSize: imagePixelSize, zoom: effectiveZoom)
+        let maxX = max((frame.width - containerSize.width) / 2 + FaloSpacing.large, 0)
+        let maxY = max((frame.height - containerSize.height) / 2 + FaloSpacing.large, 0)
+        return CGSize(
+            width: min(maxX, max(-maxX, pan.width)),
+            height: min(maxY, max(-maxY, pan.height))
+        )
     }
 
     @ViewBuilder
@@ -86,7 +159,6 @@ struct CropWorkspaceCanvasView: View {
                 .strokeBorder(Color.white.opacity(0.95), lineWidth: 1.5)
                 .frame(width: cropViewRect.width, height: cropViewRect.height)
                 .position(x: cropViewRect.midX, y: cropViewRect.midY)
-                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 .allowsHitTesting(false)
 
             ForEach(CropHandle.allCases.filter { $0 != .body }, id: \.self) { handle in
@@ -174,7 +246,9 @@ struct CropWorkspaceCanvasView: View {
     private func handleHelp(for handle: CropHandle) -> String {
         switch handle {
         case .body: "Drag to move crop"
-        default: "Drag to resize crop"
+        default: lockedNormalizedAspect == nil
+            ? "Drag to resize freely"
+            : "Drag to resize (aspect locked)"
         }
     }
 
@@ -192,11 +266,11 @@ struct CropWorkspaceCanvasView: View {
             rect: startRect,
             handle: handle,
             translation: normalizedTranslation,
-            aspectRatio: lockedNormalizedAspect ?? aspectMode.fixedAspectRatio
+            aspectRatio: lockedNormalizedAspect
         )
     }
 
-    private func fittedImageFrame(in containerSize: CGSize, imageSize: CGSize?) -> CGRect {
+    private func fittedImageFrame(in containerSize: CGSize, imageSize: CGSize?, zoom: Double) -> CGRect {
         let inset = FaloSpacing.large
         let maxWidth = max(containerSize.width - inset * 2, 1)
         let maxHeight = max(containerSize.height - inset * 2, 1)
@@ -210,7 +284,8 @@ struct CropWorkspaceCanvasView: View {
             )
         }
 
-        let scale = min(maxWidth / imageSize.width, maxHeight / imageSize.height)
+        let fitScale = min(maxWidth / imageSize.width, maxHeight / imageSize.height)
+        let scale = fitScale * zoom
         let width = imageSize.width * scale
         let height = imageSize.height * scale
         return CGRect(
@@ -222,34 +297,47 @@ struct CropWorkspaceCanvasView: View {
     }
 
     private func loadImage() async {
-        isLoading = true
-        displayImage = nil
-        imagePixelSize = nil
+        if displayImage == nil {
+            isLoading = true
+        }
         didFail = false
-        defer { isLoading = false }
 
         do {
-            let data = try await imageService.loadOriginalData(for: imageID)
-            guard let nsImage = NSImage(data: data) else {
-                didFail = true
-                return
-            }
-            var oriented = ImagePresentationCropping.rotated(nsImage, degrees: rotationDegrees)
+            let nsImage = try await imageService.loadCropWorkspaceNSImage(for: imageID)
+            // Downscale for canvas responsiveness — crop math stays normalized 0…1.
+            let base = downscaled(nsImage, maxDimension: 2400)
+            var oriented = ImagePresentationCropping.rotated(base, degrees: rotationDegrees)
             if isMirroredHorizontally {
                 oriented = ImagePresentationCropping.mirroredHorizontally(oriented)
             }
-            imagePixelSize = pixelSize(of: oriented)
+            oriented = ImagePresentationCropping.straightened(oriented, degrees: straightenDegrees)
+            imagePixelSize = oriented.size
             displayImage = Image(nsImage: oriented)
+            isLoading = false
         } catch {
             didFail = true
+            isLoading = false
+            displayImage = nil
         }
     }
 
-    private func pixelSize(of nsImage: NSImage) -> CGSize {
-        if let rep = nsImage.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
-            return CGSize(width: rep.pixelsWide, height: rep.pixelsHigh)
-        }
-        return nsImage.size
+    private func downscaled(_ image: NSImage, maxDimension: CGFloat) -> NSImage {
+        let size = image.size
+        let longest = max(size.width, size.height)
+        guard longest > maxDimension, longest > 0 else { return image }
+        let scale = maxDimension / longest
+        let target = NSSize(width: size.width * scale, height: size.height * scale)
+        let copy = NSImage(size: target)
+        copy.lockFocus()
+        NSGraphicsContext.current?.imageInterpolation = .high
+        image.draw(
+            in: NSRect(origin: .zero, size: target),
+            from: NSRect(origin: .zero, size: size),
+            operation: .copy,
+            fraction: 1
+        )
+        copy.unlockFocus()
+        return copy
     }
 }
 

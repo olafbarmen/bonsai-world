@@ -109,6 +109,8 @@ enum LibraryPackageLayout {
     static let potBrandsFileName = "Database/PotBrandsAndMakers.json"
     /// Exhibition / display tables (LibraryDisplayTableRepository).
     static let displayTablesFileName = "Database/DisplayTables.json"
+    /// Greenhouses / cold frames / tunnels (LibraryGreenhouseRepository) — 1:1 with Locations.
+    static let greenhousesFileName = "Database/Greenhouses.json"
     /// User Profile fields (name, email, language, profile image ID) — included in ZIP backup.
     static let userProfileFileName = "Database/UserProfile.json"
     /// Settings → Reference Data flat lists (shared Mac ↔ iPhone envelope).
@@ -119,6 +121,8 @@ enum LibraryPackageLayout {
     static let libraryMigrationMarkerFileName = "Database/LibraryMigrationMarker.json"
     /// Shared library settings (care dates, units, currency) — not device theme/layout.
     static let librarySettingsFileName = "Database/LibrarySettings.json"
+    /// Seasonal alerts on/off, custom rows, and dismissals — shared Mac ↔ iPhone.
+    static let seasonalAlertsFileName = "Database/SeasonalAlerts.json"
     static let documents = "Documents"
     static let cache = "Cache"
     static let backups = "Backups"
@@ -147,6 +151,7 @@ enum LibraryPackageLayout {
             collectionsFileName,
             potsFileName,
             displayTablesFileName,
+            greenhousesFileName,
             yamadoriFileName,
             projectsFileName,
             seedBatchesFileName,

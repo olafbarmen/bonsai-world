@@ -48,6 +48,27 @@ struct MobileGettingStartedView: View {
                     )
 
                     collapseBox(
+                        title: "Search",
+                        excerpt: "Find trees, inventory, Work, Knowledge, and Places.",
+                        systemImage: "magnifyingglass",
+                        paragraphs: [
+                            "Search is on the bottom menu (magnifying glass), between Tasks and More. It finds the same kinds of things as Search on Mac: trees, gardens, collections, pots, yamadori, seeds, Projects, Propagation, Work, inventory, soil, tasks, images, Handbook, Species Library, and Places.",
+                            "You can also open Search from My World → Search. Tap a result to go there."
+                        ]
+                    )
+
+                    collapseBox(
+                        title: "Alerts",
+                        excerpt: "What needs attention now — not your Task list.",
+                        systemImage: "exclamationmark.circle",
+                        paragraphs: [
+                            "Alerts live on Home. They show what needs attention right now: overdue care, health, weather risks, and seasonal reminders for the trees you have — matched to species groups and the Care Calendar phase.",
+                            "Alerts are not Tasks. Open an alert to go to Care, Handbook, or a matching tree. You can dismiss a seasonal alert for this season; it returns automatically next year.",
+                            "To change what appears: My World → Preferences → Seasonal alerts turns each seasonal row on or off and lets you Add your own. My World → Preferences → Notifications controls which care, weather, and seasonal alerts show in the app."
+                        ]
+                    )
+
+                    collapseBox(
                         title: "Tasks",
                         excerpt: "Your work list — overdue, today, and later.",
                         systemImage: "checklist",
@@ -85,7 +106,7 @@ struct MobileGettingStartedView: View {
                         excerpt: "Placement, schedules, and work on each tree.",
                         systemImage: "drop",
                         paragraphs: [
-                            "Care guidance lives in Knowledge and on each tree. Schedules and Tasks keep watering, fertilizing, and other routines on track.",
+                            "Open Care from More on the bottom menu. Care guidance also lives in Knowledge and on each tree. Schedules and Tasks keep watering, fertilizing, and other routines on track.",
                             "On each tree, Placement and Location say where it stands. Work history records what you have already done."
                         ]
                     )
@@ -177,8 +198,8 @@ struct MobileGettingStartedView: View {
                         excerpt: "Mac action strip — on iPhone the actions live on each page.",
                         systemImage: "sidebar.squares.leading",
                         paragraphs: [
-                            "On Mac, Context Tools sits at the bottom of the left sidebar. It changes with the page — add, import, delete, and other actions for what you are looking at right now.",
-                            "iPhone has no Context Tools strip. The same kinds of actions live in each page’s own buttons and menus. If you use both devices, look for Context Tools on Mac when a button seems missing from the main workspace."
+                            "On Mac, Context Tools sits at the bottom of the left sidebar. It changes with the page — add, import, delete, and other actions for what you are looking at right now. Search also lives there on Mac.",
+                            "iPhone has no Context Tools strip. Day-to-day actions live in each page’s own buttons and menus. For finding something across the library, use the Search tab (magnifying glass) on the bottom menu."
                         ]
                     )
 
@@ -187,7 +208,7 @@ struct MobileGettingStartedView: View {
                         excerpt: "Personal, preferences, catalog lists, and library storage.",
                         systemImage: "globe",
                         paragraphs: [
-                            "My World is the place for you and the library around the trees. Personal holds Welcome and your profile. Appearance and Preferences cover look, region, notifications, and care dates. Catalog holds reference lists such as pot brands. Library is only Library Management — storage, sync, and backup.",
+                            "My World is the place for you and the library around the trees. Personal holds Search, Welcome, and your profile. Appearance and Preferences cover look, region, notifications, and care dates. Catalog holds reference lists such as pot brands. Library is only Library Management — storage, sync, and backup.",
                             "Each device keeps a complete library in the app’s private folder. When iCloud is available, record changes sync with Mac — iCloud is transport, not the working disk. Use Sync now when you want to fetch or push pending changes. You can also choose whether this iPhone keeps full original photos or lighter local copies.",
                             "From Library Management you can export a ZIP backup, import a package, clear photos, or reset to demo."
                         ]

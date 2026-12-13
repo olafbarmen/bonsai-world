@@ -1040,22 +1040,7 @@ final class TreeService {
         if let vision = tree.vision {
             var migratedVision = vision
             migratedVision.migrateLegacyCharacteristicsIfNeeded()
-            let hasShapingContentToMigrate =
-                !migratedVision.trunkCharacteristic.text.isEmpty
-                || !migratedVision.branchCharacteristic.text.isEmpty
-                || !migratedVision.apexCharacteristic.text.isEmpty
-                || !migratedVision.nebariCharacteristic.text.isEmpty
-                || !migratedVision.additionalCharacteristics.isEmpty
-                || !migratedVision.developmentDirection.isEmpty
-                || !migratedVision.notes.isEmpty
-                || !migratedVision.trunkMovement.isEmpty
-                || !migratedVision.taper.isEmpty
-                || !migratedVision.branchStructure.isEmpty
-                || !migratedVision.overallSilhouette.isEmpty
-                || !migratedVision.nebari.isEmpty
-                || !migratedVision.characteristics.isEmpty
-
-            if hasShapingContentToMigrate {
+            if migratedVision.hasContent {
                 shaping.migrateFromVision(migratedVision)
             }
             var slimVision = migratedVision

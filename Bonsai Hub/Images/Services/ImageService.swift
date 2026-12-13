@@ -9,6 +9,7 @@
 import AppKit
 import Darwin
 import Foundation
+import ImageIO
 import Observation
 
 /// App-wide image facade. Inject via `.environment`.
@@ -169,12 +170,61 @@ final class ImageService {
         guard let asset = previewData.asset(id: id) else {
             throw StorageError.assetNotFound(StorageAssetID(id))
         }
-        let fileExtension = Self.fileExtension(fromRelativePath: asset.relativePath, fileName: asset.fileName)
+        let primary = Self.fileExtension(fromRelativePath: asset.relativePath, fileName: asset.fileName)
+        var extensions = [primary]
+        for extra in ["jpeg", "jpg", "png", "heic", "heif"] where !extensions.contains(extra) {
+            extensions.append(extra)
+        }
+        // Prefer a resident local file (correct extension) before asking storage.
+        if let url = residentOriginalURL(for: id),
+           let data = await Self.readOriginalFileWithTimeout(url, seconds: 3),
+           !data.isEmpty {
+            return data
+        }
+        var lastError: Error?
+        for fileExtension in extensions {
+            do {
+                return try await storage.loadImage(
+                    id: StorageAssetID(id),
+                    fileExtension: fileExtension
+                )
+            } catch {
+                lastError = error
+            }
+        }
         // Do not bump presentationRevision on notDownloaded — that reloaded every
         // Gallery/list thumbnail on a 3s loop and made the whole grid blink.
-        return try await storage.loadImage(
-            id: StorageAssetID(id),
-            fileExtension: fileExtension
+        throw lastError ?? StorageError.notDownloaded(StorageAssetID(id))
+    }
+
+    /// Bytes for Crop Workspace — Original when available, else Preview / Thumbnail.
+    /// Normalized crop still applies the same way when display falls back to a derivative.
+    func loadCropWorkspaceData(for id: UUID) async throws -> Data {
+        if let data = try? await loadOriginalData(for: id), !data.isEmpty {
+            return data
+        }
+        return try await loadDisplaySourceData(for: id, maxPixelSize: 2048)
+    }
+
+    /// Decode for Crop / canvas — NSImage or ImageIO (HEIC-safe).
+    func loadCropWorkspaceNSImage(for id: UUID) async throws -> NSImage {
+        let data = try await loadCropWorkspaceData(for: id)
+        if let image = NSImage(data: data) {
+            return image
+        }
+        if let image = Self.nsImageViaImageIO(from: data) {
+            return image
+        }
+        throw StorageError.assetNotFound(StorageAssetID(id))
+    }
+
+    private static func nsImageViaImageIO(from data: Data) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return nil }
+        return NSImage(
+            cgImage: cgImage,
+            size: NSSize(width: cgImage.width, height: cgImage.height)
         )
     }
 
@@ -196,6 +246,7 @@ final class ImageService {
         let crop = recipe.cropNormalizedRect.cgRect
         let rotation = recipe.rotationDegrees
         let mirrored = recipe.isMirroredHorizontally
+        let straighten = recipe.straightenDegrees
         let pixelSize = maxPixelSize
         let cgImage = await Task.detached(priority: .userInitiated) {
             ImagePresentationCropping.displayCGImage(
@@ -203,6 +254,7 @@ final class ImageService {
                 normalizedCrop: crop,
                 rotationDegrees: rotation,
                 isMirroredHorizontally: mirrored,
+                straightenDegrees: straighten,
                 maxPixelSize: pixelSize
             )
         }.value
@@ -455,6 +507,13 @@ final class ImageService {
     /// Shared horizontal mirror flag for an image’s recipes (false when none saved).
     func presentationIsMirroredHorizontally(for id: UUID) -> Bool {
         presentationStore.recipes(for: id).first?.isMirroredHorizontally ?? false
+    }
+
+    /// Shared straighten angle for an image’s recipes (0 when none saved).
+    func presentationStraightenDegrees(for id: UUID) -> Double {
+        ImagePresentationMetadata.clampedStraighten(
+            presentationStore.recipes(for: id).first?.straightenDegrees ?? 0
+        )
     }
 
     /// Rotate every saved recipe 90° clockwise. Creates a full-frame recipe when none exist.

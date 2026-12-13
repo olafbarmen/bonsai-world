@@ -32,7 +32,7 @@ final class DisplayTableService {
     }
 
     var availableTables: [DisplayTable] {
-        tables.filter { $0.status == .available }
+        tables.filter { $0.role == .display && $0.status == .available }
     }
 
     @discardableResult
@@ -42,9 +42,11 @@ final class DisplayTableService {
         if let purchaseDate = draft.purchaseDate {
             history.append(.init(kind: .purchased, date: purchaseDate, note: draft.purchaseSellerName))
         }
+        let isWork = draft.role == .work
         let table = DisplayTable(
+            role: draft.role,
             name: draft.name.trimmingCharacters(in: .whitespacesAndNewlines),
-            tableType: draft.tableType.trimmingCharacters(in: .whitespacesAndNewlines),
+            tableType: isWork ? "" : draft.tableType.trimmingCharacters(in: .whitespacesAndNewlines),
             maker: draft.maker.trimmingCharacters(in: .whitespacesAndNewlines),
             countryOrigin: draft.countryOrigin.trimmingCharacters(in: .whitespacesAndNewlines),
             madeYear: draft.madeYear,
@@ -52,13 +54,19 @@ final class DisplayTableService {
             widthMillimetres: draft.widthMillimetres,
             heightMillimetres: draft.heightMillimetres,
             color: draft.color.trimmingCharacters(in: .whitespacesAndNewlines),
-            woodSpecies: draft.woodSpecies.trimmingCharacters(in: .whitespacesAndNewlines),
-            finish: draft.finish.trimmingCharacters(in: .whitespacesAndNewlines),
+            woodSpecies: isWork ? "" : draft.woodSpecies.trimmingCharacters(in: .whitespacesAndNewlines),
+            finish: isWork ? "" : draft.finish.trimmingCharacters(in: .whitespacesAndNewlines),
             shape: draft.shape.trimmingCharacters(in: .whitespacesAndNewlines),
             condition: draft.condition.trimmingCharacters(in: .whitespacesAndNewlines),
-            weightGrams: draft.weightGrams,
+            weightGrams: isWork ? nil : draft.weightGrams,
+            workKind: draft.workKind,
+            capacityKilograms: isWork ? draft.capacityKilograms : nil,
+            heightAdjustable: isWork ? draft.heightAdjustable : false,
+            minHeightMillimetres: isWork && draft.heightAdjustable ? draft.minHeightMillimetres : nil,
+            maxHeightMillimetres: isWork && draft.heightAdjustable ? draft.maxHeightMillimetres : nil,
             purchaseDate: draft.purchaseDate,
             purchasePrice: draft.purchasePrice,
+            currentValue: draft.currentValue ?? draft.purchasePrice,
             purchaseSellerName: draft.purchaseSellerName.trimmingCharacters(in: .whitespacesAndNewlines),
             purchaseNotes: draft.purchaseNotes.trimmingCharacters(in: .whitespacesAndNewlines),
             notes: draft.notes.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -95,8 +103,11 @@ final class DisplayTableService {
         guard var table = getDisplayTable(id: id) else {
             throw DisplayTableRepositoryError.notFound(id)
         }
+        let previousRole = table.role
+        let isWork = draft.role == .work
+        table.role = draft.role
         table.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        table.tableType = draft.tableType.trimmingCharacters(in: .whitespacesAndNewlines)
+        table.tableType = isWork ? "" : draft.tableType.trimmingCharacters(in: .whitespacesAndNewlines)
         table.maker = draft.maker.trimmingCharacters(in: .whitespacesAndNewlines)
         table.countryOrigin = draft.countryOrigin.trimmingCharacters(in: .whitespacesAndNewlines)
         table.madeYear = draft.madeYear
@@ -104,11 +115,16 @@ final class DisplayTableService {
         table.widthMillimetres = draft.widthMillimetres
         table.heightMillimetres = draft.heightMillimetres
         table.color = draft.color.trimmingCharacters(in: .whitespacesAndNewlines)
-        table.woodSpecies = draft.woodSpecies.trimmingCharacters(in: .whitespacesAndNewlines)
-        table.finish = draft.finish.trimmingCharacters(in: .whitespacesAndNewlines)
+        table.woodSpecies = isWork ? "" : draft.woodSpecies.trimmingCharacters(in: .whitespacesAndNewlines)
+        table.finish = isWork ? "" : draft.finish.trimmingCharacters(in: .whitespacesAndNewlines)
         table.shape = draft.shape.trimmingCharacters(in: .whitespacesAndNewlines)
         table.condition = draft.condition.trimmingCharacters(in: .whitespacesAndNewlines)
-        table.weightGrams = draft.weightGrams
+        table.weightGrams = isWork ? nil : draft.weightGrams
+        table.workKind = draft.workKind
+        table.capacityKilograms = isWork ? draft.capacityKilograms : nil
+        table.heightAdjustable = isWork ? draft.heightAdjustable : false
+        table.minHeightMillimetres = isWork && draft.heightAdjustable ? draft.minHeightMillimetres : nil
+        table.maxHeightMillimetres = isWork && draft.heightAdjustable ? draft.maxHeightMillimetres : nil
         table.purchaseDate = draft.purchaseDate
         table.purchasePrice = draft.purchasePrice
         table.currentValue = draft.currentValue
@@ -117,6 +133,22 @@ final class DisplayTableService {
         table.notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         table.primaryImageID = draft.primaryImageID
         table.imageIDs = draft.imageIDs
+        if isWork, table.linkedTreeID != nil {
+            let treeID = table.linkedTreeID
+            table.linkedTreeID = nil
+            if table.status == .inUse { table.status = .available }
+            if let treeID {
+                table.history.append(
+                    DisplayTableHistoryEntry(
+                        kind: .unlinkedFromTree,
+                        note: treeService.getTree(id: treeID).map(TreePresentation.registryLabel(for:)) ?? "",
+                        relatedTreeID: treeID
+                    )
+                )
+            }
+        } else if previousRole == .work, draft.role == .display {
+            table.linkedTreeID = nil
+        }
         try updateTable(table)
     }
 
@@ -134,6 +166,9 @@ final class DisplayTableService {
         }
         guard var table = getDisplayTable(id: tableID) else {
             throw DisplayTableRepositoryError.notFound(tableID)
+        }
+        guard table.role == .display else {
+            throw DisplayTableServiceError.workTableCannotLinkTree
         }
         if let previous = table.linkedTreeID, previous != treeID {
             table.linkedTreeID = nil

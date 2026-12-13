@@ -33,6 +33,13 @@ struct TreeShaping: Codable, Hashable, Sendable {
         var migrated = vision
         migrated.migrateLegacyCharacteristicsIfNeeded()
 
+        importText(
+            migrated.statement,
+            into: .overallSilhouette,
+            field: .developmentPlan,
+            migratedLabel: "Vision Statement"
+        )
+
         importSlot(migrated.trunkCharacteristic, into: .trunk)
         importSlot(migrated.branchCharacteristic, into: .primaryBranches)
         importSlot(migrated.apexCharacteristic, into: .apex)

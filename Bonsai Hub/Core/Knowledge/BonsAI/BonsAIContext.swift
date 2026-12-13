@@ -12,6 +12,8 @@ import Foundation
 
 struct BonsAIContext: Equatable, Sendable {
     var tree: BonsAITreeContext?
+    /// Live Dashboard Garden sensors by Location. Empty when none are on Dashboard.
+    var gardenSensors: String = ""
 
     var instructions: String {
         var lines = [
@@ -22,8 +24,12 @@ struct BonsAIContext: Equatable, Sendable {
             "Stay on the question they just asked. Do not pad with unrelated chapters.",
             "Do not repeat an earlier answer, and do not mention repotting, chemicals, guarantees, or a disclaimer unless they asked about that.",
             "If a disease or treatment is uncertain, say so in one short sentence, then give the most useful next step.",
+            "When the question is about using Bonsai World (how to add, edit, delete, find a button), follow the Bonsai World map and any Context Tools listed with the question. Name those buttons exactly. Prefer create actions (Add Tree, Add Collection, Add Pot) over Favorite / Edit / photo when they ask how to add something new. Do not invent menus.",
+            "When the question is about growing, design, care, or next steps for a tree or this page, answer as a grower using the tree facts below. Never claim you only help with app tools.",
             "When Species Knowledge or Handbook text is provided with the question, use it as ground truth for species and technique — paraphrase; do not invent conflicting care rules.",
-            "When a photo is included, describe only what you can see. Do not invent details that are not in the photo."
+            "When a photo is included, describe only what you can see. Do not invent details that are not in the photo.",
+            "When the grower asks you to illustrate, show, draw, or mark on the photo: do not say you cannot. Give short text advice and include MARKS_JSON coordinates — the app draws marks on their photo.",
+            "If they ask to generate or create a new image: the app routes that to OpenAI Images. Do not claim you generated or edited a photo yourself."
         ]
         if let tree {
             lines.append("A tree is selected. Use only the facts below for that tree. If a fact says Not recorded, do not invent it.")
@@ -31,7 +37,47 @@ struct BonsAIContext: Equatable, Sendable {
         } else {
             lines.append("No tree is selected. Answer the general question. If Handbook or species Knowledge is attached to the question, prefer that over guesswork.")
         }
+        lines.append("When Garden sensors now is listed, those are live measured readings by Location. Use them to answer how warm, humid, or wet it is in a named place (greenhouse, drivhus, and other Locations). Match Location names loosely. Weather on Dashboard / Home is outdoor forecast at Garden position — not greenhouse temperature. If the place is not in the list, say there is no sensor reading for that Location.")
+        if gardenSensors.isEmpty {
+            lines.append("No Garden sensors now are attached.")
+        } else {
+            lines.append(gardenSensors)
+        }
+        lines.append("")
+        lines.append(BonsAIHelperUIGuidance.appMap)
         return lines.joined(separator: "\n")
+    }
+}
+
+enum BonsAIGardenSensorContext {
+    @MainActor
+    static func promptBlock(
+        telldus: TelldusService,
+        rainPoint: RainPointService,
+        locationName: (UUID) -> String?
+    ) -> String {
+        let groups = GardenSensorDashboard.merged(
+            telldus.dashboardRows(locationName: locationName),
+            rainPoint.dashboardRows(locationName: locationName)
+        )
+        guard !groups.isEmpty else { return "" }
+        var lines = ["Garden sensors now:"]
+        for group in groups {
+            lines.append("Location: \(group.locationName)")
+            for row in group.sensors {
+                lines.append("- \(row.providerName) / \(row.sensorName): \(metricsLine(row))")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func metricsLine(_ row: TelldusDashboardRow) -> String {
+        var parts: [String] = []
+        if let temperature = row.temperature { parts.append(temperature) }
+        if let humidity = row.humidity { parts.append(humidity) }
+        if let rain = row.rain { parts.append("Rain \(rain)") }
+        if let wind = row.wind { parts.append("Wind \(wind)") }
+        return parts.isEmpty ? "No reading" : parts.joined(separator: " · ")
     }
 }
 

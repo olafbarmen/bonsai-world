@@ -107,6 +107,8 @@ struct MobileHomeView: View {
             }
             homeWeather
                 .padding(.top, FaloSpacing.small)
+            MobileGardenSensorsCard()
+                .padding(.top, FaloSpacing.small)
         }
     }
 
@@ -146,7 +148,11 @@ struct MobileHomeView: View {
     private var shapingTrees: [Tree] {
         library.trees
             .filter { tree in
-                tree.isInCare && tree.shaping?.areas.values.contains(where: \.hasContent) == true
+                guard tree.isInCare else { return false }
+                if tree.shaping?.areas.values.contains(where: \.hasContent) == true {
+                    return true
+                }
+                return tree.vision?.hasContent == true
             }
             .sorted { $0.bonsaiName.localizedStandardCompare($1.bonsaiName) == .orderedAscending }
     }
@@ -305,14 +311,7 @@ struct MobileHomeView: View {
 
     private func alertsBox(_ rows: [MobileHomeAlertRow]) -> some View {
         equalBox(title: "Alerts") {
-            Button {
-                appendMobileRoute(.alerts)
-            } label: {
-                alertsCard(rows)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Alerts")
-            .accessibilityHint("Open the full alerts list")
+            alertsCard(rows)
         }
     }
 
@@ -399,29 +398,37 @@ struct MobileHomeView: View {
                     .foregroundStyle(BonsaiWorldColors.textSecondary)
             } else {
                 ForEach(rows.prefix(4)) { row in
-                    HStack(spacing: 4) {
-                        Image(systemName: row.systemImage)
-                            .font(FaloTypography.caption)
-                            .foregroundStyle(MobileHomeAlerts.iconColor(for: row.systemImage))
-                            .frame(width: 14)
-                        Text(row.title)
-                            .font(FaloTypography.caption)
-                            .foregroundStyle(BonsaiWorldColors.textPrimary)
-                            .lineLimit(2)
-                        Spacer(minLength: 2)
-                        if let value = row.value {
-                            Text(value)
-                                .font(FaloCardTypography.sectionTitle)
+                    Button {
+                        appendMobileRoute(row.route)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: row.systemImage)
+                                .font(FaloTypography.caption)
+                                .foregroundStyle(MobileHomeAlerts.iconColor(for: row.systemImage))
+                                .frame(width: 14)
+                            Text(row.title)
+                                .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
-                                .monospacedDigit()
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 2)
+                            if let value = row.value {
+                                Text(value)
+                                    .font(FaloCardTypography.sectionTitle)
+                                    .foregroundStyle(BonsaiWorldColors.textPrimary)
+                                    .monospacedDigit()
+                            }
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        row.value.map { "\(row.title), \($0)" } ?? row.title
+                    )
                 }
-                Text("View All")
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.accent)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 2)
+                viewAllButton {
+                    appendMobileRoute(.alerts)
+                }
             }
         }
         .padding(FaloSpacing.small)
@@ -583,15 +590,18 @@ struct MobileHomeView: View {
                                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.8)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(item.2)
                                 .font(FaloTypography.caption)
                                 .foregroundStyle(BonsaiWorldColors.textSecondary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 4)
                         .padding(.vertical, FaloSpacing.small)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        // Same height in a row (2-line titles like Handbook / Care Calendar).
+                        .frame(maxWidth: .infinity, minHeight: 64, maxHeight: .infinity, alignment: .topLeading)
                         .background {
                             RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
                                 .fill(homeCardFill)
@@ -654,7 +664,7 @@ struct MobileHomeView: View {
         library.pendingTasks(due: .today).filter { $0.workTypeID == workTypeID }.count
     }
 
-    /// Garden doorways: Trees, Projects, Collections, Locations, then Gardens (Mac Projects after Trees).
+    /// Garden doorways: Trees, Projects, Collections, Locations, Greenhouses, Gardens (Mac order).
     private var gardenDoorways: [(MobileRoute, String, String)] {
         [
             (.myTrees, "Trees", treeCountCaption),
@@ -669,6 +679,7 @@ struct MobileHomeView: View {
             ),
             (.collections, "Collections", countCaption(library.collections.filter(\.isManual).count, "Collection", "Collections")),
             (.locations, "Locations", countCaption(library.orderedLocations.count, "Location", "Locations")),
+            (.greenhouses, "Greenhouses", countCaption(library.orderedGreenhouses.count, "Greenhouse", "Greenhouses")),
             (.gardens, "Gardens", countCaption(library.orderedGardens.count, "Garden", "Gardens"))
         ]
     }
@@ -692,7 +703,8 @@ struct MobileHomeView: View {
     private var inventoryDoorways: [(MobileRoute, String, String)] {
         [
             (.pots, "Pots", countCaption(library.orderedPots.count, "Pot", "Pots")),
-            (.soil, "Soil", countCaption(library.orderedSoilMixes.count, "Mix", "Mixes")),
+            (.soil, "Soil", countCaption(library.orderedSoilStockItems.count, "Material", "Materials")),
+            (.soilMixes, "Soil Mixes", countCaption(library.orderedSoilMixes.count, "Mix", "Mixes")),
             (.inventoryKind(.fertilizer), "Fertilizers", stockKindCaption(.fertilizer)),
             (.inventoryKind(.wire), "Wire", stockKindCaption(.wire)),
             (.inventoryKind(.tool), "Tools", stockKindCaption(.tool)),
@@ -717,7 +729,7 @@ struct MobileHomeView: View {
 
     private var knowledgeDoorways: [(MobileRoute, String, String)] {
         [
-            (.bonsai(nil), "BonsAI", "Ask"),
+            (.bonsai(nil), "BonsAI", BonsAIAPIConfiguration.hasUsableAPIKey ? "Ready" : "Needs API key"),
             (.handbook, "Bonsai Handbook", "Reading"),
             (.careCalendar, "Care Calendar", "This year"),
             (.speciesLibrary, "Species Library", "Species"),

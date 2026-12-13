@@ -319,6 +319,33 @@ protocol DisplayTableRepository: AnyObject {
     func deleteDisplayTable(id: UUID) throws
 }
 
+// MARK: - Greenhouses
+
+enum GreenhouseRepositoryError: Error, LocalizedError, Sendable {
+    case notFound(UUID)
+    case invalidGreenhouse(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notFound(let id):
+            return "Greenhouse not found (\(id.uuidString))."
+        case .invalidGreenhouse(let detail):
+            return detail
+        }
+    }
+}
+
+@MainActor
+protocol GreenhouseRepository: AnyObject {
+    func getAllGreenhouses() -> [Greenhouse]
+    func getGreenhouse(id: UUID) -> Greenhouse?
+    @discardableResult
+    func createGreenhouse(_ greenhouse: Greenhouse) throws -> Greenhouse
+    @discardableResult
+    func updateGreenhouse(_ greenhouse: Greenhouse) throws -> Greenhouse
+    func deleteGreenhouse(id: UUID) throws
+}
+
 // MARK: - Tree Projects
 
 enum TreeProjectRepositoryError: Error, LocalizedError, Sendable {

@@ -6,6 +6,7 @@
 import Foundation
 
 struct DisplayTableDetailDraft: Hashable, Sendable {
+    var role: DisplayTableRole
     var name: String
     var tableType: String
     var maker: String
@@ -20,6 +21,11 @@ struct DisplayTableDetailDraft: Hashable, Sendable {
     var shape: String
     var condition: String
     var weightGrams: Int?
+    var workKind: DisplayTableWorkKind
+    var capacityKilograms: Int?
+    var heightAdjustable: Bool
+    var minHeightMillimetres: Int?
+    var maxHeightMillimetres: Int?
     var purchaseDate: Date?
     var purchasePrice: Decimal?
     var currentValue: Decimal?
@@ -31,6 +37,7 @@ struct DisplayTableDetailDraft: Hashable, Sendable {
 
     static func from(_ table: DisplayTable) -> DisplayTableDetailDraft {
         DisplayTableDetailDraft(
+            role: table.role,
             name: table.name,
             tableType: table.tableType,
             maker: table.maker,
@@ -45,6 +52,11 @@ struct DisplayTableDetailDraft: Hashable, Sendable {
             shape: table.shape,
             condition: table.condition,
             weightGrams: table.weightGrams,
+            workKind: table.workKind,
+            capacityKilograms: table.capacityKilograms,
+            heightAdjustable: table.heightAdjustable,
+            minHeightMillimetres: table.minHeightMillimetres,
+            maxHeightMillimetres: table.maxHeightMillimetres,
             purchaseDate: table.purchaseDate,
             purchasePrice: table.purchasePrice,
             currentValue: table.currentValue,

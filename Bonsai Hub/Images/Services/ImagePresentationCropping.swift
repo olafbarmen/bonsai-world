@@ -17,12 +17,14 @@ enum ImagePresentationCropping {
         from original: NSImage,
         normalizedCrop: CGRect,
         rotationDegrees: Int = 0,
-        isMirroredHorizontally: Bool = false
+        isMirroredHorizontally: Bool = false,
+        straightenDegrees: Double = 0
     ) -> NSImage {
         var oriented = rotated(original, degrees: rotationDegrees)
         if isMirroredHorizontally {
             oriented = mirroredHorizontally(oriented)
         }
+        oriented = straightened(oriented, degrees: straightenDegrees)
         let crop = sanitized(normalizedCrop)
         guard !isFullFrame(crop) else { return oriented }
         guard let cgImage = cgImage(from: oriented) else { return oriented }
@@ -51,6 +53,7 @@ enum ImagePresentationCropping {
         normalizedCrop: CGRect,
         rotationDegrees: Int = 0,
         isMirroredHorizontally: Bool = false,
+        straightenDegrees: Double = 0,
         maxPixelSize: Int? = nil
     ) -> CGImage? {
         // ImageIO thumbnails stay as CGImage. Wrapping them in NSImage and reading
@@ -60,7 +63,8 @@ enum ImagePresentationCropping {
            let thumb = imageIOThumbnail(from: data, maxPixelSize: maxPixelSize),
            isFullFrame(normalizedCrop),
            normalizedTurns(rotationDegrees) == 0,
-           !isMirroredHorizontally {
+           !isMirroredHorizontally,
+           abs(straightenDegrees) < 0.01 {
             return thumb
         }
         guard let image = displayImage(
@@ -68,6 +72,7 @@ enum ImagePresentationCropping {
             normalizedCrop: normalizedCrop,
             rotationDegrees: rotationDegrees,
             isMirroredHorizontally: isMirroredHorizontally,
+            straightenDegrees: straightenDegrees,
             maxPixelSize: maxPixelSize
         ) else { return nil }
         return cgImage(from: image)
@@ -95,6 +100,7 @@ enum ImagePresentationCropping {
         normalizedCrop: CGRect,
         rotationDegrees: Int = 0,
         isMirroredHorizontally: Bool = false,
+        straightenDegrees: Double = 0,
         maxPixelSize: Int? = nil
     ) -> NSImage? {
         if let maxPixelSize,
@@ -103,6 +109,7 @@ enum ImagePresentationCropping {
             normalizedCrop: normalizedCrop,
             rotationDegrees: rotationDegrees,
             isMirroredHorizontally: isMirroredHorizontally,
+            straightenDegrees: straightenDegrees,
             maxPixelSize: maxPixelSize
            ) {
             return thumb
@@ -112,7 +119,8 @@ enum ImagePresentationCropping {
             from: original,
             normalizedCrop: normalizedCrop,
             rotationDegrees: rotationDegrees,
-            isMirroredHorizontally: isMirroredHorizontally
+            isMirroredHorizontally: isMirroredHorizontally,
+            straightenDegrees: straightenDegrees
         )
     }
 
@@ -121,6 +129,7 @@ enum ImagePresentationCropping {
         normalizedCrop: CGRect,
         rotationDegrees: Int,
         isMirroredHorizontally: Bool,
+        straightenDegrees: Double,
         maxPixelSize: Int
     ) -> NSImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
@@ -141,7 +150,8 @@ enum ImagePresentationCropping {
             from: thumb,
             normalizedCrop: normalizedCrop,
             rotationDegrees: rotationDegrees,
-            isMirroredHorizontally: isMirroredHorizontally
+            isMirroredHorizontally: isMirroredHorizontally,
+            straightenDegrees: straightenDegrees
         )
     }
 
@@ -179,6 +189,37 @@ enum ImagePresentationCropping {
         let transform = NSAffineTransform()
         transform.translateX(by: sourceSize.width, yBy: 0)
         transform.scaleX(by: -1, yBy: 1)
+        transform.concat()
+        image.draw(
+            at: .zero,
+            from: NSRect(origin: .zero, size: sourceSize),
+            operation: .copy,
+            fraction: 1
+        )
+        dest.unlockFocus()
+        return dest
+    }
+
+    /// Fine rotation around center. Expands the canvas so corners are not clipped.
+    static func straightened(_ image: NSImage, degrees: Double) -> NSImage {
+        let clamped = ImagePresentationMetadata.clampedStraighten(degrees)
+        guard abs(clamped) > 0.01 else { return image }
+
+        let sourceSize = image.size
+        let radians = clamped * .pi / 180
+        let cosA = abs(cos(radians))
+        let sinA = abs(sin(radians))
+        let destSize = NSSize(
+            width: sourceSize.width * cosA + sourceSize.height * sinA,
+            height: sourceSize.width * sinA + sourceSize.height * cosA
+        )
+        let dest = NSImage(size: destSize)
+        dest.lockFocus()
+        NSGraphicsContext.current?.imageInterpolation = .high
+        let transform = NSAffineTransform()
+        transform.translateX(by: destSize.width / 2, yBy: destSize.height / 2)
+        transform.rotate(byDegrees: CGFloat(-clamped))
+        transform.translateX(by: -sourceSize.width / 2, yBy: -sourceSize.height / 2)
         transform.concat()
         image.draw(
             at: .zero,

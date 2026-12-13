@@ -40,7 +40,9 @@ enum ReferenceDataCategory: String, CaseIterable, Identifiable, Hashable {
 
     // Inventory Preparation (lists only — no quantities)
     case inventoryPots
+    case toolGroups
     case tools
+    case toolBrands
     case wire
     case chemicals
     case consumables
@@ -66,7 +68,9 @@ enum ReferenceDataCategory: String, CaseIterable, Identifiable, Hashable {
         case .soilMixes: "Soil Mixes"
         case .fertilizerTypes: "Fertilizer Types"
         case .inventoryPots: "Pots"
-        case .tools: "Tools"
+        case .toolGroups: "Tool Groups"
+        case .tools: "Tool Types"
+        case .toolBrands: "Tool Brands"
         case .wire: "Wire"
         case .chemicals: "Chemicals"
         case .consumables: "Consumables"
@@ -89,7 +93,7 @@ enum ReferenceDataCategory: String, CaseIterable, Identifiable, Hashable {
             .soil
         case .fertilizerTypes:
             .fertilizer
-        case .inventoryPots, .tools, .wire, .chemicals, .consumables:
+        case .inventoryPots, .toolGroups, .tools, .toolBrands, .wire, .chemicals, .consumables:
             .inventory
         }
     }
@@ -146,6 +150,8 @@ struct ReferenceDataDraft: Identifiable, Hashable, Sendable {
     var sortOrder: Int
     var isActive: Bool
     var parentID: UUID?
+    /// Tool Types — comma-separated search aliases.
+    var searchAliases: String?
 
     var isNew: Bool { entityID == nil }
 
@@ -156,7 +162,8 @@ struct ReferenceDataDraft: Identifiable, Hashable, Sendable {
             name: "",
             sortOrder: sortOrder,
             isActive: true,
-            parentID: parentID
+            parentID: parentID,
+            searchAliases: nil
         )
     }
 }
@@ -173,9 +180,11 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case experience
     case notifications
     case care
+    case seasonalAlerts
     case social
     case libraryManagement
     case seedStratificationKnowledge
+    case bonsAIAddOn
 
     var id: Self { self }
 
@@ -192,9 +201,11 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .experience: "Experience"
         case .notifications: "Notifications"
         case .care: "Care"
+        case .seasonalAlerts: "Seasonal alerts"
         case .social: "Social"
         case .libraryManagement: "Library Management"
         case .seedStratificationKnowledge: "Seed Stratification"
+        case .bonsAIAddOn: "API Add-on"
         }
     }
 
@@ -211,9 +222,11 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .experience: "square.stack.3d.up"
         case .notifications: "bell"
         case .care: "drop"
+        case .seasonalAlerts: "calendar.badge.exclamationmark"
         case .social: "person.2"
         case .libraryManagement: "externaldrive"
         case .seedStratificationKnowledge: "leaf.arrow.triangle.circlepath"
+        case .bonsAIAddOn: "sparkles"
         }
     }
 }

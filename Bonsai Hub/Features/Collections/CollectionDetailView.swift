@@ -604,17 +604,18 @@ struct CollectionMemberBrowse: View {
         } else {
             HSplitView {
                 memberList
-                    .frame(minWidth: 320, idealWidth: 420, maxWidth: 520)
+                    .frame(minWidth: 260, idealWidth: 380, maxWidth: 520)
                     .frame(maxHeight: .infinity)
                 detail
-                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private var memberList: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if members.isEmpty {
                     Text("No trees")
                         .font(FaloTypography.caption)
@@ -645,11 +646,12 @@ struct CollectionMemberBrowse: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, FaloSpacing.small)
             .padding(.top, FaloSpacing.small)
             .padding(.bottom, FaloSpacing.medium)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(BonsaiWorldColors.raisedSurface, in: RoundedRectangle(cornerRadius: FaloRadius.hero, style: .continuous))
         .padding(.leading, FaloSpacing.medium)
         .padding(.trailing, FaloSpacing.medium)

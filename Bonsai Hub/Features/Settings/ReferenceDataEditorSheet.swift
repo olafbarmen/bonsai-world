@@ -3,6 +3,7 @@
 //  Bonsai World
 //
 //  Add / Edit sheet for a flat Reference Data item (Name, Sort Order, Active).
+//  Tool Types also pick a Tool Group and optional search aliases.
 //
 
 import SwiftUI
@@ -27,13 +28,53 @@ struct ReferenceDataEditorSheet: View {
     }
 
     private var canSave: Bool {
-        !trimmedName.isEmpty
+        guard !trimmedName.isEmpty else { return false }
+        if category == .tools {
+            return draft.parentID != nil
+        }
+        return true
+    }
+
+    private var toolGroups: [ToolGroup] {
+        manager.records(in: .toolGroups)
+            .compactMap { record in
+                ToolGroup(
+                    id: record.id,
+                    name: record.name,
+                    sortOrder: record.sortOrder,
+                    isActive: record.isActive
+                )
+            }
+            .filter(\.isActive)
+            .sorted { $0.sortOrder < $1.sortOrder }
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 TextField("Name", text: $draft.name)
+
+                if category == .tools {
+                    Picker("Tool Group", selection: Binding(
+                        get: { draft.parentID },
+                        set: { draft.parentID = $0 }
+                    )) {
+                        Text("Select group").tag(Optional<UUID>.none)
+                        ForEach(toolGroups) { group in
+                            Text(group.name).tag(Optional(group.id))
+                        }
+                    }
+                    TextField(
+                        "Search aliases",
+                        text: Binding(
+                            get: { draft.searchAliases ?? "" },
+                            set: { draft.searchAliases = $0 }
+                        ),
+                        axis: .vertical
+                    )
+                    .lineLimit(2...4)
+                    .help("Comma-separated alternate names for search")
+                }
 
                 TextField(
                     "Sort Order",
@@ -57,6 +98,10 @@ struct ReferenceDataEditorSheet: View {
                         guard canSave else { return }
                         var toSave = draft
                         toSave.name = trimmedName
+                        if category == .tools {
+                            toSave.searchAliases = (draft.searchAliases ?? "")
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
                         if manager.save(toSave, in: category) {
                             dismiss()
                         }
@@ -65,6 +110,6 @@ struct ReferenceDataEditorSheet: View {
                 }
             }
         }
-        .frame(minWidth: 420, minHeight: 280)
+        .frame(minWidth: 420, minHeight: category == .tools ? 360 : 280)
     }
 }

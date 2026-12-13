@@ -2,7 +2,7 @@
 //  NewInventoryItemView.swift
 //  Bonsai World
 //
-//  Field New Inventory — Name + Kind + Quantity + Minimum.
+//  New Inventory — Mac-aligned fields; Tools use Group → Type → Brand.
 //
 
 import SwiftUI
@@ -12,16 +12,26 @@ struct NewInventoryItemView: View {
     @Environment(\.dismiss) private var dismiss
 
     var onCreated: (UUID) -> Void
+    /// When true, Kind stays fixed (opened from a kind doorway such as Tools).
+    private let kindLocked: Bool
 
     @State private var name: String = ""
     @State private var kind: InventoryStockKind
-
-    init(initialKind: InventoryStockKind = .consumable, onCreated: @escaping (UUID) -> Void) {
-        self.onCreated = onCreated
-        _kind = State(initialValue: initialKind)
-    }
+    @State private var catalogItemID: UUID?
+    @State private var toolGroupID: UUID?
+    @State private var brand: String = ""
     @State private var quantityText: String = "1"
     @State private var minimumText: String = "0"
+
+    init(
+        initialKind: InventoryStockKind = .consumable,
+        kindLocked: Bool = false,
+        onCreated: @escaping (UUID) -> Void
+    ) {
+        self.onCreated = onCreated
+        self.kindLocked = kindLocked
+        _kind = State(initialValue: initialKind)
+    }
 
     private var parsedQuantity: Double? {
         Double(quantityText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "."))
@@ -31,48 +41,78 @@ struct NewInventoryItemView: View {
         Double(minimumText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "."))
     }
 
+    private var resolvedName: String {
+        if kind == .tool, let catalogItemID,
+           let tool = library.referenceCatalog.tools.first(where: { $0.id == catalogItemID }) {
+            return tool.name
+        }
+        return name
+    }
+
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (parsedQuantity ?? -1) >= 0
-            && (parsedMinimum ?? -1) >= 0
+        let qtyOK = (parsedQuantity ?? -1) >= 0
+        let minOK = (parsedMinimum ?? -1) >= 0
+        if kind == .tool {
+            return catalogItemID != nil && qtyOK && minOK
+        }
+        return !resolvedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && qtyOK && minOK
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                        .accessibilityLabel("Name")
+                    if kind == .tool {
+                        ToolStockCatalogFields(
+                            catalogItemID: $catalogItemID,
+                            brand: $brand,
+                            toolGroupID: $toolGroupID,
+                            toolGroups: library.referenceCatalog.toolGroups,
+                            tools: library.referenceCatalog.tools,
+                            toolBrands: library.referenceCatalog.toolBrands
+                        )
+                    } else {
+                        TextField("Name", text: $name)
+                            .accessibilityLabel("Name")
+                    }
 
-                    Picker("Kind", selection: $kind) {
-                        ForEach(InventoryStockKind.allCases) { value in
-                            Text(value.title).tag(value)
+                    if !kindLocked {
+                        Picker("Kind", selection: $kind) {
+                            ForEach(InventoryStockKind.allCases) { value in
+                                Text(value.title).tag(value)
+                            }
+                        }
+                        .accessibilityLabel("Kind")
+                        .onChange(of: kind) { _, newKind in
+                            if newKind != .tool {
+                                catalogItemID = nil
+                                toolGroupID = nil
+                                brand = ""
+                            }
                         }
                     }
-                    .accessibilityLabel("Kind")
 
-                    TextField("Quantity", text: $quantityText)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                        .keyboardType(.decimalPad)
-                        .accessibilityLabel("Quantity")
+                    LabeledContent("Quantity") {
+                        TextField("Quantity", text: $quantityText)
+                            .multilineTextAlignment(.trailing)
+                            .keyboardType(.decimalPad)
+                    }
+                    .accessibilityLabel("Quantity")
 
-                    TextField("Minimum", text: $minimumText)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                        .keyboardType(.decimalPad)
-                        .accessibilityLabel("Minimum")
+                    LabeledContent("Minimum") {
+                        TextField("Minimum", text: $minimumText)
+                            .multilineTextAlignment(.trailing)
+                            .keyboardType(.decimalPad)
+                    }
+                    .accessibilityLabel("Minimum")
                 } footer: {
                     Text("Low stock when Quantity is below Minimum (or Quantity is 0).")
-                        .font(FaloTypography.caption)
                 }
             }
             .scrollContentBackground(.hidden)
             .background(BonsaiWorldColors.canvas)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("New Item")
+            .navigationTitle(kind == .tool ? "Add Tool" : "New Item")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -86,17 +126,18 @@ struct NewInventoryItemView: View {
             }
             .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.light, for: .navigationBar)
         }
     }
 
     private func save() {
         guard let quantity = parsedQuantity, let minimum = parsedMinimum else { return }
         guard let item = library.addInventoryItem(
-            name: name,
+            name: resolvedName,
             kind: kind,
             quantity: quantity,
-            minimumQuantity: minimum
+            minimumQuantity: minimum,
+            catalogItemID: kind == .tool ? catalogItemID : nil,
+            brand: kind == .tool ? brand : ""
         ) else { return }
         onCreated(item.id)
         dismiss()

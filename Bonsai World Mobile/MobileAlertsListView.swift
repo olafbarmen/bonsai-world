@@ -118,6 +118,22 @@ enum MobileHomeAlerts {
                 )
             }
         }
+        if MobileNotificationPreferences.delivery(for: .seasonalAlerts).showsInApp {
+            for alert in SeasonalAlertPreferences.activeAlerts(
+                trees: library.trees,
+                garden: library.defaultGarden
+            ) {
+                rows.append(
+                    MobileHomeAlertRow(
+                        id: "seasonal-\(alert.id)",
+                        title: alert.title,
+                        value: alert.treeCount.formatted(),
+                        systemImage: "leaf.circle",
+                        route: .seasonalAlert(alert.definition.id)
+                    )
+                )
+            }
+        }
         return rows
     }
 
@@ -149,7 +165,7 @@ struct MobileAlertsListView: View {
                 ContentUnavailableView {
                     Label("No active alerts", systemImage: "checkmark.circle")
                 } description: {
-                    Text("When care or weather needs attention, it shows up here.")
+                    Text("When care, seasonal reminders, or weather needs attention, it shows up here.")
                 }
             } else {
                 List {
@@ -198,7 +214,7 @@ struct MobileAlertsListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 MobileContextualHelpButton(
                     title: "Alerts",
-                    message: "Overdue work, trees that need attention, and weather risks. Open a row to go to Tasks, a tree, or Care."
+                    message: "Overdue work, trees that need attention, seasonal reminders, and weather risks. Open a row to go to Tasks, Care, Handbook, or a tree."
                 )
             }
         }

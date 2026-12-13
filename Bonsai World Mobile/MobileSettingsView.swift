@@ -9,6 +9,7 @@ import SwiftUI
 
 struct MobileSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openMobileSearch) private var openMobileSearch
 
     private var appVersionLine: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -20,6 +21,20 @@ struct MobileSettingsView: View {
         NavigationStack {
             List {
                 Section("Personal") {
+                    Button {
+                        openMobileSearch()
+                    } label: {
+                        Text("Search")
+                            .font(FaloTypography.caption)
+                            .foregroundStyle(BonsaiWorldColors.textPrimary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(BonsaiWorldColors.surface)
+                    .accessibilityLabel("Search")
+                    .accessibilityHint("Opens the Search tab")
+
                     settingsLink("Welcome to Bonsai World") {
                         MobileGettingStartedView()
                     }
@@ -52,6 +67,9 @@ struct MobileSettingsView: View {
                     settingsLink("Care") {
                         MobileCareSettingsView()
                     }
+                    settingsLink("Seasonal alerts") {
+                        MobileSeasonalAlertsSettingsView()
+                    }
                 }
 
                 Section("Catalog") {
@@ -63,6 +81,9 @@ struct MobileSettingsView: View {
                     }
                     settingsLink("Seed Stratification") {
                         MobileSeedStratificationSettingsView()
+                    }
+                    settingsLink("API Add-on") {
+                        MobileBonsAIAddOnSettingsView()
                     }
                 }
 

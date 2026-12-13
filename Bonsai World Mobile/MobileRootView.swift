@@ -21,6 +21,8 @@ enum MobileRoute: Hashable {
     case nurseryPropagationList(NurseryPropagationKind)
     case nurseryPropagationProject(UUID)
     case soil
+    case soilStock(UUID)
+    case soilMixes
     case soilMix(UUID)
     case inventory(lowOnly: Bool)
     case inventoryKind(InventoryStockKind)
@@ -34,6 +36,8 @@ enum MobileRoute: Hashable {
     case locations
     case location(UUID)
     case editLocation(UUID)
+    case greenhouses
+    case greenhouse(UUID)
     case collections
     case collection(UUID)
     case tree(UUID)
@@ -46,6 +50,8 @@ enum MobileRoute: Hashable {
     case fertilizerGuides
     case seedStratification
     case alerts
+    case seasonalAlert(String)
+    case seasonalAlertsSettings
     case care
     case carePage(MobileCarePage)
     case careCalendar
@@ -64,7 +70,7 @@ enum MobileRootTab: Hashable {
     case home
     case trees
     case tasks
-    case care
+    case search
     case more
 
     /// Matches the `TabView` child order in `MobileRootView`.
@@ -73,7 +79,7 @@ enum MobileRootTab: Hashable {
         case 0: self = .home
         case 1: self = .trees
         case 2: self = .tasks
-        case 3: self = .care
+        case 3: self = .search
         case 4: self = .more
         default: return nil
         }
@@ -82,20 +88,25 @@ enum MobileRootTab: Hashable {
 
 struct MobileRootView: View {
     @Environment(DemoLibrary.self) private var library
-    @Bindable private var preferences = MobileRegionalPreferences.shared
     @State private var selectedTab: MobileRootTab = .home
     @State private var homePath: [MobileRoute] = []
     @State private var treesPath: [MobileRoute] = []
     @State private var tasksPath: [MobileRoute] = []
-    @State private var carePath: [MobileRoute] = []
+    @State private var searchPath: [MobileRoute] = []
     @State private var morePath: [MobileRoute] = []
     @State private var isShowingSettings = false
+    @State private var telldusService = TelldusService()
+    @State private var rainPointService = RainPointService()
 
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack(path: $homePath) {
                 MobileHomeView()
                     .font(FaloTypography.caption)
+                    .mobileBonsAIHelperOverlay(
+                        pageTitle: helperPageTitle(for: homePath, root: "Home"),
+                        treeID: helperTreeID(for: homePath)
+                    )
                     .navigationDestination(for: MobileRoute.self) { route in
                         mobileDestination(route, path: $homePath)
                             .font(FaloTypography.caption)
@@ -107,6 +118,10 @@ struct MobileRootView: View {
             NavigationStack(path: $treesPath) {
                 TreeListView()
                     .font(FaloTypography.caption)
+                    .mobileBonsAIHelperOverlay(
+                        pageTitle: helperPageTitle(for: treesPath, root: "Trees"),
+                        treeID: helperTreeID(for: treesPath)
+                    )
                     .navigationDestination(for: MobileRoute.self) { route in
                         mobileDestination(route, path: $treesPath)
                             .font(FaloTypography.caption)
@@ -118,6 +133,10 @@ struct MobileRootView: View {
             NavigationStack(path: $tasksPath) {
                 TaskListView()
                     .font(FaloTypography.caption)
+                    .mobileBonsAIHelperOverlay(
+                        pageTitle: helperPageTitle(for: tasksPath, root: "Tasks"),
+                        treeID: helperTreeID(for: tasksPath)
+                    )
                     .navigationDestination(for: MobileRoute.self) { route in
                         mobileDestination(route, path: $tasksPath)
                             .font(FaloTypography.caption)
@@ -128,22 +147,32 @@ struct MobileRootView: View {
             .accessibilityValue(tasksBadgeCount > 0 ? "\(tasksBadgeCount) overdue" : "None overdue")
             .tag(MobileRootTab.tasks)
 
-            NavigationStack(path: $carePath) {
-                MobileCareFrontView()
-                    .font(FaloTypography.caption)
-                    .navigationDestination(for: MobileRoute.self) { route in
-                        mobileDestination(route, path: $carePath)
-                            .font(FaloTypography.caption)
-                    }
+            NavigationStack(path: $searchPath) {
+                MobileSearchView(showsCloseButton: false) { route in
+                    appendRoute(route)
+                }
+                .font(FaloTypography.caption)
+                .mobileBonsAIHelperOverlay(
+                    pageTitle: helperPageTitle(for: searchPath, root: "Search"),
+                    treeID: helperTreeID(for: searchPath)
+                )
+                .navigationDestination(for: MobileRoute.self) { route in
+                    mobileDestination(route, path: $searchPath)
+                        .font(FaloTypography.caption)
+                }
             }
-            .tabItem { Label("Care", systemImage: "drop") }
-            .tag(MobileRootTab.care)
+            .tabItem { Label("Search", systemImage: "magnifyingglass") }
+            .tag(MobileRootTab.search)
 
             NavigationStack(path: $morePath) {
                 MobileMoreView {
                     isShowingSettings = true
                 }
                 .font(FaloTypography.caption)
+                .mobileBonsAIHelperOverlay(
+                    pageTitle: helperPageTitle(for: morePath, root: "More"),
+                    treeID: helperTreeID(for: morePath)
+                )
                 .navigationDestination(for: MobileRoute.self) { route in
                     mobileDestination(route, path: $morePath)
                         .font(FaloTypography.caption)
@@ -162,7 +191,16 @@ struct MobileRootView: View {
         .font(FaloTypography.caption)
         .preferredColorScheme(.light)
         .toolbarColorScheme(.light, for: .navigationBar)
-        .toolbar(preferences.theme == .dark ? .hidden : .visible, for: .tabBar)
+        .environment(telldusService)
+        .environment(rainPointService)
+        .onAppear {
+            telldusService.startAutoRefresh()
+            rainPointService.startAutoRefresh()
+        }
+        .onDisappear {
+            telldusService.stopAutoRefresh()
+            rainPointService.stopAutoRefresh()
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let saveError = library.lastSaveError {
                 HStack(alignment: .top, spacing: FaloSpacing.small) {
@@ -181,17 +219,22 @@ struct MobileRootView: View {
                 .background(BonsaiWorldColors.surface)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if preferences.theme == .dark {
-                darkMenu
-            }
-        }
         .environment(\.appendMobileRoute, appendRoute)
         .environment(\.openMobileTree, openTree)
+        .environment(\.openMobileSearch, openSearchTab)
         .sheet(isPresented: $isShowingSettings) {
             MobileSettingsView()
                 .font(FaloTypography.caption)
                 .environment(library)
+                .environment(\.openMobileSearch) {
+                    isShowingSettings = false
+                    openSearchTab()
+                }
+        }
+        .onAppear {
+            guard ProcessInfo.processInfo.arguments.contains("-BonsaiAskTypingProbe") else { return }
+            selectedTab = .home
+            homePath = [.bonsai(nil)]
         }
     }
 
@@ -199,74 +242,59 @@ struct MobileRootView: View {
         library.pendingTasks(due: .overdue).count
     }
 
-    /// Same destinations as the system menu. Forest green, matching the Mac sidebar in Dark.
-    private var darkMenu: some View {
-        HStack(spacing: 0) {
-            darkMenuButton("Home", systemImage: "house.fill", tab: .home)
-            darkMenuButton("Trees", systemImage: "leaf.fill", tab: .trees)
-            darkMenuButton("Tasks", systemImage: "checklist", tab: .tasks, badge: tasksBadgeCount)
-            darkMenuButton("Care", systemImage: "drop", tab: .care)
-            darkMenuButton("More", systemImage: "ellipsis.circle", tab: .more)
+    private func helperTreeID(for path: [MobileRoute]) -> UUID? {
+        guard let last = path.last else { return nil }
+        switch last {
+        case .tree(let id), .editTree(let id), .imagesForTree(let id):
+            return id
+        case .bonsai(let id):
+            return id
+        default:
+            return nil
         }
-        .padding(.top, FaloSpacing.small)
-        .padding(.bottom, FaloSpacing.xSmall)
-        .background(BonsaiWorldColors.sidebar)
     }
 
-    private func darkMenuButton(
-        _ title: String,
-        systemImage: String,
-        tab: MobileRootTab,
-        badge: Int = 0
-    ) -> some View {
-        let selected = selectedTab == tab
-        return Button {
-            selectTab(tab)
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 20, weight: .regular))
-                    .overlay(alignment: .topTrailing) {
-                        if badge > 0 {
-                            Text(badge > 99 ? "99+" : "\(badge)")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(BonsaiWorldColors.sidebar)
-                                .padding(.horizontal, 4)
-                                .background(BonsaiWorldColors.sidebarTextPrimary, in: Capsule())
-                                .offset(x: 10, y: -6)
-                        }
-                    }
-                Text(title)
-                    .font(.system(size: 10, weight: selected ? .semibold : .regular))
+    private func helperPageTitle(for path: [MobileRoute], root: String) -> String {
+        guard let last = path.last else { return root }
+        switch last {
+        case .tree(let id), .editTree(let id):
+            if let tree = library.tree(id: id) {
+                return MobileTreePresentation.title(for: tree)
             }
-            .foregroundStyle(selected ? BonsaiWorldColors.sidebarAccent : BonsaiWorldColors.sidebarTextSecondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, FaloSpacing.xSmall)
-            .background(selected ? BonsaiWorldColors.sidebarSelection : Color.clear, in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
+            return root
+        case .collections, .collection:
+            return "Collections"
+        case .yamadori, .yamadoriTrip, .yamadoriFind:
+            return "Yamadori"
+        case .pots, .pot:
+            return "Pots"
+        case .care, .carePage, .careCalendar, .careCalendarEntry:
+            return "Care"
+        case .tasks:
+            return "Tasks"
+        case .bonsai:
+            return "BonsAI"
+        default:
+            return root
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
     }
 
     /// A second tap on the current tab leaves Handbook, a lesson, or any other pushed screen.
-    private func selectTab(_ tab: MobileRootTab) {
-        if selectedTab == tab {
-            popToRoot(tab)
-        } else {
-            selectedTab = tab
-        }
-    }
-
     private func popToRoot(_ tab: MobileRootTab) {
         withAnimation {
             switch tab {
             case .home: homePath = []
             case .trees: treesPath = []
             case .tasks: tasksPath = []
-            case .care: carePath = []
+            case .search: searchPath = []
             case .more: morePath = []
             }
         }
+    }
+
+    private func openSearchTab() {
+        selectedTab = .search
+        searchPath = []
     }
 
     private func openTree(_ treeID: UUID) {
@@ -285,11 +313,11 @@ struct MobileRootView: View {
             selectedTab = .tasks
             tasksPath = []
         case .care:
-            selectedTab = .care
-            carePath = []
+            selectedTab = .more
+            morePath = [.care]
         case .carePage:
-            selectedTab = .care
-            carePath = [route]
+            selectedTab = .more
+            morePath = [.care, route]
         case .editTree(let id):
             selectedTab = .trees
             if treesPath.contains(.tree(id)) {
@@ -305,8 +333,8 @@ struct MobileRootView: View {
                 treesPath.append(route)
             case .tasks:
                 tasksPath.append(route)
-            case .care:
-                carePath.append(route)
+            case .search:
+                searchPath.append(route)
             case .more:
                 morePath.append(route)
             }
@@ -353,7 +381,13 @@ struct MobileRootView: View {
         case .nurseryPropagationProject(let projectID):
             NurseryPropagationProfileView(projectID: projectID)
         case .soil:
-            SoilMixListView { mixID in
+            SoilStockListView { itemID in
+                path.wrappedValue.append(.soilStock(itemID))
+            }
+        case .soilStock(let itemID):
+            SoilStockProfileView(itemID: itemID)
+        case .soilMixes:
+            SoilMixListView(title: "Soil Mixes") { mixID in
                 path.wrappedValue.append(.soilMix(mixID))
             }
         case .soilMix(let mixID):
@@ -392,6 +426,12 @@ struct MobileRootView: View {
             LocationProfileView(locationID: locationID)
         case .editLocation(let locationID):
             EditLocationView(locationID: locationID)
+        case .greenhouses:
+            GreenhouseListView { greenhouseID in
+                path.wrappedValue.append(.greenhouse(greenhouseID))
+            }
+        case .greenhouse(let greenhouseID):
+            GreenhouseProfileView(greenhouseID: greenhouseID)
         case .collections:
             CollectionListView { collectionID in
                 path.wrappedValue.append(.collection(collectionID))
@@ -424,6 +464,10 @@ struct MobileRootView: View {
             MobileCareFrontView()
         case .alerts:
             MobileAlertsListView()
+        case .seasonalAlert(let alertID):
+            MobileSeasonalAlertDetailLoader(alertID: alertID)
+        case .seasonalAlertsSettings:
+            MobileSeasonalAlertsSettingsView()
         case .carePage(let page):
             MobileCareWorkspaceView(initialPage: page)
         case .careCalendar:

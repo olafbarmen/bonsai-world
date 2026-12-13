@@ -13,11 +13,33 @@ struct BonsAIMacHost: View {
     @Environment(ReferenceDataService.self) private var referenceData
     @Environment(WorkService.self) private var workService
     @Environment(JournalService.self) private var journalService
+    @Environment(TelldusService.self) private var telldusService
+    @Environment(RainPointService.self) private var rainPointService
+    @State private var compose = BonsAIComposeSession()
 
     var body: some View {
-        BonsAIChatView(context: context)
-            .bonsaiWorkspaceNavigationTitle("BonsAI")
-            .id(contextIdentity)
+        BonsAIChatView(
+            context: context,
+            onOpenAddOn: { appState.openBonsAIAddOn() },
+            compose: compose
+        )
+        // Keep host from publishing a tall ideal size into the window.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .bonsaiWorkspaceNavigationTitle("BonsAI")
+        .id(contextIdentity)
+        .onAppear {
+            applyHelperSeedIfNeeded()
+        }
+        .onChange(of: contextIdentity) { _, _ in
+            compose = BonsAIComposeSession()
+            applyHelperSeedIfNeeded()
+        }
+    }
+
+    private func applyHelperSeedIfNeeded() {
+        if let seed = BonsAIHelperSeed.take() {
+            compose.draft = seed
+        }
     }
 
     private var contextIdentity: String {
@@ -28,7 +50,7 @@ struct BonsAIMacHost: View {
     private var context: BonsAIContext {
         guard let treeID = appState.bonsaiContextTreeID,
               let tree = treeService.getTree(id: treeID) else {
-            return BonsAIContext(tree: nil)
+            return BonsAIContext(tree: nil, gardenSensors: gardenSensorsBlock)
         }
         let healthCause = tree.healthCause.trimmingCharacters(in: .whitespacesAndNewlines)
         let health = healthCause.isEmpty
@@ -68,7 +90,15 @@ struct BonsAIMacHost: View {
             speciesKnowledge: profile.map(BonsAIKnowledgeSupport.speciesDigest(for:)) ?? "",
             speciesID: tree.speciesID,
             cultivarID: tree.cultivarID
-        ))
+        ), gardenSensors: gardenSensorsBlock)
+    }
+
+    private var gardenSensorsBlock: String {
+        BonsAIGardenSensorContext.promptBlock(
+            telldus: telldusService,
+            rainPoint: rainPointService,
+            locationName: { referenceData.location(id: $0)?.name }
+        )
     }
 
     private func history(for tree: Tree) -> String {

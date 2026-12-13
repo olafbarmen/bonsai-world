@@ -47,7 +47,7 @@ enum InventoryStockKind: String, Codable, CaseIterable, Identifiable, Hashable, 
         case .wire:
             "Add wire types in Settings → Reference Data → Wire, then return here to record stock."
         case .tool:
-            "Add tools in Settings → Reference Data → Tools, then return here to record stock."
+            "Add tool types in Settings → Reference Data → Tool Types, then return here to record stock."
         case .chemical:
             "Add chemicals in Settings → Reference Data → Chemicals, then return here to record stock."
         case .consumable:

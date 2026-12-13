@@ -2,7 +2,7 @@
 //  InventoryItemProfileView.swift
 //  Bonsai World
 //
-//  Inventory item profile — Name, Kind, Quantity, Minimum + Delete.
+//  Inventory item profile — permanent labels; Tools use Group → Type → Brand.
 //
 
 import SwiftUI
@@ -15,6 +15,9 @@ struct InventoryItemProfileView: View {
 
     @State private var name: String = ""
     @State private var kind: InventoryStockKind = .consumable
+    @State private var catalogItemID: UUID?
+    @State private var toolGroupID: UUID?
+    @State private var brand: String = ""
     @State private var quantityText: String = "1"
     @State private var minimumText: String = "0"
     @State private var didLoad = false
@@ -30,10 +33,21 @@ struct InventoryItemProfileView: View {
         Double(minimumText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "."))
     }
 
+    private var resolvedName: String {
+        if kind == .tool, let catalogItemID,
+           let tool = library.referenceCatalog.tools.first(where: { $0.id == catalogItemID }) {
+            return tool.name
+        }
+        return name
+    }
+
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (parsedQuantity ?? -1) >= 0
-            && (parsedMinimum ?? -1) >= 0
+        let qtyOK = (parsedQuantity ?? -1) >= 0
+        let minOK = (parsedMinimum ?? -1) >= 0
+        if kind == .tool {
+            return catalogItemID != nil && qtyOK && minOK
+        }
+        return !resolvedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && qtyOK && minOK
     }
 
     var body: some View {
@@ -50,16 +64,25 @@ struct InventoryItemProfileView: View {
     private var form: some View {
         Form {
             Section {
-                HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.small) {
-                    TextField("Name", text: $name)
-                        .font(FaloTypography.caption)
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                        .accessibilityLabel("Name")
-                    if let item, library.isInventoryLowStock(item) {
-                        Text("Low")
-                            .font(FaloTypography.caption.weight(.semibold))
-                            .foregroundStyle(BonsaiWorldColors.statusAttention)
-                            .accessibilityLabel("Low stock")
+                if kind == .tool {
+                    ToolStockCatalogFields(
+                        catalogItemID: $catalogItemID,
+                        brand: $brand,
+                        toolGroupID: $toolGroupID,
+                        toolGroups: library.referenceCatalog.toolGroups,
+                        tools: library.referenceCatalog.tools,
+                        toolBrands: library.referenceCatalog.toolBrands
+                    )
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: FaloSpacing.small) {
+                        TextField("Name", text: $name)
+                            .accessibilityLabel("Name")
+                        if let item, library.isInventoryLowStock(item) {
+                            Text("Low")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(BonsaiWorldColors.statusAttention)
+                                .accessibilityLabel("Low stock")
+                        }
                     }
                 }
 
@@ -69,19 +92,27 @@ struct InventoryItemProfileView: View {
                     }
                 }
                 .accessibilityLabel("Kind")
+                .onChange(of: kind) { _, newKind in
+                    if newKind != .tool {
+                        catalogItemID = nil
+                        toolGroupID = nil
+                        brand = ""
+                    }
+                }
 
-                TextField("Quantity", text: $quantityText)
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    .keyboardType(.decimalPad)
-                    .accessibilityLabel("Quantity")
+                LabeledContent("Quantity") {
+                    TextField("Quantity", text: $quantityText)
+                        .multilineTextAlignment(.trailing)
+                        .keyboardType(.decimalPad)
+                }
+                .accessibilityLabel("Quantity")
 
                 HStack(spacing: FaloSpacing.medium) {
                     Button {
                         adjustQuantity(by: -1)
                     } label: {
                         Text("−")
-                            .font(FaloTypography.caption.weight(.semibold))
+                            .fontWeight(.semibold)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
@@ -91,28 +122,27 @@ struct InventoryItemProfileView: View {
                         adjustQuantity(by: 1)
                     } label: {
                         Text("+")
-                            .font(FaloTypography.caption.weight(.semibold))
+                            .fontWeight(.semibold)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
                     .accessibilityLabel("Increase quantity by 1")
                 }
 
-                TextField("Minimum", text: $minimumText)
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textPrimary)
-                    .keyboardType(.decimalPad)
-                    .accessibilityLabel("Minimum")
+                LabeledContent("Minimum") {
+                    TextField("Minimum", text: $minimumText)
+                        .multilineTextAlignment(.trailing)
+                        .keyboardType(.decimalPad)
+                }
+                .accessibilityLabel("Minimum")
             } footer: {
                 Text("Low stock when Quantity is below Minimum (or Quantity is 0).")
-                    .font(FaloTypography.caption)
             }
 
             Section {
                 Button("Delete Item", role: .destructive) {
                     confirmDelete = true
                 }
-                .font(FaloTypography.caption)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityLabel("Delete Item")
@@ -133,7 +163,6 @@ struct InventoryItemProfileView: View {
         }
         .toolbarBackground(BonsaiWorldColors.canvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.light, for: .navigationBar)
         .confirmationDialog(
             "Delete this item?",
             isPresented: $confirmDelete,
@@ -153,6 +182,12 @@ struct InventoryItemProfileView: View {
         guard !didLoad, let item else { return }
         name = item.name
         kind = item.kind
+        catalogItemID = item.catalogItemID
+        brand = item.brand
+        toolGroupID = ToolStockCatalogFields.groupID(
+            forCatalogItemID: item.catalogItemID,
+            tools: library.referenceCatalog.tools
+        )
         quantityText = item.quantity.formatted(.number.precision(.fractionLength(0...2)))
         minimumText = item.minimumQuantity.formatted(.number.precision(.fractionLength(0...2)))
         didLoad = true
@@ -162,10 +197,12 @@ struct InventoryItemProfileView: View {
         guard let quantity = parsedQuantity, let minimum = parsedMinimum else { return }
         library.updateInventoryItem(
             id: itemID,
-            name: name,
+            name: resolvedName,
             kind: kind,
             quantity: quantity,
-            minimumQuantity: minimum
+            minimumQuantity: minimum,
+            catalogItemID: kind == .tool ? catalogItemID : nil,
+            brand: kind == .tool ? brand : nil
         )
     }
 

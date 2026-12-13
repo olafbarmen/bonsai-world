@@ -24,10 +24,58 @@ struct MobileReferenceCatalog: Codable, Hashable, Sendable {
     var soilComponents: [SoilComponent]
     var fertilizerTypes: [FertilizerType]
     var inventoryPots: [InventoryPot]
+    var toolGroups: [ToolGroup]
     var tools: [Tool]
+    var toolBrands: [ToolBrand]
     var wire: [Wire]
     var chemicals: [Chemical]
     var consumables: [Consumable]
+
+    init(
+        schemaVersion: Int,
+        acquisitionMethods: [AcquisitionMethod],
+        disposalMethods: [DisposalMethod],
+        suppliers: [Supplier],
+        countries: [Country],
+        styles: [Style],
+        sizeClasses: [SizeClass],
+        treeStages: [TreeStage],
+        workTypes: [WorkType],
+        locationTypes: [LocationType],
+        potTypes: [PotType],
+        lightConditions: [LightCondition],
+        soilComponents: [SoilComponent],
+        fertilizerTypes: [FertilizerType],
+        inventoryPots: [InventoryPot],
+        toolGroups: [ToolGroup],
+        tools: [Tool],
+        toolBrands: [ToolBrand],
+        wire: [Wire],
+        chemicals: [Chemical],
+        consumables: [Consumable]
+    ) {
+        self.schemaVersion = schemaVersion
+        self.acquisitionMethods = acquisitionMethods
+        self.disposalMethods = disposalMethods
+        self.suppliers = suppliers
+        self.countries = countries
+        self.styles = styles
+        self.sizeClasses = sizeClasses
+        self.treeStages = treeStages
+        self.workTypes = workTypes
+        self.locationTypes = locationTypes
+        self.potTypes = potTypes
+        self.lightConditions = lightConditions
+        self.soilComponents = soilComponents
+        self.fertilizerTypes = fertilizerTypes
+        self.inventoryPots = inventoryPots
+        self.toolGroups = toolGroups
+        self.tools = tools
+        self.toolBrands = toolBrands
+        self.wire = wire
+        self.chemicals = chemicals
+        self.consumables = consumables
+    }
 
     static func seededFromPreview() -> MobileReferenceCatalog {
         MobileReferenceCatalog(
@@ -46,7 +94,9 @@ struct MobileReferenceCatalog: Codable, Hashable, Sendable {
             soilComponents: SoilComponentPreviewData.all,
             fertilizerTypes: FertilizerTypePreviewData.all,
             inventoryPots: InventoryPotPreviewData.all,
+            toolGroups: ToolPreviewData.groups,
             tools: ToolPreviewData.all,
+            toolBrands: ToolPreviewData.brands,
             wire: WirePreviewData.all,
             chemicals: ChemicalPreviewData.all,
             consumables: ConsumablePreviewData.all
@@ -61,7 +111,7 @@ struct MobileReferenceCatalog: Codable, Hashable, Sendable {
         .locationTypes, .potTypes, .lightConditions,
         .soilComponents,
         .fertilizerTypes,
-        .inventoryPots, .tools, .wire, .chemicals, .consumables
+        .inventoryPots, .toolGroups, .tools, .toolBrands, .wire, .chemicals, .consumables
     ]
 
     func records(in category: ReferenceDataCategory) -> [ReferenceDataRecord] {
@@ -80,7 +130,9 @@ struct MobileReferenceCatalog: Codable, Hashable, Sendable {
         case .soilComponents: SoilComponent.mapRecords(soilComponents)
         case .fertilizerTypes: FertilizerType.mapRecords(fertilizerTypes)
         case .inventoryPots: InventoryPot.mapRecords(inventoryPots)
-        case .tools: Tool.mapRecords(tools)
+        case .toolGroups: ToolGroup.mapRecords(toolGroups)
+        case .tools: Tool.mapRecords(tools, groups: toolGroups)
+        case .toolBrands: ToolBrand.mapRecords(toolBrands)
         case .wire: Wire.mapRecords(wire)
         case .chemicals: Chemical.mapRecords(chemicals)
         case .consumables: Consumable.mapRecords(consumables)
@@ -110,7 +162,9 @@ struct MobileReferenceCatalog: Codable, Hashable, Sendable {
         case .soilComponents: SoilComponent.upsert(working, into: &soilComponents)
         case .fertilizerTypes: upsertFertilizerType(working)
         case .inventoryPots: InventoryPot.upsert(working, into: &inventoryPots)
+        case .toolGroups: ToolGroup.upsert(working, into: &toolGroups)
         case .tools: Tool.upsert(working, into: &tools)
+        case .toolBrands: ToolBrand.upsert(working, into: &toolBrands)
         case .wire: Wire.upsert(working, into: &wire)
         case .chemicals: Chemical.upsert(working, into: &chemicals)
         case .consumables: Consumable.upsert(working, into: &consumables)
@@ -138,7 +192,9 @@ struct MobileReferenceCatalog: Codable, Hashable, Sendable {
         case .fertilizerTypes:
             if let i = fertilizerTypes.firstIndex(where: { $0.id == id }) { fertilizerTypes[i].isActive = isActive }
         case .inventoryPots: InventoryPot.setActive(id, isActive: isActive, in: &inventoryPots)
+        case .toolGroups: ToolGroup.setActive(id, isActive: isActive, in: &toolGroups)
         case .tools: Tool.setActive(id, isActive: isActive, in: &tools)
+        case .toolBrands: ToolBrand.setActive(id, isActive: isActive, in: &toolBrands)
         case .wire: Wire.setActive(id, isActive: isActive, in: &wire)
         case .chemicals: Chemical.setActive(id, isActive: isActive, in: &chemicals)
         case .consumables: Consumable.setActive(id, isActive: isActive, in: &consumables)
@@ -163,7 +219,9 @@ struct MobileReferenceCatalog: Codable, Hashable, Sendable {
         case .soilComponents: SoilComponent.delete(id, from: &soilComponents)
         case .fertilizerTypes: fertilizerTypes.removeAll { $0.id == id }
         case .inventoryPots: InventoryPot.delete(id, from: &inventoryPots)
+        case .toolGroups: ToolGroup.delete(id, from: &toolGroups)
         case .tools: Tool.delete(id, from: &tools)
+        case .toolBrands: ToolBrand.delete(id, from: &toolBrands)
         case .wire: Wire.delete(id, from: &wire)
         case .chemicals: Chemical.delete(id, from: &chemicals)
         case .consumables: Consumable.delete(id, from: &consumables)
@@ -203,5 +261,62 @@ struct MobileReferenceCatalog: Codable, Hashable, Sendable {
                 )
             )
         }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion, acquisitionMethods, disposalMethods, suppliers, countries
+        case styles, sizeClasses, treeStages, workTypes, locationTypes, potTypes
+        case lightConditions, soilComponents, fertilizerTypes, inventoryPots
+        case toolGroups, tools, toolBrands, wire, chemicals, consumables
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        acquisitionMethods = try c.decodeIfPresent([AcquisitionMethod].self, forKey: .acquisitionMethods) ?? []
+        disposalMethods = try c.decodeIfPresent([DisposalMethod].self, forKey: .disposalMethods) ?? []
+        suppliers = try c.decodeIfPresent([Supplier].self, forKey: .suppliers) ?? []
+        countries = try c.decodeIfPresent([Country].self, forKey: .countries) ?? []
+        styles = try c.decodeIfPresent([Style].self, forKey: .styles) ?? []
+        sizeClasses = try c.decodeIfPresent([SizeClass].self, forKey: .sizeClasses) ?? []
+        treeStages = try c.decodeIfPresent([TreeStage].self, forKey: .treeStages) ?? []
+        workTypes = try c.decodeIfPresent([WorkType].self, forKey: .workTypes) ?? []
+        locationTypes = try c.decodeIfPresent([LocationType].self, forKey: .locationTypes) ?? []
+        potTypes = try c.decodeIfPresent([PotType].self, forKey: .potTypes) ?? []
+        lightConditions = try c.decodeIfPresent([LightCondition].self, forKey: .lightConditions) ?? []
+        soilComponents = try c.decodeIfPresent([SoilComponent].self, forKey: .soilComponents) ?? []
+        fertilizerTypes = try c.decodeIfPresent([FertilizerType].self, forKey: .fertilizerTypes) ?? []
+        inventoryPots = try c.decodeIfPresent([InventoryPot].self, forKey: .inventoryPots) ?? []
+        toolGroups = try c.decodeIfPresent([ToolGroup].self, forKey: .toolGroups) ?? []
+        tools = try c.decodeIfPresent([Tool].self, forKey: .tools) ?? []
+        toolBrands = try c.decodeIfPresent([ToolBrand].self, forKey: .toolBrands) ?? []
+        wire = try c.decodeIfPresent([Wire].self, forKey: .wire) ?? []
+        chemicals = try c.decodeIfPresent([Chemical].self, forKey: .chemicals) ?? []
+        consumables = try c.decodeIfPresent([Consumable].self, forKey: .consumables) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(acquisitionMethods, forKey: .acquisitionMethods)
+        try c.encode(disposalMethods, forKey: .disposalMethods)
+        try c.encode(suppliers, forKey: .suppliers)
+        try c.encode(countries, forKey: .countries)
+        try c.encode(styles, forKey: .styles)
+        try c.encode(sizeClasses, forKey: .sizeClasses)
+        try c.encode(treeStages, forKey: .treeStages)
+        try c.encode(workTypes, forKey: .workTypes)
+        try c.encode(locationTypes, forKey: .locationTypes)
+        try c.encode(potTypes, forKey: .potTypes)
+        try c.encode(lightConditions, forKey: .lightConditions)
+        try c.encode(soilComponents, forKey: .soilComponents)
+        try c.encode(fertilizerTypes, forKey: .fertilizerTypes)
+        try c.encode(inventoryPots, forKey: .inventoryPots)
+        try c.encode(toolGroups, forKey: .toolGroups)
+        try c.encode(tools, forKey: .tools)
+        try c.encode(toolBrands, forKey: .toolBrands)
+        try c.encode(wire, forKey: .wire)
+        try c.encode(chemicals, forKey: .chemicals)
+        try c.encode(consumables, forKey: .consumables)
     }
 }

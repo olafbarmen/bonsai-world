@@ -105,6 +105,9 @@ enum ContextQuickActionsCatalog {
     static let finishSoilStockEditID = "context.soil.finishStockEdit"
     static let exportStockReportID = "context.inventory.exportStockReport"
     static let newGardenID = "context.locations.newGarden"
+    static let newGreenhouseID = "context.garden.newGreenhouse"
+    static let editGreenhouseID = "context.garden.editGreenhouse"
+    static let deleteGreenhouseID = "context.garden.deleteGreenhouse"
     static let newTaskID = "context.tasks.newTask"
     static let manageSchedulesID = "context.tasks.manageSchedules"
     static let completeAllTasksID = "context.tasks.completeAll"
@@ -284,7 +287,8 @@ enum ContextQuickActionsCatalog {
         inventoryStockInteractionMode: TreeDetailInteractionMode = .viewing,
         selectedSoilStockID: UUID? = nil,
         selectedSoilMixID: UUID? = nil,
-        soilStockInteractionMode: TreeDetailInteractionMode = .viewing
+        soilStockInteractionMode: TreeDetailInteractionMode = .viewing,
+        greenhouseSelectedID: UUID? = nil
     ) -> [ActionDefinition] {
         guard let section else { return [] }
 
@@ -315,6 +319,9 @@ enum ContextQuickActionsCatalog {
                 )
             ]
 
+        case .locationsGreenhouses:
+            return greenhouseModuleActions(selectedGreenhouseID: greenhouseSelectedID)
+
         case .gardenCollections:
             var actions = collectionsActions(collectionsContext)
             if treesContext.selectedTreeID != nil, treesContext.interactionMode == .viewing {
@@ -322,8 +329,11 @@ enum ContextQuickActionsCatalog {
             }
             return actions
 
-        case .gardenTrees, .shaping:
+        case .gardenTrees:
             return treesModuleActions(treesContext)
+        case .shaping:
+            // List hub only — open an existing tree in Shaping; no Blank / Duplicate Add Tree.
+            return shapingModuleActions(treesContext)
 
         case .inventoryPots:
             return potsModuleActions(potsContext) + [
@@ -720,7 +730,7 @@ enum ContextQuickActionsCatalog {
         )
     }
 
-    /// Trees / Shaping workspace — Add Tree always (except Edit Mode).
+    /// Trees workspace — Add Tree always (except Edit Mode).
     private static func treesModuleActions(_ context: TreesContext) -> [ActionDefinition] {
         if context.interactionMode == .editing, context.selectedTreeID != nil {
             return treesActions(context)
@@ -728,6 +738,11 @@ enum ContextQuickActionsCatalog {
         var actions = [addTreeMenuAction()]
         actions.append(contentsOf: treesActions(context))
         return actions
+    }
+
+    /// Shaping workspace — trees that already have shaping; open one to edit areas.
+    private static func shapingModuleActions(_ context: TreesContext) -> [ActionDefinition] {
+        treesActions(context)
     }
 
     /// Pots workspace — Add Pot always (except Edit Mode).
@@ -756,6 +771,37 @@ enum ContextQuickActionsCatalog {
         }
         var actions = [addDisplayTableAction()]
         actions.append(contentsOf: tablesActions(context))
+        return actions
+    }
+
+    private static func greenhouseModuleActions(selectedGreenhouseID: UUID?) -> [ActionDefinition] {
+        var actions: [ActionDefinition] = [
+            ActionDefinition(
+                id: newGreenhouseID,
+                title: "Add Greenhouse",
+                systemImage: "building.2",
+                availability: .available,
+                help: "Add a greenhouse, tunnel, cold frame, or heat tent"
+            )
+        ]
+        if selectedGreenhouseID != nil {
+            actions.append(contentsOf: [
+                ActionDefinition(
+                    id: editGreenhouseID,
+                    title: "Edit Greenhouse",
+                    systemImage: "pencil",
+                    availability: .available,
+                    help: "Edit this greenhouse"
+                ),
+                ActionDefinition(
+                    id: deleteGreenhouseID,
+                    title: "Delete Greenhouse",
+                    systemImage: "trash",
+                    availability: .available,
+                    help: "Delete this greenhouse and its Location (trees must be moved first)"
+                )
+            ])
+        }
         return actions
     }
 

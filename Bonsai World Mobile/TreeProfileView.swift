@@ -112,16 +112,6 @@ struct TreeProfileView: View {
                 .id(ProfileJump.history)
             journalSection(tree)
 
-            Section {
-                NavigationLink(value: MobileRoute.bonsai(tree.id)) {
-                    Text("BonsAI")
-                        .font(FaloTypography.body)
-                        .foregroundStyle(BonsaiWorldColors.textPrimary)
-                }
-                .listRowBackground(BonsaiWorldColors.surface)
-                .accessibilityHint("Ask BonsAI about this tree")
-            }
-
             workSection(tree)
 
             if canMoveToMyTrees {

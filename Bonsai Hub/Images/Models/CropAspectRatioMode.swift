@@ -44,15 +44,8 @@ enum CropAspectRatioMode: String, Codable, CaseIterable, Hashable, Sendable {
         self != .treePortrait
     }
 
-    /// Options shown in the aspect ratio picker for the current experience level.
-    static func menuOptions(for level: CropWorkspaceExperienceLevel) -> [CropAspectRatioMode] {
-        switch level {
-        case .novice:
-            return [.original]
-        case .experienced:
-            return [.original, .square, .landscape, .portrait, .custom]
-        case .expert:
-            return allCases.filter(\.isSelectable)
-        }
+    /// Mobile / shared picker — all current selectable modes.
+    static var selectableMenuOptions: [CropAspectRatioMode] {
+        allCases.filter(\.isSelectable)
     }
 }

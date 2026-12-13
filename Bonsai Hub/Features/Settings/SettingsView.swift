@@ -33,12 +33,14 @@ struct SettingsView: View {
                 settingsRow(.regionalSettings)
                 settingsRow(.notifications)
                 settingsRow(.care)
+                settingsRow(.seasonalAlerts)
                 // Experience + Social deferred — see Documentation/Project/DeferredSettingsFeatures.md
             }
             Section("Catalog") {
                 settingsRow(.referenceData)
                 settingsRow(.potBrandsAndMakers)
                 settingsRow(.seedStratificationKnowledge)
+                settingsRow(.bonsAIAddOn)
             }
             Section("Library") {
                 settingsRow(.libraryManagement)
@@ -64,7 +66,7 @@ struct SettingsView: View {
         }
         .faloWarmContentList()
         .bonsaiWorkspaceNavigationTitle("My World")
-        .navigationSplitViewColumnWidth(min: 220, ideal: 280)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
     }
 
     private func settingsRow(_ pane: SettingsPane) -> some View {

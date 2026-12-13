@@ -491,8 +491,9 @@ final class TaskService {
                 guard isTreeInCare(treeID) else { return nil }
                 return TaskOccurrence(task: task, treeID: treeID, isInstant: instant)
             }
+            // Seed checks complete in Tasks (no Add Work / jump to Seeds).
             rows.append(contentsOf: task.seedBatchIDs.map {
-                TaskOccurrence(task: task, seedBatchID: $0, isInstant: instant)
+                TaskOccurrence(task: task, seedBatchID: $0, isInstant: true)
             })
             rows.append(contentsOf: task.yamadoriIDs.map {
                 TaskOccurrence(task: task, yamadoriID: $0, isInstant: instant)

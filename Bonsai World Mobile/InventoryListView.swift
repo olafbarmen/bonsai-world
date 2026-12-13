@@ -59,16 +59,16 @@ struct InventoryListView: View {
                     .accessibilityLabel("Low only")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: FaloSpacing.small) {
-                    MobileContextualHelpButton(
-                        title: initialKind?.title ?? "Inventory",
-                        message: "Supplies on hand. Open an item for quantity and notes. Low only shows items that need restocking."
-                    )
-                    Button("New Item") {
-                        isShowingNew = true
-                    }
-                    .accessibilityLabel("New Item")
+                MobileContextualHelpButton(
+                    title: initialKind?.title ?? "Inventory",
+                    message: "Supplies on hand. Open an item for quantity and notes. Low only shows items that need restocking."
+                )
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New Item") {
+                    isShowingNew = true
                 }
+                .accessibilityLabel("New Item")
             }
         }
         .onAppear {
@@ -82,7 +82,10 @@ struct InventoryListView: View {
                 onCreatedItem?(id)
             }
         }) {
-            NewInventoryItemView(initialKind: initialKind ?? .consumable) { id in
+            NewInventoryItemView(
+                initialKind: initialKind ?? .consumable,
+                kindLocked: initialKind != nil
+            ) { id in
                 pendingCreatedID = id
             }
         }

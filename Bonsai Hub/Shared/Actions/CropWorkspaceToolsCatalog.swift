@@ -33,7 +33,7 @@ enum CropWorkspaceToolsCatalog {
                     title: "Reset to Original",
                     systemImage: "arrow.counterclockwise",
                     availability: .available,
-                    help: "Revert crop, rotation, and mirror to the full Original frame"
+                    help: "Revert crop, zoom, straighten, rotation, and mirror to the full Original frame"
                 )
             )
         }

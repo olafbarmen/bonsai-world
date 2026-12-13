@@ -20,6 +20,7 @@ struct AddInventoryStockView: View {
     @Environment(ImageImportService.self) private var imageImportService
 
     @State private var draft = NewInventoryStockDraft()
+    @State private var toolGroupID: UUID?
     @State private var selectedImageID: UUID?
     @State private var errorMessage: String?
     @State private var newFertilizerDraft: FertilizerTypeDraft?
@@ -35,9 +36,7 @@ struct AddInventoryStockView: View {
                 $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }.map { ($0.id, $0.name) }
         case .tool:
-            return referenceData.tools.filter(\.isActive).sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }.map { ($0.id, $0.name) }
+            return []
         case .chemical:
             return referenceData.chemicals.filter(\.isActive).sorted {
                 $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
@@ -78,7 +77,27 @@ struct AddInventoryStockView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if kind.usesCatalog {
+                if kind == .tool {
+                    Section {
+                        ToolStockCatalogFields(
+                            catalogItemID: $draft.catalogItemID,
+                            brand: $draft.brand,
+                            toolGroupID: $toolGroupID,
+                            toolGroups: referenceData.toolGroups,
+                            tools: referenceData.tools,
+                            toolBrands: referenceData.toolBrands
+                        )
+                        if referenceData.tools.isEmpty {
+                            Text(kind.catalogEmptyHint)
+                                .font(FaloTypography.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text("Catalog")
+                    } footer: {
+                        Text("Groups, types, and brands come from Settings → Reference Data. This sheet only records stock.")
+                    }
+                } else if kind.usesCatalog {
                     Section {
                         HStack {
                             Picker("Type", selection: $draft.catalogItemID) {
@@ -159,7 +178,9 @@ struct AddInventoryStockView: View {
                 )
 
                 Section("Optional") {
-                    TextField("Brand", text: $draft.brand)
+                    if kind != .tool {
+                        TextField("Brand", text: $draft.brand)
+                    }
                     TextField("Supplier", text: $draft.supplier)
                     TextField("Notes", text: $draft.notes, axis: .vertical)
                         .lineLimit(2...4)
@@ -309,5 +330,11 @@ struct AddInventoryStockView: View {
         draft.primaryImageID = saved.primaryImageID
         draft.imageIDs = saved.imageIDs
         selectedImageID = saved.primaryImageID ?? saved.imageIDs.first
+        if kind == .tool {
+            toolGroupID = ToolStockCatalogFields.groupID(
+                forCatalogItemID: draft.catalogItemID,
+                tools: referenceData.tools
+            )
+        }
     }
 }

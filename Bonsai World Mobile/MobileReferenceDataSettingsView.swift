@@ -193,6 +193,24 @@ private struct MobileReferenceDataEditorSheet: View {
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
                         .accessibilityLabel("Name")
+                    if category == .tools {
+                        Picker("Group", selection: $draft.parentID) {
+                            Text("None").tag(Optional<UUID>.none)
+                            ForEach(library.referenceCatalog.toolGroups.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }) { group in
+                                Text(group.name).tag(Optional(group.id))
+                            }
+                        }
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        .accessibilityLabel("Group")
+                        TextField("Aliases (comma-separated)", text: Binding(
+                            get: { draft.searchAliases ?? "" },
+                            set: { draft.searchAliases = $0 }
+                        ))
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        .accessibilityLabel("Aliases")
+                    }
                     Toggle("Active", isOn: $draft.isActive)
                         .font(FaloTypography.caption)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)

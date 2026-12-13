@@ -157,6 +157,25 @@ struct GardenProfileView: View {
                 }
             }
 
+            Section("Greenhouses") {
+                let greenhousesHere = library.greenhouses(inGarden: garden.id)
+                if greenhousesHere.isEmpty {
+                    Text("No Greenhouses in this Garden yet.")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        .listRowBackground(BonsaiWorldColors.surface)
+                } else {
+                    ForEach(greenhousesHere) { greenhouse in
+                        NavigationLink(value: MobileRoute.greenhouse(greenhouse.id)) {
+                            Text(greenhouse.name)
+                                .font(FaloTypography.caption)
+                                .foregroundStyle(BonsaiWorldColors.textPrimary)
+                        }
+                        .listRowBackground(BonsaiWorldColors.surface)
+                    }
+                }
+            }
+
             if canDelete {
                 Section {
                     Button("Delete Garden", role: .destructive) {

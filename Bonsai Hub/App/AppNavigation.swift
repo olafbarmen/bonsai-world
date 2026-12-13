@@ -162,6 +162,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
     // Locations (under Garden in sidebar; legacy module retained for routing)
     case locationsGardens
     case locationsPlaces
+    case locationsGreenhouses
     case locationsMap
 
     // Workshop (legacy — not in sidebar; routes retained)
@@ -361,6 +362,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
 
         case .locationsGardens: "Gardens"
         case .locationsPlaces: "Locations"
+        case .locationsGreenhouses: "Greenhouses"
         case .locationsMap: "Map"
 
         case .workshopWork: "Work"
@@ -451,7 +453,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .dashboard: .dashboard
         case .tasksOverdue, .tasksToday, .tasksThisWeek, .tasksThisMonth, .tasksThisYear, .tasksNextYear: .tasks
         case .gardenTrees, .gardenCollections,
-             .locationsGardens, .locationsPlaces, .locationsMap: .garden
+             .locationsGardens, .locationsPlaces, .locationsGreenhouses, .locationsMap: .garden
         case .mediaImages, .mediaImageCollection, .mediaDocuments, .mediaNotes, .mediaVideo, .mediaAudio: .media
         case .workshopWork, .workshopCalendar, .workshopTasks: .workshop
         case .nurserySeeds, .nurseryCuttings, .nurseryAirLayers, .nurseryGrafting: .nursery
@@ -492,8 +494,8 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .tasks:
             [.tasksOverdue, .tasksToday, .tasksThisWeek, .tasksThisMonth, .tasksThisYear, .tasksNextYear]
         case .garden:
-            // Same order as iPhone Home Garden doorways: Trees, Collections, Locations, Gardens.
-            [.gardenTrees, .gardenCollections, .locationsPlaces, .locationsGardens]
+            // Garden menu: Trees, Collections, Locations, Greenhouses, Gardens.
+            [.gardenTrees, .gardenCollections, .locationsPlaces, .locationsGreenhouses, .locationsGardens]
         case .shaping:
             [.shaping]
         case .care:
@@ -534,7 +536,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .settings:
             [.settings]
         case .locations:
-            [.locationsGardens, .locationsPlaces, .locationsMap]
+            [.locationsGardens, .locationsPlaces, .locationsGreenhouses, .locationsMap]
         case .workshop:
             [.workshopWork, .workshopCalendar, .workshopTasks]
         case .design:
@@ -552,7 +554,7 @@ enum AppRoute: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     /// Location routes grouped under Garden.
     static var gardenLocationRoutes: [AppRoute] {
-        [.locationsGardens, .locationsPlaces, .locationsMap]
+        [.locationsGardens, .locationsPlaces, .locationsGreenhouses, .locationsMap]
     }
 
     static func isGardenLocationRoute(_ route: AppRoute?) -> Bool {

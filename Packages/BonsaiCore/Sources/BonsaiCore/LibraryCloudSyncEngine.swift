@@ -4,7 +4,7 @@
 //
 //  P1 — CKSyncEngine bridge. Local package remains the working disk;
 //  CloudKit carries Tree, Image, Garden, Location, Tree Project, Care Task, Care Schedule, Work, Collection,
-//  Pot, Yamadori trip, Yamadori Find, SeedBatch, NurseryPropagationProject, JournalEntry, SoilStockItem, and SoilMix record changes between Mac and iPhone.
+//  Pot, Yamadori trip, Yamadori Find, SeedBatch, NurseryPropagationProject, JournalEntry, BonsAI dialog, SoilStockItem, and SoilMix record changes between Mac and iPhone.
 //
 
 import CloudKit
@@ -57,6 +57,9 @@ protocol LibraryCloudSyncApplying: AnyObject {
 
     func applyRemoteJournalEntryPayloads(_ payloads: [LibraryCloudJournalEntryPayload]) async
     func snapshotJournalEntriesForUpload() async -> [LibraryCloudJournalEntryPayload]
+
+    func applyRemoteBonsAIDialogPayloads(_ payloads: [LibraryCloudBonsAIDialogPayload]) async
+    func snapshotBonsAIDialogsForUpload() async -> [LibraryCloudBonsAIDialogPayload]
 
     func applyRemoteSoilStockPayloads(_ payloads: [LibraryCloudSoilStockPayload]) async
     func snapshotSoilStockForUpload() async -> [LibraryCloudSoilStockPayload]
@@ -190,6 +193,14 @@ struct LibraryCloudJournalEntryPayload: Sendable, Equatable {
     var jsonData: Data?
 }
 
+struct LibraryCloudBonsAIDialogPayload: Sendable, Equatable {
+    var dialogID: UUID
+    var modifiedAt: Date
+    var deleted: Bool
+    /// Text-only dialog JSON (no photo bytes) when not deleted.
+    var jsonData: Data?
+}
+
 struct LibraryCloudSoilStockPayload: Sendable, Equatable {
     var soilStockID: UUID
     var modifiedAt: Date
@@ -239,6 +250,8 @@ final class LibraryCloudSyncEngine: NSObject {
     private static let enabledKey = "bonsai.world.cloudSync.enabled"
     /// Cap CKAsset saves per batch so large preview backfills cannot stall the engine.
     private static let maxImageAssetSavesPerBatch = 8
+    /// Cap JSON record saves per batch so one tree edit is not stuck behind hundreds of conflicts.
+    private static let maxJSONRecordSavesPerBatch = 24
 
     /// Feature flag — P1 proof on by default when iCloud account is available.
     /// Nonisolated so disk/save paths can skip Drive ZIP/lease/stamp without hopping to MainActor.
@@ -260,6 +273,8 @@ final class LibraryCloudSyncEngine: NSObject {
     private var engine: CKSyncEngine?
     private let systemFields = LibraryCloudRecordSystemFieldsStore()
     private(set) var lastErrorDescription: String?
+    /// First per-record failure from the last send batch (real cause behind “Failed to send changes”).
+    private var lastUnderlyingRecordFailure: String?
     private(set) var isRunning = false
     private(set) var lastSyncedAt: Date?
 
@@ -274,6 +289,14 @@ final class LibraryCloudSyncEngine: NSObject {
             return "Last sync \(at.formatted(date: .abbreviated, time: .shortened))."
         }
         return "CloudKit sync is on."
+    }
+
+    /// Prefer the concrete record failure over CKSyncEngine’s generic wrapper.
+    private func recordSendFailure(_ error: Error) -> String {
+        if let underlying = lastUnderlyingRecordFailure, !underlying.isEmpty {
+            return underlying
+        }
+        return error.localizedDescription
     }
     /// Coalesce rapid enqueue → sendChanges (local save storms).
     private var sendCoalesceTask: Task<Void, Never>?
@@ -307,37 +330,42 @@ final class LibraryCloudSyncEngine: NSObject {
         ])
 
         Task {
+            // Full catalog push only after a one-shot resync token bump — not every launch.
             if didClearCursorForResync {
                 await applier.prepareLocalCatalogForOneShotResync()
+                await enqueueAllLocalTrees()
+                await enqueueAllLocalGardens()
+                await enqueueAllLocalLocations()
+                await enqueueAllLocalTreeProjects()
+                await enqueueAllLocalCareTasks()
+                await enqueueAllLocalCareSchedules()
+                await enqueueAllLocalWorkRecords()
+                await enqueueAllLocalCollections()
+                await enqueueAllLocalPots()
+                for obsoletePotID in LibraryCloudKitSchema.obsoletePotIDs {
+                    enqueuePotChange(potID: obsoletePotID, deleted: true)
+                }
+                await enqueueAllLocalYamadori()
+                await enqueueAllLocalYamadoriFinds()
+                await enqueueAllLocalSeedBatches()
+                await enqueueAllLocalNurseryProjects()
+                await enqueueAllLocalJournalEntries()
+                await enqueueAllLocalBonsAIDialogs()
+                await enqueueAllLocalSoilStock()
+                await enqueueAllLocalSoilMixes()
             }
-            await enqueueAllLocalTrees()
-            await enqueueAllLocalGardens()
-            await enqueueAllLocalLocations()
-            await enqueueAllLocalTreeProjects()
-            await enqueueAllLocalCareTasks()
-            await enqueueAllLocalCareSchedules()
-            await enqueueAllLocalWorkRecords()
-            await enqueueAllLocalCollections()
-            await enqueueAllLocalPots()
-            for obsoletePotID in LibraryCloudKitSchema.obsoletePotIDs {
-                enqueuePotChange(potID: obsoletePotID, deleted: true)
-            }
-            await enqueueAllLocalYamadori()
-            await enqueueAllLocalYamadoriFinds()
-            await enqueueAllLocalSeedBatches()
-            await enqueueAllLocalNurseryProjects()
-            await enqueueAllLocalJournalEntries()
-            await enqueueAllLocalSoilStock()
-            await enqueueAllLocalSoilMixes()
             do {
                 try await syncEngine.fetchChanges()
-                await enqueueUnsentImages()
-                try await syncEngine.sendChanges()
+                if didClearCursorForResync {
+                    await enqueueUnsentImages()
+                }
+                try await sendChangesWithRecovery(using: syncEngine)
                 lastSyncedAt = Date()
                 lastErrorDescription = nil
+                lastUnderlyingRecordFailure = nil
             } catch {
-                lastErrorDescription = error.localizedDescription
-                Self.logger.error("Initial sync failed: \(error.localizedDescription, privacy: .public)")
+                lastErrorDescription = recordSendFailure(error)
+                Self.logger.error("Initial sync failed: \(self.lastErrorDescription ?? "", privacy: .public)")
             }
         }
     }
@@ -369,11 +397,12 @@ final class LibraryCloudSyncEngine: NSObject {
             await enqueueAllLocalTrees()
             guard let engine else { return }
             do {
-                try await engine.sendChanges()
+                try await sendChangesWithRecovery(using: engine)
                 lastSyncedAt = Date()
                 lastErrorDescription = nil
+                lastUnderlyingRecordFailure = nil
             } catch {
-                lastErrorDescription = error.localizedDescription
+                lastErrorDescription = recordSendFailure(error)
             }
         }
     }
@@ -567,6 +596,19 @@ final class LibraryCloudSyncEngine: NSObject {
         scheduleSendNow()
     }
 
+    /// Call after a local BonsAI dialog create/update/delete (Keep on both devices).
+    func enqueueBonsAIDialogChange(dialogID: UUID, deleted: Bool = false) {
+        guard let engine else { return }
+        let recordID = LibraryCloudKitSchema.bonsaiDialogRecordID(dialogID: dialogID)
+        if deleted {
+            engine.state.add(pendingRecordZoneChanges: [.deleteRecord(recordID)])
+            systemFields.remove(recordName: recordID.recordName)
+        } else {
+            engine.state.add(pendingRecordZoneChanges: [.saveRecord(recordID)])
+        }
+        scheduleSendNow()
+    }
+
     /// Call after a local SoilStockItem create/update/delete.
     func enqueueSoilStockChange(soilStockID: UUID, deleted: Bool = false) {
         guard let engine else { return }
@@ -645,12 +687,12 @@ final class LibraryCloudSyncEngine: NSObject {
         lastFetchNowAt = Date()
         do {
             try await engine.fetchChanges()
-            await enqueueUnsentImages()
-            try await engine.sendChanges()
+            try await sendChangesWithRecovery(using: engine)
             lastSyncedAt = Date()
             lastErrorDescription = nil
+            lastUnderlyingRecordFailure = nil
         } catch {
-            lastErrorDescription = error.localizedDescription
+            lastErrorDescription = recordSendFailure(error)
         }
     }
 
@@ -667,13 +709,39 @@ final class LibraryCloudSyncEngine: NSObject {
     private func sendNow() async {
         guard let engine else { return }
         do {
-            try await engine.sendChanges()
+            try await sendChangesWithRecovery(using: engine)
             lastSyncedAt = Date()
             lastErrorDescription = nil
+            lastUnderlyingRecordFailure = nil
         } catch {
-            lastErrorDescription = error.localizedDescription
-            Self.logger.error("sendChanges failed: \(error.localizedDescription, privacy: .public)")
+            lastErrorDescription = recordSendFailure(error)
+            Self.logger.error("sendChanges failed: \(self.lastErrorDescription ?? "", privacy: .public)")
         }
+    }
+
+    /// `sendChanges` throws on partial batch failure even when `SentRecordZoneChanges`
+    /// already requeued `unknownItem` / `serverRecordChanged`. Retry so Sync now clears.
+    private static let sendRecoveryAttempts = 4
+
+    private func sendChangesWithRecovery(using engine: CKSyncEngine) async throws {
+        var lastError: Error?
+        for attempt in 1...Self.sendRecoveryAttempts {
+            lastUnderlyingRecordFailure = nil
+            do {
+                try await engine.sendChanges()
+                return
+            } catch {
+                lastError = error
+                let detail = recordSendFailure(error)
+                Self.logger.info(
+                    "sendChanges attempt \(attempt, privacy: .public)/\(Self.sendRecoveryAttempts, privacy: .public) failed: \(detail, privacy: .public) — retrying"
+                )
+                if attempt < Self.sendRecoveryAttempts {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                }
+            }
+        }
+        if let lastError { throw lastError }
     }
 
     private func enqueueAllLocalTrees() async {
@@ -824,6 +892,17 @@ final class LibraryCloudSyncEngine: NSObject {
         let payloads = await applier.snapshotJournalEntriesForUpload()
         let changes: [CKSyncEngine.PendingRecordZoneChange] = payloads.map { payload in
             let id = LibraryCloudKitSchema.journalEntryRecordID(journalEntryID: payload.journalEntryID)
+            return payload.deleted ? .deleteRecord(id) : .saveRecord(id)
+        }
+        guard !changes.isEmpty else { return }
+        engine.state.add(pendingRecordZoneChanges: changes)
+    }
+
+    private func enqueueAllLocalBonsAIDialogs() async {
+        guard let engine, let applier else { return }
+        let payloads = await applier.snapshotBonsAIDialogsForUpload()
+        let changes: [CKSyncEngine.PendingRecordZoneChange] = payloads.map { payload in
+            let id = LibraryCloudKitSchema.bonsaiDialogRecordID(dialogID: payload.dialogID)
             return payload.deleted ? .deleteRecord(id) : .saveRecord(id)
         }
         guard !changes.isEmpty else { return }
@@ -1250,6 +1329,42 @@ final class LibraryCloudSyncEngine: NSObject {
         )
     }
 
+    private func makeBonsAIDialogRecord(for payload: LibraryCloudBonsAIDialogPayload) -> CKRecord {
+        let recordID = LibraryCloudKitSchema.bonsaiDialogRecordID(dialogID: payload.dialogID)
+        let record = systemFields.record(
+            recordType: LibraryCloudKitSchema.bonsaiDialogRecordType,
+            recordID: recordID
+        ) ?? CKRecord(
+            recordType: LibraryCloudKitSchema.bonsaiDialogRecordType,
+            recordID: recordID
+        )
+        record[LibraryCloudKitSchema.bonsaiDialogModifiedAtKey] = payload.modifiedAt as CKRecordValue
+        record[LibraryCloudKitSchema.bonsaiDialogDeletedKey] = (payload.deleted ? 1 : 0) as CKRecordValue
+        if let jsonData = payload.jsonData {
+            record[LibraryCloudKitSchema.bonsaiDialogPayloadKey] = jsonData as CKRecordValue
+        } else {
+            record[LibraryCloudKitSchema.bonsaiDialogPayloadKey] = nil
+        }
+        return record
+    }
+
+    private func bonsaiDialogPayload(from record: CKRecord) -> LibraryCloudBonsAIDialogPayload? {
+        guard case .bonsaiDialog(let dialogID) = LibraryCloudKitSchema.kind(
+            for: record.recordType,
+            recordName: record.recordID.recordName
+        ) else { return nil }
+        let modified = record[LibraryCloudKitSchema.bonsaiDialogModifiedAtKey] as? Date ?? .distantPast
+        let deleted = ((record[LibraryCloudKitSchema.bonsaiDialogDeletedKey] as? Int64) ?? 0) != 0
+            || ((record[LibraryCloudKitSchema.bonsaiDialogDeletedKey] as? Int) ?? 0) != 0
+        let data = record[LibraryCloudKitSchema.bonsaiDialogPayloadKey] as? Data
+        return LibraryCloudBonsAIDialogPayload(
+            dialogID: dialogID,
+            modifiedAt: modified,
+            deleted: deleted,
+            jsonData: data
+        )
+    }
+
     private func makeSoilStockRecord(for payload: LibraryCloudSoilStockPayload) -> CKRecord {
         let recordID = LibraryCloudKitSchema.soilStockRecordID(soilStockID: payload.soilStockID)
         let record = systemFields.record(
@@ -1527,33 +1642,158 @@ final class LibraryCloudSyncEngine: NSObject {
         )
     }
 
-    private func handleSentRecordZoneChanges(_ event: CKSyncEngine.Event.SentRecordZoneChanges) {
+    @MainActor
+    private func handleSentRecordZoneChanges(_ event: CKSyncEngine.Event.SentRecordZoneChanges) async {
         for record in event.savedRecords {
             systemFields.save(record: record)
         }
         for recordID in event.deletedRecordIDs {
             systemFields.remove(recordName: recordID.recordName)
         }
+
+        var treesToApply: [LibraryCloudTreePayload] = []
+        var gardensToApply: [LibraryCloudGardenPayload] = []
+        var locationsToApply: [LibraryCloudLocationPayload] = []
+        var treeProjectsToApply: [LibraryCloudTreeProjectPayload] = []
+        var careTasksToApply: [LibraryCloudCareTaskPayload] = []
+        var careSchedulesToApply: [LibraryCloudCareSchedulePayload] = []
+        var workToApply: [LibraryCloudWorkPayload] = []
+        var collectionsToApply: [LibraryCloudCollectionPayload] = []
+        var potsToApply: [LibraryCloudPotPayload] = []
+        var yamadoriToApply: [LibraryCloudYamadoriPayload] = []
+        var findsToApply: [LibraryCloudYamadoriFindPayload] = []
+        var seedsToApply: [LibraryCloudSeedBatchPayload] = []
+        var nurseryToApply: [LibraryCloudNurseryProjectPayload] = []
+        var journalToApply: [LibraryCloudJournalEntryPayload] = []
+        var bonsaiDialogsToApply: [LibraryCloudBonsAIDialogPayload] = []
+        var soilStockToApply: [LibraryCloudSoilStockPayload] = []
+        var soilMixToApply: [LibraryCloudSoilMixPayload] = []
+
         for failure in event.failedRecordSaves {
             let error = failure.error
+            let name = failure.record.recordID.recordName
+            let detail = "\(name): \(error.localizedDescription)"
+            if lastUnderlyingRecordFailure == nil {
+                lastUnderlyingRecordFailure = detail
+            }
             if error.code == .serverRecordChanged, let server = error.serverRecord {
                 systemFields.save(record: server)
-                // Re-queue with the server change tag so the next send can win or merge.
-                engine?.state.add(pendingRecordZoneChanges: [.saveRecord(failure.record.recordID)])
-                Self.logger.error(
-                    "serverRecordChanged for \(failure.record.recordID.recordName, privacy: .public) — requeued"
-                )
+                let localStamp = Self.recordModifiedAt(failure.record)
+                let serverStamp = Self.recordModifiedAt(server)
+                // Local newer → keep push intent with the server change tag.
+                // Server newer/equal → adopt server into the local catalog; do not requeue.
+                if localStamp > serverStamp {
+                    engine?.state.add(pendingRecordZoneChanges: [.saveRecord(failure.record.recordID)])
+                    Self.logger.info(
+                        "serverRecordChanged for \(name, privacy: .public) — local newer, requeued"
+                    )
+                } else {
+                    switch LibraryCloudKitSchema.kind(
+                        for: server.recordType,
+                        recordName: server.recordID.recordName
+                    ) {
+                    case .tree:
+                        if let payload = treePayload(from: server) { treesToApply.append(payload) }
+                    case .garden:
+                        if let payload = gardenPayload(from: server) { gardensToApply.append(payload) }
+                    case .location:
+                        if let payload = locationPayload(from: server) { locationsToApply.append(payload) }
+                    case .treeProject:
+                        if let payload = treeProjectPayload(from: server) {
+                            treeProjectsToApply.append(payload)
+                        }
+                    case .careTask:
+                        if let payload = careTaskPayload(from: server) { careTasksToApply.append(payload) }
+                    case .careSchedule:
+                        if let payload = careSchedulePayload(from: server) {
+                            careSchedulesToApply.append(payload)
+                        }
+                    case .work:
+                        if let payload = workPayload(from: server) { workToApply.append(payload) }
+                    case .collection:
+                        if let payload = collectionPayload(from: server) {
+                            collectionsToApply.append(payload)
+                        }
+                    case .pot:
+                        if let payload = potPayload(from: server) { potsToApply.append(payload) }
+                    case .yamadori:
+                        if let payload = yamadoriPayload(from: server) { yamadoriToApply.append(payload) }
+                    case .yamadoriFind:
+                        if let payload = yamadoriFindPayload(from: server) {
+                            findsToApply.append(payload)
+                        }
+                    case .seedBatch:
+                        if let payload = seedBatchPayload(from: server) { seedsToApply.append(payload) }
+                    case .nurseryProject:
+                        if let payload = nurseryProjectPayload(from: server) {
+                            nurseryToApply.append(payload)
+                        }
+                    case .journalEntry:
+                        if let payload = journalEntryPayload(from: server) {
+                            journalToApply.append(payload)
+                        }
+                    case .bonsaiDialog:
+                        if let payload = bonsaiDialogPayload(from: server) {
+                            bonsaiDialogsToApply.append(payload)
+                        }
+                    case .soilStock:
+                        if let payload = soilStockPayload(from: server) {
+                            soilStockToApply.append(payload)
+                        }
+                    case .soilMix:
+                        if let payload = soilMixPayload(from: server) { soilMixToApply.append(payload) }
+                    case .image, .imagePreview, .none:
+                        break
+                    }
+                    Self.logger.info(
+                        "serverRecordChanged for \(name, privacy: .public) — adopted server (no requeue)"
+                    )
+                }
             } else if error.code == .zoneNotFound {
                 engine?.state.add(pendingDatabaseChanges: [
                     .saveZone(CKRecordZone(zoneID: LibraryCloudKitSchema.zoneID))
                 ])
                 engine?.state.add(pendingRecordZoneChanges: [.saveRecord(failure.record.recordID)])
+            } else if error.code == .unknownItem {
+                // Stale local change tag (record gone on server) — create fresh on next send.
+                systemFields.remove(recordName: name)
+                engine?.state.add(pendingRecordZoneChanges: [.saveRecord(failure.record.recordID)])
+                Self.logger.info(
+                    "unknownItem for \(name, privacy: .public) — cleared system fields and requeued"
+                )
             } else {
                 Self.logger.error(
-                    "Record save failed \(failure.record.recordID.recordName, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                    "Record save failed \(name, privacy: .public): \(error.localizedDescription, privacy: .public)"
                 )
             }
         }
+
+        guard let applier else { return }
+        if !treesToApply.isEmpty { await applier.applyRemoteTreePayloads(treesToApply) }
+        if !collectionsToApply.isEmpty { await applier.applyRemoteCollectionPayloads(collectionsToApply) }
+        if !potsToApply.isEmpty { await applier.applyRemotePotPayloads(potsToApply) }
+        if !gardensToApply.isEmpty { await applier.applyRemoteGardenPayloads(gardensToApply) }
+        if !locationsToApply.isEmpty { await applier.applyRemoteLocationPayloads(locationsToApply) }
+        if !treeProjectsToApply.isEmpty {
+            await applier.applyRemoteTreeProjectPayloads(treeProjectsToApply)
+        }
+        if !yamadoriToApply.isEmpty { await applier.applyRemoteYamadoriPayloads(yamadoriToApply) }
+        if !findsToApply.isEmpty { await applier.applyRemoteYamadoriFindPayloads(findsToApply) }
+        if !seedsToApply.isEmpty { await applier.applyRemoteSeedBatchPayloads(seedsToApply) }
+        if !nurseryToApply.isEmpty { await applier.applyRemoteNurseryProjectPayloads(nurseryToApply) }
+        if !journalToApply.isEmpty { await applier.applyRemoteJournalEntryPayloads(journalToApply) }
+        if !bonsaiDialogsToApply.isEmpty { await applier.applyRemoteBonsAIDialogPayloads(bonsaiDialogsToApply) }
+        if !soilStockToApply.isEmpty { await applier.applyRemoteSoilStockPayloads(soilStockToApply) }
+        if !soilMixToApply.isEmpty { await applier.applyRemoteSoilMixPayloads(soilMixToApply) }
+        if !workToApply.isEmpty { await applier.applyRemoteWorkPayloads(workToApply) }
+        if !careTasksToApply.isEmpty { await applier.applyRemoteCareTaskPayloads(careTasksToApply) }
+        if !careSchedulesToApply.isEmpty {
+            await applier.applyRemoteCareSchedulePayloads(careSchedulesToApply)
+        }
+    }
+
+    private nonisolated static func recordModifiedAt(_ record: CKRecord) -> Date {
+        (record["modifiedAt"] as? Date) ?? .distantPast
     }
 
     private func selectBatchChanges(
@@ -1561,6 +1801,7 @@ final class LibraryCloudSyncEngine: NSObject {
     ) -> [CKSyncEngine.PendingRecordZoneChange] {
         var selected: [CKSyncEngine.PendingRecordZoneChange] = []
         var assetSaves = 0
+        var jsonSaves = 0
         selected.reserveCapacity(min(pending.count, 40))
         for change in pending {
             switch change {
@@ -1572,7 +1813,9 @@ final class LibraryCloudSyncEngine: NSObject {
                     assetSaves += 1
                     selected.append(change)
                 case .tree, .garden, .location, .treeProject, .careTask, .careSchedule, .work, .collection, .pot,
-                     .yamadori, .yamadoriFind, .seedBatch, .nurseryProject, .journalEntry, .soilStock, .soilMix, .none:
+                     .yamadori, .yamadoriFind, .seedBatch, .nurseryProject, .journalEntry, .bonsaiDialog, .soilStock, .soilMix, .none:
+                    if jsonSaves >= Self.maxJSONRecordSavesPerBatch { continue }
+                    jsonSaves += 1
                     selected.append(change)
                 }
             case .deleteRecord:
@@ -1619,6 +1862,7 @@ extension LibraryCloudSyncEngine: CKSyncEngineDelegate {
             var seedBatches: [LibraryCloudSeedBatchPayload] = []
             var nurseryProjects: [LibraryCloudNurseryProjectPayload] = []
             var journalEntries: [LibraryCloudJournalEntryPayload] = []
+            var bonsaiDialogs: [LibraryCloudBonsAIDialogPayload] = []
             var soilStockItems: [LibraryCloudSoilStockPayload] = []
             var soilMixes: [LibraryCloudSoilMixPayload] = []
             for modification in changes.modifications {
@@ -1695,6 +1939,11 @@ extension LibraryCloudSyncEngine: CKSyncEngineDelegate {
                 case .journalEntry:
                     if let payload = await MainActor.run(body: { self.journalEntryPayload(from: record) }) {
                         journalEntries.append(payload)
+                    }
+                    await MainActor.run { self.systemFields.save(record: record) }
+                case .bonsaiDialog:
+                    if let payload = await MainActor.run(body: { self.bonsaiDialogPayload(from: record) }) {
+                        bonsaiDialogs.append(payload)
                     }
                     await MainActor.run { self.systemFields.save(record: record) }
                 case .soilStock:
@@ -1805,6 +2054,15 @@ extension LibraryCloudSyncEngine: CKSyncEngineDelegate {
                             jsonData: nil
                         )
                     )
+                case .bonsaiDialog(let id):
+                    bonsaiDialogs.append(
+                        LibraryCloudBonsAIDialogPayload(
+                            dialogID: id,
+                            modifiedAt: .now,
+                            deleted: true,
+                            jsonData: nil
+                        )
+                    )
                 case .soilStock(let id):
                     soilStockItems.append(
                         LibraryCloudSoilStockPayload(
@@ -1853,7 +2111,7 @@ extension LibraryCloudSyncEngine: CKSyncEngineDelegate {
                 || !collections.isEmpty || !pots.isEmpty
                 || !yamadoriTrips.isEmpty || !yamadoriFinds.isEmpty
                 || !seedBatches.isEmpty || !nurseryProjects.isEmpty
-                || !journalEntries.isEmpty || !soilStockItems.isEmpty || !soilMixes.isEmpty {
+                || !journalEntries.isEmpty || !bonsaiDialogs.isEmpty || !soilStockItems.isEmpty || !soilMixes.isEmpty {
                 await MainActor.run {
                     Task { @MainActor [weak self] in
                         guard let self, let applier = self.applier else { return }
@@ -1876,6 +2134,9 @@ extension LibraryCloudSyncEngine: CKSyncEngineDelegate {
                         if !journalEntries.isEmpty {
                             await applier.applyRemoteJournalEntryPayloads(journalEntries)
                         }
+                        if !bonsaiDialogs.isEmpty {
+                            await applier.applyRemoteBonsAIDialogPayloads(bonsaiDialogs)
+                        }
                         if !soilStockItems.isEmpty {
                             await applier.applyRemoteSoilStockPayloads(soilStockItems)
                         }
@@ -1895,7 +2156,7 @@ extension LibraryCloudSyncEngine: CKSyncEngineDelegate {
             }
 
         case .sentRecordZoneChanges(let event):
-            await MainActor.run { handleSentRecordZoneChanges(event) }
+            await handleSentRecordZoneChanges(event)
 
         case .sentDatabaseChanges, .willFetchChanges,
              .willFetchRecordZoneChanges, .didFetchRecordZoneChanges, .didFetchChanges,
@@ -1975,6 +2236,11 @@ extension LibraryCloudSyncEngine: CKSyncEngineDelegate {
         let journalEntrySnapshots = await applier?.snapshotJournalEntriesForUpload() ?? []
         let journalEntriesByID = Dictionary(
             journalEntrySnapshots.map { ($0.journalEntryID, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let bonsaiDialogSnapshots = await applier?.snapshotBonsAIDialogsForUpload() ?? []
+        let bonsaiDialogsByID = Dictionary(
+            bonsaiDialogSnapshots.map { ($0.dialogID, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         let soilStockSnapshots = await applier?.snapshotSoilStockForUpload() ?? []
@@ -2118,6 +2384,15 @@ extension LibraryCloudSyncEngine: CKSyncEngineDelegate {
                 }
                 return await MainActor.run { [weak self] in
                     self?.makeJournalEntryRecord(for: payload)
+                }
+
+            case .bonsaiDialog(let dialogID):
+                guard let payload = bonsaiDialogsByID[dialogID], !payload.deleted else {
+                    Self.logger.error("Deferring BWBonsAIDialog save — no payload for \(dialogID.uuidString, privacy: .public)")
+                    return nil
+                }
+                return await MainActor.run { [weak self] in
+                    self?.makeBonsAIDialogRecord(for: payload)
                 }
 
             case .soilStock(let soilStockID):

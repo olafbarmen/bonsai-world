@@ -21,7 +21,11 @@ struct MobileLibraryView: View {
     static func destinations(imagesCaption: String) -> [MobileLibraryDestination] {
         [
             MobileLibraryDestination(route: .images, title: "Images", subtitle: imagesCaption),
-            MobileLibraryDestination(route: .bonsai(nil), title: "BonsAI", subtitle: "Ask"),
+            MobileLibraryDestination(
+                route: .bonsai(nil),
+                title: "BonsAI",
+                subtitle: BonsAIAPIConfiguration.hasUsableAPIKey ? "Ready" : "Needs API key"
+            ),
             MobileLibraryDestination(route: .handbook, title: "Bonsai Handbook", subtitle: "Reading"),
             MobileLibraryDestination(route: .careCalendar, title: "Care Calendar", subtitle: "This year"),
             MobileLibraryDestination(route: .speciesLibrary, title: "Species Library", subtitle: "Species"),
@@ -62,7 +66,7 @@ struct MobileLibraryView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 MobileContextualHelpButton(
                     title: "Library",
-                    message: "Images, BonsAI, the handbook, Care Calendar, Species Library, Fertilizer Guides, and Seed Stratification. Open a row to go there."
+                    message: "Images, the handbook, Care Calendar, Species Library, Fertilizer Guides, and Seed Stratification. Open a row to go there."
                 )
             }
         }

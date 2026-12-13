@@ -113,6 +113,9 @@ struct TreeBrowseGlance: View {
                     Text("My Trees")
                         .font(FaloTypography.greeting)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    #if os(macOS)
+                    BonsAIHelperButton(pageTitle: "My Trees")
+                    #endif
                     ContextualHelpButton(
                         title: "My Trees",
                         message: "Your trees live here. Open a tree for Overview, photos, care and history. Use Context Tools for New Tree, Add Work, Add Journal, and more."

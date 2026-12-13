@@ -47,9 +47,30 @@ final class ReferenceDataManager {
         if let catalog = repository.load() {
             catalog.apply(to: store)
             ensureMergedToNewTreeDisposalMethod()
+            ensureToolCatalogSeeded()
         } else {
             persistReferenceCatalogIfNeeded()
         }
+    }
+
+    /// Empty or pre-hierarchy Tools lists get the curated group / type / brand seed once.
+    private func ensureToolCatalogSeeded() {
+        var changed = false
+        if store.toolGroups.isEmpty {
+            store.toolGroups = ToolPreviewData.groups
+            changed = true
+        }
+        if store.tools.isEmpty {
+            store.tools = ToolPreviewData.all
+            changed = true
+        }
+        if store.toolBrands.isEmpty {
+            store.toolBrands = ToolPreviewData.brands
+            changed = true
+        }
+        guard changed else { return }
+        store.noteMutation()
+        persistReferenceCatalogIfNeeded()
     }
 
     /// Grower libraries saved before this seed need the method appended (append-only).
@@ -153,8 +174,12 @@ final class ReferenceDataManager {
             return FertilizerType.mapRecords(store.fertilizerTypes)
         case .inventoryPots:
             return InventoryPot.mapRecords(store.inventoryPots)
+        case .toolGroups:
+            return ToolGroup.mapRecords(store.toolGroups)
         case .tools:
-            return Tool.mapRecords(store.tools)
+            return Tool.mapRecords(store.tools, groups: store.toolGroups)
+        case .toolBrands:
+            return ToolBrand.mapRecords(store.toolBrands)
         case .wire:
             return Wire.mapRecords(store.wire)
         case .chemicals:
@@ -169,13 +194,15 @@ final class ReferenceDataManager {
     }
 
     func draft(from record: ReferenceDataRecord) -> ReferenceDataDraft {
-        ReferenceDataDraft(
+        let aliases = store.tools.first(where: { $0.id == record.id })?.searchAliases
+        return ReferenceDataDraft(
             id: UUID(),
             entityID: record.id,
             name: record.name,
             sortOrder: record.sortOrder,
             isActive: record.isActive,
-            parentID: record.parentID
+            parentID: record.parentID,
+            searchAliases: aliases
         )
     }
 
@@ -225,8 +252,12 @@ final class ReferenceDataManager {
             return false
         case .inventoryPots:
             InventoryPot.upsert(working, into: &store.inventoryPots)
+        case .toolGroups:
+            ToolGroup.upsert(working, into: &store.toolGroups)
         case .tools:
             Tool.upsert(working, into: &store.tools)
+        case .toolBrands:
+            ToolBrand.upsert(working, into: &store.toolBrands)
         case .wire:
             Wire.upsert(working, into: &store.wire)
         case .chemicals:
@@ -279,8 +310,12 @@ final class ReferenceDataManager {
             FertilizerType.setActive(id, isActive: isActive, in: &store.fertilizerTypes)
         case .inventoryPots:
             InventoryPot.setActive(id, isActive: isActive, in: &store.inventoryPots)
+        case .toolGroups:
+            ToolGroup.setActive(id, isActive: isActive, in: &store.toolGroups)
         case .tools:
             Tool.setActive(id, isActive: isActive, in: &store.tools)
+        case .toolBrands:
+            ToolBrand.setActive(id, isActive: isActive, in: &store.toolBrands)
         case .wire:
             Wire.setActive(id, isActive: isActive, in: &store.wire)
         case .chemicals:
@@ -339,8 +374,12 @@ final class ReferenceDataManager {
             FertilizerType.delete(id, from: &store.fertilizerTypes)
         case .inventoryPots:
             InventoryPot.delete(id, from: &store.inventoryPots)
+        case .toolGroups:
+            ToolGroup.delete(id, from: &store.toolGroups)
         case .tools:
             Tool.delete(id, from: &store.tools)
+        case .toolBrands:
+            ToolBrand.delete(id, from: &store.toolBrands)
         case .wire:
             Wire.delete(id, from: &store.wire)
         case .chemicals:

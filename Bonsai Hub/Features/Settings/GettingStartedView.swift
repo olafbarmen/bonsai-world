@@ -18,6 +18,7 @@ struct GettingStartedView: View {
                     aboutBox
                     whatItIsBox
                     dashboardBox
+                    alertsBox
                     tasksBox
                     gardenBox
                     shapingBox
@@ -96,6 +97,20 @@ struct GettingStartedView: View {
             guideParagraphs([
                 "Open Dashboard when you want a quiet overview of the collection. You will see how many trees you have, which tasks are waiting, weather notes for your garden, and reminders such as upcoming repotting.",
                 "Use it as a starting point: glance at what needs attention, then jump into Tasks or a tree when something stands out."
+            ])
+        }
+    }
+
+    private var alertsBox: some View {
+        HandbookCollapseBox(
+            title: "Alerts",
+            excerpt: "What needs attention now — not your Task list.",
+            systemImage: "exclamationmark.circle"
+        ) {
+            guideParagraphs([
+                "Alerts live on the Dashboard. They show what needs attention right now: overdue care, health, weather risks, and seasonal reminders for the trees you have — matched to species groups and the Care Calendar phase.",
+                "Alerts are not Tasks. Open an alert to go to Care, Handbook, or a matching tree. You can dismiss a seasonal alert for this season; it returns automatically next year.",
+                "To change what appears: My World → Preferences → Seasonal alerts turns each seasonal row on or off and lets you Add your own. My World → Preferences → Notifications controls which care, weather, and seasonal alerts show in the app (and on iPhone)."
             ])
         }
     }
@@ -273,7 +288,8 @@ struct GettingStartedView: View {
             guideParagraphs([
                 "Context Tools sits at the bottom of the left sidebar on Mac. It is not a separate module — it is the place to act on whatever you are looking at right now.",
                 "The tools change with the page: Tree Tools when you are in Garden → Trees, pot or inventory actions when you are in Inventory, import and media actions when you are in Media, and so on. Look here first when you want to add something, delete, import photos, or take the next step for the open page.",
-                "If a button seems “missing” from the main workspace, check Context Tools before searching the menus. On iPhone there is no Context Tools strip; the same kinds of actions live in each page’s own buttons and menus."
+                "If a button seems “missing” from the main workspace, check Context Tools before searching the menus. Search in Context Tools finds trees, inventory, Knowledge, and Places across the library.",
+                "On iPhone there is no Context Tools strip — page actions live on each screen. Search is a tab on the bottom menu (magnifying glass), and also under My World → Search."
             ])
         }
     }

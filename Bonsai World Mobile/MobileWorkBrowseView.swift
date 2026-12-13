@@ -225,6 +225,14 @@ private struct WorkRecordDetailView: View {
         .background(BonsaiWorldColors.canvas)
         .navigationTitle(typeName)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                MobileContextualHelpButton(
+                    title: typeName,
+                    message: "A logged work entry. Date and trees are what was recorded. Notes stay with this entry in the tree’s history."
+                )
+            }
+        }
     }
 }
 

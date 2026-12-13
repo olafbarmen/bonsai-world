@@ -15,6 +15,7 @@ struct InventoryStockDetailView: View {
     @Environment(ImageImportService.self) private var imageImportService
 
     @State private var draft: InventoryStockItem?
+    @State private var toolGroupID: UUID?
     @State private var errorMessage: String?
     @State private var selectedPhotoID: UUID?
 
@@ -148,7 +149,22 @@ struct InventoryStockDetailView: View {
             )
 
             if isEditing, var draft {
-                if kind.usesCatalog {
+                if kind == .tool {
+                    ToolStockCatalogFields(
+                        catalogItemID: Binding(
+                            get: { draft.catalogItemID },
+                            set: { draft.catalogItemID = $0; self.draft = draft }
+                        ),
+                        brand: Binding(
+                            get: { draft.brand },
+                            set: { draft.brand = $0; self.draft = draft }
+                        ),
+                        toolGroupID: $toolGroupID,
+                        toolGroups: referenceData.toolGroups,
+                        tools: referenceData.tools,
+                        toolBrands: referenceData.toolBrands
+                    )
+                } else if kind.usesCatalog {
                     Picker("Type", selection: Binding(
                         get: { draft.catalogItemID },
                         set: { draft.catalogItemID = $0; self.draft = draft }
@@ -164,10 +180,12 @@ struct InventoryStockDetailView: View {
                         set: { draft.name = $0; self.draft = draft }
                     ))
                 }
-                TextField("Brand (optional)", text: Binding(
-                    get: { draft.brand },
-                    set: { draft.brand = $0; self.draft = draft }
-                ))
+                if kind != .tool {
+                    TextField("Brand (optional)", text: Binding(
+                        get: { draft.brand },
+                        set: { draft.brand = $0; self.draft = draft }
+                    ))
+                }
                 TextField("Supplier (optional)", text: Binding(
                     get: { draft.supplier },
                     set: { draft.supplier = $0; self.draft = draft }
@@ -178,7 +196,12 @@ struct InventoryStockDetailView: View {
                 ), axis: .vertical)
                 .lineLimit(2...5)
             } else {
-                DetailLabeledRow(label: kind.usesCatalog ? "Type" : "Name", value: title)
+                if kind == .tool {
+                    DetailLabeledRow(label: "Tool Group", value: toolGroupName(for: item))
+                    DetailLabeledRow(label: "Type", value: title)
+                } else {
+                    DetailLabeledRow(label: kind.usesCatalog ? "Type" : "Name", value: title)
+                }
                 DetailLabeledRow(label: "Brand", value: item.brand)
                 DetailLabeledRow(label: "Supplier", value: item.supplier)
                 DetailLabeledRow(label: "Notes", value: item.notes)
@@ -391,7 +414,22 @@ struct InventoryStockDetailView: View {
 
     private func beginEditing(_ item: InventoryStockItem) {
         draft = item
+        if kind == .tool {
+            toolGroupID = ToolStockCatalogFields.groupID(
+                forCatalogItemID: item.catalogItemID,
+                tools: referenceData.tools
+            )
+        }
         appState.inventoryStockDetailInteractionMode = .editing
+    }
+
+    private func toolGroupName(for item: InventoryStockItem) -> String {
+        guard let catalogID = item.catalogItemID,
+              let tool = referenceData.tool(id: catalogID),
+              let groupID = tool.groupID,
+              let group = referenceData.toolGroup(id: groupID)
+        else { return "" }
+        return group.name
     }
 
     private func finishEditing() {

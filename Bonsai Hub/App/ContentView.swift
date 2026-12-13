@@ -270,7 +270,7 @@ struct ContentView: View {
         } else if isTasksSectionSelected {
             tasksContent
         } else if isKnowledgeBonsAISelected {
-            BonsAIMacHost()
+            BonsAIWorkspaceView()
         } else if isKnowledgeHandbookSelected {
             BonsaiHandbookView()
         } else if isKnowledgeCareCalendarSelected {
@@ -321,13 +321,30 @@ struct ContentView: View {
     private var masterDetailWorkspace: some View {
         HSplitView {
             contentColumn
-                .frame(minWidth: 220, idealWidth: 320, maxWidth: 520)
+                .frame(
+                    minWidth: masterDetailListMinWidth,
+                    idealWidth: masterDetailListIdealWidth,
+                    maxWidth: masterDetailListMaxWidth
+                )
             detailColumn
                 .frame(minWidth: 400)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(BonsaiWorldColors.canvas)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// My World list stays near label width; other master/detail lists keep a wider default.
+    private var masterDetailListMinWidth: CGFloat {
+        appState.selectedSection == .settings ? 200 : 220
+    }
+
+    private var masterDetailListIdealWidth: CGFloat {
+        appState.selectedSection == .settings ? 220 : 320
+    }
+
+    private var masterDetailListMaxWidth: CGFloat {
+        appState.selectedSection == .settings ? 260 : 520
     }
 
     /// Library: Images browse. An opened image fills this window; Back returns to the list.
@@ -443,6 +460,8 @@ struct ContentView: View {
 
         case .locationsGardens:
             GardensWorkspaceView()
+        case .locationsGreenhouses:
+            GreenhouseListView()
         case .locationsPlaces, .locationsMap:
             LocationsListView()
 
@@ -559,6 +578,8 @@ struct ContentView: View {
             EmptyView()
         case .locationsGardens:
             GardenDetailView()
+        case .locationsGreenhouses:
+            GreenhouseDetailView()
         case .locationsPlaces, .locationsMap:
             LocationDetailView()
         case .gardenCollections:
@@ -620,12 +641,16 @@ struct ContentView: View {
             NotificationsSettingsView()
         case .care:
             CareSettingsView()
+        case .seasonalAlerts:
+            SeasonalAlertsSettingsView()
         case .social:
             SocialSettingsView()
         case .libraryManagement:
             LibraryManagementView()
         case .seedStratificationKnowledge:
             SeedStratificationSettingsView()
+        case .bonsAIAddOn:
+            BonsAIAddOnSettingsView()
         case .none:
             ContentUnavailableView(
                 "My World",

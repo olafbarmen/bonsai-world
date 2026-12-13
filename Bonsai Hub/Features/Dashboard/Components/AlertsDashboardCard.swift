@@ -26,6 +26,8 @@ struct AlertsDashboardCard: View {
     @Environment(GrowingIntelligenceService.self) private var growingIntelligence
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var presentedSeasonalAlert: SeasonalAlertActive?
+
     var body: some View {
         // Snapshot once per body — overdue/pendingOccurrences is expensive if repeated.
         let snapshot = weatherService.snapshot
@@ -63,6 +65,10 @@ struct AlertsDashboardCard: View {
             winterCareActive: winterActive,
             springCareActive: springActive
         ).items.count
+        let seasonalAlerts = SeasonalAlertPreferences.activeAlerts(
+            trees: treeService.trees,
+            garden: profile.defaultGarden
+        )
         let hasAlerts = overdueCount > 0
             || healthAttentionCount > 0
             || overdueRepottingCount > 0
@@ -71,6 +77,7 @@ struct AlertsDashboardCard: View {
             || greenhouseCount > 0
             || placementGapCount > 0
             || !weatherRisks.isEmpty
+            || !seasonalAlerts.isEmpty
 
         DashboardCard(id: .alerts, prominence: prominence, fillsRowHeight: fillsRowHeight, compact: true) {
             if !hasAlerts {
@@ -162,11 +169,68 @@ struct AlertsDashboardCard: View {
                             )
                         }
                     }
+
+                    ForEach(seasonalAlerts) { alert in
+                        careMetricRow(
+                            title: alert.title,
+                            value: "\(alert.treeCount)",
+                            systemImage: "leaf.circle"
+                        ) {
+                            presentedSeasonalAlert = alert
+                        }
+                    }
                 }
             }
         }
+        .sheet(item: $presentedSeasonalAlert) { alert in
+            SeasonalAlertDetailSheet(
+                alert: alert,
+                onOpenHandbook: {
+                    if let topic = alert.definition.handbookTopic {
+                        presentedSeasonalAlert = nil
+                        appState.openHandbookTopic(topic)
+                    }
+                },
+                onOpenSettings: {
+                    presentedSeasonalAlert = nil
+                    appState.selectedSettingsPane = .seasonalAlerts
+                    appState.selectSection(.settings)
+                },
+                onOpenTree: { treeID in
+                    presentedSeasonalAlert = nil
+                    appState.treeDetailSegment = .overview
+                    appState.showTreeFromMap(treeID: treeID)
+                },
+                onDismissForPhase: {
+                    SeasonalAlertPreferences.dismissForCurrentPhase(alert.definition.id)
+                    presentedSeasonalAlert = nil
+                },
+                onDismiss: {
+                    presentedSeasonalAlert = nil
+                }
+            )
+        }
         .task {
             await weatherService.refreshIfNeeded()
+            // One-shot demo sheet so the grower can see the alert chrome after build.
+            if UserDefaults.standard.bool(forKey: "falo.seasonalAlerts.presentDemoSheet") {
+                UserDefaults.standard.set(false, forKey: "falo.seasonalAlerts.presentDemoSheet")
+                if let first = seasonalAlerts.first
+                    ?? SeasonalAlertCatalog.builtIn.first.map({
+                        SeasonalAlertActive(
+                            definition: $0,
+                            treeCount: max(
+                                1,
+                                SeasonalAlertCatalog.matchingTreeCount(
+                                    trees: treeService.trees,
+                                    group: $0.group
+                                )
+                            )
+                        )
+                    }) {
+                    presentedSeasonalAlert = first
+                }
+            }
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }

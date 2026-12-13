@@ -630,7 +630,7 @@ struct TreeListView: View {
                     emptyMessage: hasActiveListRefinement
                         ? listRefinementEmptyMessage
                         : (appState.selectedSection == .shaping
-                            ? "Open an existing tree and use Create Task in its Shaping box."
+                            ? "No trees with shaping yet. Open a tree under Trees → Shaping and add Vision or fill an area."
                             : scope.emptyInCareMessage)
                 )
             }
@@ -846,6 +846,9 @@ struct TreeListView: View {
                 isApplyingExternalSelection = false
             }
             Task { @MainActor in
+                if appState.selectedSection == .shaping {
+                    appState.treeDetailSegment = .shaping
+                }
                 guard appState.selectedTreeID != id else { return }
                 appState.selectedTreeID = id
             }
@@ -1160,7 +1163,7 @@ struct TreeListView: View {
         switch appState.treesOverviewFilter {
         case .none:
             appState.selectedSection == .shaping
-                ? "Open an existing tree and use Create Task in its Shaping box."
+                ? "No trees with shaping yet. Open a tree under Trees → Shaping and add Vision or fill an area."
                 : scope.emptyStateDescription
         case .developmentStage:
             "No trees in care match the Development Tree Stage. Clear the filter to see all trees."

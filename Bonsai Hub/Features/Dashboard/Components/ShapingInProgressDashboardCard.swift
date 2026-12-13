@@ -77,12 +77,19 @@ struct DashboardShapingTreeRow: View {
 }
 
 enum DashboardShapingTrees {
-    /// Trees in care with shaping content: a filled field, or status other than Planned.
+    /// Trees in care with content in Shaping areas or Vision (not Overview notes).
     static func matching(_ trees: [Tree]) -> [Tree] {
         trees
             .filter { tree in
-                tree.shaping?.areas.values.contains(where: \.hasContent) == true
+                hasShapingWork(tree)
             }
             .sorted { $0.bonsaiName.localizedStandardCompare($1.bonsaiName) == .orderedAscending }
+    }
+
+    static func hasShapingWork(_ tree: Tree) -> Bool {
+        if tree.shaping?.areas.values.contains(where: \.hasContent) == true {
+            return true
+        }
+        return tree.vision?.hasContent == true
     }
 }

@@ -21,7 +21,8 @@ enum LibraryCloudKitSchema {
     /// One-shot CloudKit cursor reset so both devices re-fetch / re-push after a bad split.
     static let cloudSyncResyncTokenKey = "bonsai.world.cloudSync.resyncToken"
     /// Force every local pot (incl. Cascade Pot 2) to re-upload after pot-specific sync gaps.
-    static let cloudSyncResyncToken = "2026-12-08-soil-mix"
+    /// Bump when both devices must re-push once (not on every launch).
+    static let cloudSyncResyncToken = "2026-12-11-launch-delta-only"
 
     /// iPhone P2 — when false, library materialize skips `Images/Originals` (thumbnails/previews only).
     static let keepFullOriginalsOnPhoneKey = "bonsai.world.phone.keepFullOriginals"
@@ -212,6 +213,18 @@ enum LibraryCloudKitSchema {
     }
 
 
+    // MARK: - BonsAI dialogs (text; Keep on both devices)
+
+    static let bonsaiDialogRecordType = "BWBonsAIDialog"
+    static let bonsaiDialogRecordPrefix = "bonsaiDialog."
+    static let bonsaiDialogPayloadKey = "payload"
+    static let bonsaiDialogModifiedAtKey = "modifiedAt"
+    static let bonsaiDialogDeletedKey = "deleted"
+
+    static func bonsaiDialogRecordID(dialogID: UUID) -> CKRecord.ID {
+        CKRecord.ID(recordName: bonsaiDialogRecordPrefix + dialogID.uuidString, zoneID: zoneID)
+    }
+
     // MARK: - Journal entries
 
     static let journalEntryRecordType = "BWJournalEntry"
@@ -267,6 +280,7 @@ enum LibraryCloudKitSchema {
         case seedBatch(UUID)
         case nurseryProject(UUID)
         case journalEntry(UUID)
+        case bonsaiDialog(UUID)
         case soilStock(UUID)
         case soilMix(UUID)
     }
@@ -347,6 +361,11 @@ enum LibraryCloudKitSchema {
             guard let id = UUID(uuidString: raw) else { return nil }
             return .journalEntry(id)
         }
+        if name.hasPrefix(bonsaiDialogRecordPrefix) {
+            let raw = String(name.dropFirst(bonsaiDialogRecordPrefix.count))
+            guard let id = UUID(uuidString: raw) else { return nil }
+            return .bonsaiDialog(id)
+        }
         if name.hasPrefix(soilMixRecordPrefix) {
             let raw = String(name.dropFirst(soilMixRecordPrefix.count))
             guard let id = UUID(uuidString: raw) else { return nil }
@@ -395,6 +414,8 @@ enum LibraryCloudKitSchema {
         case nurseryProjectRecordType:
             return kind(forRecordName: recordName)
         case journalEntryRecordType:
+            return kind(forRecordName: recordName)
+        case bonsaiDialogRecordType:
             return kind(forRecordName: recordName)
         case soilStockRecordType:
             return kind(forRecordName: recordName)

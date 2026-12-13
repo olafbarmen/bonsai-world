@@ -43,7 +43,9 @@ final class ReferencePreviewData: BotanicalMutableStore {
     var fertilizerTypes: [FertilizerType]
 
     var inventoryPots: [InventoryPot]
+    var toolGroups: [ToolGroup]
     var tools: [Tool]
+    var toolBrands: [ToolBrand]
     var wire: [Wire]
     var chemicals: [Chemical]
     var consumables: [Consumable]
@@ -80,7 +82,9 @@ final class ReferencePreviewData: BotanicalMutableStore {
         fertilizerTypes = FertilizerTypePreviewData.all
 
         inventoryPots = InventoryPotPreviewData.all
+        toolGroups = ToolPreviewData.groups
         tools = ToolPreviewData.all
+        toolBrands = ToolPreviewData.brands
         wire = WirePreviewData.all
         chemicals = ChemicalPreviewData.all
         consumables = ConsumablePreviewData.all

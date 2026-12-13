@@ -8,6 +8,36 @@
 
 import Foundation
 
+/// Display (exhibition) vs Work (turntable, lift, bench).
+enum DisplayTableRole: String, Codable, Hashable, Sendable, CaseIterable {
+    case display
+    case work
+
+    var title: String {
+        switch self {
+        case .display: "Display"
+        case .work: "Work"
+        }
+    }
+}
+
+/// Work-table kind — only meaningful when ``DisplayTableRole`` is `.work`.
+enum DisplayTableWorkKind: String, Codable, Hashable, Sendable, CaseIterable {
+    case turntable
+    case lift
+    case bench
+    case other
+
+    var title: String {
+        switch self {
+        case .turntable: "Turntable"
+        case .lift: "Lift"
+        case .bench: "Bench"
+        case .other: "Other"
+        }
+    }
+}
+
 /// Lifecycle for a display table (no Reserved — tables are not held for repotting).
 enum DisplayTableStatus: String, Codable, Hashable, Sendable, CaseIterable {
     case available
@@ -74,14 +104,16 @@ struct DisplayTableHistoryEntry: Identifiable, Hashable, Sendable, Codable {
     }
 }
 
-/// One exhibition / display table in the grower’s inventory.
+/// One table in the grower’s inventory — Display (exhibition) or Work (workshop).
 struct DisplayTable: Identifiable, Hashable, Sendable {
     var id: UUID
 
     // MARK: - Identity
 
+    /// Display vs Work — sections in Tables list.
+    var role: DisplayTableRole
     var name: String
-    /// Free-text type (e.g. Display, Accent, Shohin stand).
+    /// Free-text type for Display (e.g. Accent, Shohin stand). Work uses ``workKind``.
     var tableType: String
     /// Free-text maker / workshop.
     var maker: String
@@ -98,13 +130,22 @@ struct DisplayTable: Identifiable, Hashable, Sendable {
     var heightMillimetres: Int?
     /// From ``PotColorPalette`` (same list as pots / tree pot colour).
     var color: String
-    /// Wood species (tresort), free text — e.g. Keyaki, Rosewood, Zelkova.
+    /// Wood species (tresort), free text — e.g. Keyaki, Rosewood, Zelkova. Display.
     var woodSpecies: String
     var finish: String
     var shape: String
     var condition: String
-    /// Optional weight in grams (useful for show transport).
+    /// Optional weight in grams (useful for show transport). Display.
     var weightGrams: Int?
+
+    // MARK: - Work (role == .work)
+
+    var workKind: DisplayTableWorkKind
+    /// Rated load capacity in kilograms.
+    var capacityKilograms: Int?
+    var heightAdjustable: Bool
+    var minHeightMillimetres: Int?
+    var maxHeightMillimetres: Int?
 
     // MARK: - Purchase
 
@@ -117,7 +158,7 @@ struct DisplayTable: Identifiable, Hashable, Sendable {
     // MARK: - Status / use
 
     var status: DisplayTableStatus
-    /// Tree currently using this table for display, if any.
+    /// Tree currently using this table for display, if any. Display role only.
     var linkedTreeID: UUID?
 
     // MARK: - Sale / broken / retired
@@ -145,6 +186,7 @@ struct DisplayTable: Identifiable, Hashable, Sendable {
 
     init(
         id: UUID = UUID(),
+        role: DisplayTableRole = .display,
         name: String = "",
         tableType: String = "",
         maker: String = "",
@@ -159,6 +201,11 @@ struct DisplayTable: Identifiable, Hashable, Sendable {
         shape: String = "",
         condition: String = "",
         weightGrams: Int? = nil,
+        workKind: DisplayTableWorkKind = .turntable,
+        capacityKilograms: Int? = nil,
+        heightAdjustable: Bool = false,
+        minHeightMillimetres: Int? = nil,
+        maxHeightMillimetres: Int? = nil,
         purchaseDate: Date? = nil,
         purchasePrice: Decimal? = nil,
         currentValue: Decimal? = nil,
@@ -183,6 +230,7 @@ struct DisplayTable: Identifiable, Hashable, Sendable {
         modifiedDate: Date = .now
     ) {
         self.id = id
+        self.role = role
         self.name = name
         self.tableType = tableType
         self.maker = maker
@@ -197,13 +245,18 @@ struct DisplayTable: Identifiable, Hashable, Sendable {
         self.shape = shape
         self.condition = condition
         self.weightGrams = weightGrams
+        self.workKind = workKind
+        self.capacityKilograms = capacityKilograms
+        self.heightAdjustable = heightAdjustable
+        self.minHeightMillimetres = minHeightMillimetres
+        self.maxHeightMillimetres = maxHeightMillimetres
         self.purchaseDate = purchaseDate
         self.purchasePrice = purchasePrice
         self.currentValue = currentValue
         self.purchaseSellerName = purchaseSellerName
         self.purchaseNotes = purchaseNotes
         self.status = status
-        self.linkedTreeID = linkedTreeID
+        self.linkedTreeID = role == .display ? linkedTreeID : nil
         self.saleDate = saleDate
         self.salePrice = salePrice
         self.saleBuyerName = saleBuyerName
@@ -224,9 +277,10 @@ struct DisplayTable: Identifiable, Hashable, Sendable {
 
 extension DisplayTable: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, name, tableType, maker, countryOrigin, madeYear
+        case id, role, name, tableType, maker, countryOrigin, madeYear
         case lengthMillimetres, widthMillimetres, heightMillimetres
         case color, woodSpecies, finish, shape, condition, weightGrams
+        case workKind, capacityKilograms, heightAdjustable, minHeightMillimetres, maxHeightMillimetres
         case purchaseDate, purchasePrice, currentValue, purchaseSellerName, purchaseNotes
         case status, linkedTreeID
         case saleDate, salePrice, saleBuyerName, saleNotes
@@ -238,6 +292,7 @@ extension DisplayTable: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
+        role = try c.decodeIfPresent(DisplayTableRole.self, forKey: .role) ?? .display
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         tableType = try c.decodeIfPresent(String.self, forKey: .tableType) ?? ""
         maker = try c.decodeIfPresent(String.self, forKey: .maker) ?? ""
@@ -252,13 +307,19 @@ extension DisplayTable: Codable {
         shape = try c.decodeIfPresent(String.self, forKey: .shape) ?? ""
         condition = try c.decodeIfPresent(String.self, forKey: .condition) ?? ""
         weightGrams = try c.decodeIfPresent(Int.self, forKey: .weightGrams)
+        workKind = try c.decodeIfPresent(DisplayTableWorkKind.self, forKey: .workKind) ?? .turntable
+        capacityKilograms = try c.decodeIfPresent(Int.self, forKey: .capacityKilograms)
+        heightAdjustable = try c.decodeIfPresent(Bool.self, forKey: .heightAdjustable) ?? false
+        minHeightMillimetres = try c.decodeIfPresent(Int.self, forKey: .minHeightMillimetres)
+        maxHeightMillimetres = try c.decodeIfPresent(Int.self, forKey: .maxHeightMillimetres)
         purchaseDate = try c.decodeIfPresent(Date.self, forKey: .purchaseDate)
         purchasePrice = try c.decodeIfPresent(Decimal.self, forKey: .purchasePrice)
         currentValue = try c.decodeIfPresent(Decimal.self, forKey: .currentValue)
         purchaseSellerName = try c.decodeIfPresent(String.self, forKey: .purchaseSellerName) ?? ""
         purchaseNotes = try c.decodeIfPresent(String.self, forKey: .purchaseNotes) ?? ""
         status = try c.decodeIfPresent(DisplayTableStatus.self, forKey: .status) ?? .available
-        linkedTreeID = try c.decodeIfPresent(UUID.self, forKey: .linkedTreeID)
+        let linked = try c.decodeIfPresent(UUID.self, forKey: .linkedTreeID)
+        linkedTreeID = role == .display ? linked : nil
         saleDate = try c.decodeIfPresent(Date.self, forKey: .saleDate)
         salePrice = try c.decodeIfPresent(Decimal.self, forKey: .salePrice)
         saleBuyerName = try c.decodeIfPresent(String.self, forKey: .saleBuyerName) ?? ""
@@ -279,6 +340,7 @@ extension DisplayTable: Codable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
+        try c.encode(role, forKey: .role)
         try c.encode(name, forKey: .name)
         try c.encode(tableType, forKey: .tableType)
         try c.encode(maker, forKey: .maker)
@@ -293,6 +355,11 @@ extension DisplayTable: Codable {
         try c.encode(shape, forKey: .shape)
         try c.encode(condition, forKey: .condition)
         try c.encodeIfPresent(weightGrams, forKey: .weightGrams)
+        try c.encode(workKind, forKey: .workKind)
+        try c.encodeIfPresent(capacityKilograms, forKey: .capacityKilograms)
+        try c.encode(heightAdjustable, forKey: .heightAdjustable)
+        try c.encodeIfPresent(minHeightMillimetres, forKey: .minHeightMillimetres)
+        try c.encodeIfPresent(maxHeightMillimetres, forKey: .maxHeightMillimetres)
         try c.encodeIfPresent(purchaseDate, forKey: .purchaseDate)
         try c.encodeIfPresent(purchasePrice, forKey: .purchasePrice)
         try c.encodeIfPresent(currentValue, forKey: .currentValue)

@@ -111,6 +111,33 @@ final class SeedBatchService {
     func attachRepository(_ repository: any SeedBatchRepository) {
         self.repository = repository
         reload()
+        _ = healMissingStratificationChecks()
+    }
+
+    /// Stratifying batches without a pending weekly check get one (due now) so Tasks / digests see them.
+    @discardableResult
+    func healMissingStratificationChecks() -> Int {
+        var healed = 0
+        for batch in batches where batch.stage == .stratifying {
+            let needsCheck = !hasPendingStratificationCheck(for: batch)
+            let needsComplete = batch.currentPhase?.targetEndAt != nil
+                && !hasPendingTreatmentComplete(for: batch)
+            guard needsCheck || needsComplete else { continue }
+            do {
+                var updated = batch
+                if needsCheck {
+                    updated = try scheduleCheckDueNow(for: updated)
+                }
+                if needsComplete {
+                    updated = try ensureTreatmentCompleteTask(for: updated)
+                }
+                _ = try commitUpdate(updated)
+                healed += 1
+            } catch {
+                continue
+            }
+        }
+        return healed
     }
 
     private func reload() {
@@ -386,6 +413,38 @@ final class SeedBatchService {
 
         batch.updatedAt = .now
         return try commitUpdate(batch)
+    }
+
+    /// Completes a seed Care Task from Tasks workspace without leaving Tasks.
+    /// Check tasks also log the check and schedule the next weekly one while stratifying.
+    func completeTaskFromTasksWorkspace(task: CareTask, batchID: UUID) throws {
+        guard var batch = repository.getBatch(id: batchID) else {
+            throw SeedBatchServiceError.notFound(batchID)
+        }
+        _ = try taskService.completeSeedBatchTask(task)
+
+        let title = task.title.lowercased()
+        let isStratificationCheck = title.hasPrefix("check ")
+            && !title.hasPrefix("check germination")
+
+        if isStratificationCheck {
+            batch.events.append(SeedBatchEvent(kind: .checkCompleted, notes: ""))
+            if batch.nextCheckTaskID == task.id {
+                batch.nextCheckTaskID = nil
+            }
+            if batch.stage == .stratifying {
+                batch = try scheduleNextCheck(for: batch)
+            }
+            batch.updatedAt = .now
+            _ = try commitUpdate(batch)
+            return
+        }
+
+        if batch.treatmentCompleteTaskID == task.id {
+            batch.treatmentCompleteTaskID = nil
+            batch.updatedAt = .now
+            _ = try commitUpdate(batch)
+        }
     }
 
     @discardableResult
@@ -764,6 +823,7 @@ final class SeedBatchService {
         defer {
             isApplyingCloudKit = false
             reload()
+            _ = healMissingStratificationChecks()
         }
         for id in deletedIDs where repository.getBatch(id: id) != nil {
             try? repository.deleteBatch(id: id)
@@ -859,15 +919,17 @@ final class SeedBatchService {
 
     private func scheduleNextCheck(for batch: SeedBatch) throws -> SeedBatch {
         var batch = batch
+        // Keep weekly mold/moisture checks for the whole Stratifying stage.
+        // Do not stop when treatment end date has passed — that date has its
+        // own “complete — prepare for sowing” task; checks continue until the
+        // batch leaves Stratifying (otherwise heal re-creates due-now tasks
+        // and Complete All looks like it failed).
         let workTypeID = try stratificationWorkTypeID()
         let due = Calendar.current.date(
             byAdding: .day,
             value: batch.checkIntervalDays,
             to: .now
         ) ?? .now
-        if let end = batch.currentPhase?.targetEndAt, due > end {
-            return batch
-        }
         let check = try taskService.createTask(
             title: "Check \(batch.botanicalName) seeds",
             workTypeID: workTypeID,
@@ -876,6 +938,64 @@ final class SeedBatchService {
             notes: batch.batchCode
         )
         batch.nextCheckTaskID = check.id
+        return batch
+    }
+
+    private func hasPendingStratificationCheck(for batch: SeedBatch) -> Bool {
+        if let id = batch.nextCheckTaskID,
+           taskService.tasks.contains(where: { $0.id == id && $0.status == .pending }) {
+            return true
+        }
+        return taskService.tasks.contains {
+            $0.status == .pending
+                && $0.seedBatchIDs.contains(batch.id)
+                && $0.title.lowercased().hasPrefix("check ")
+                && !$0.title.lowercased().hasPrefix("check germination")
+        }
+    }
+
+    private func hasPendingTreatmentComplete(for batch: SeedBatch) -> Bool {
+        if let id = batch.treatmentCompleteTaskID,
+           taskService.tasks.contains(where: { $0.id == id && $0.status == .pending }) {
+            return true
+        }
+        return taskService.tasks.contains {
+            $0.status == .pending
+                && $0.seedBatchIDs.contains(batch.id)
+                && $0.title.localizedCaseInsensitiveContains("complete")
+        }
+    }
+
+    /// Heal path — due now so missing checks show in Today / Overdue immediately.
+    private func scheduleCheckDueNow(for batch: SeedBatch) throws -> SeedBatch {
+        var batch = batch
+        let workTypeID = try stratificationWorkTypeID()
+        let phase = batch.currentPhase
+        let label = phase?.phaseType.title ?? "Stratification"
+        let check = try taskService.createTask(
+            title: "Check \(batch.botanicalName) seeds",
+            workTypeID: workTypeID,
+            seedBatchIDs: [batch.id],
+            dueDate: .now,
+            notes: "\(label) — moisture, mold, premature germination."
+        )
+        batch.nextCheckTaskID = check.id
+        return batch
+    }
+
+    private func ensureTreatmentCompleteTask(for batch: SeedBatch) throws -> SeedBatch {
+        var batch = batch
+        guard let end = batch.currentPhase?.targetEndAt else { return batch }
+        let workTypeID = try stratificationWorkTypeID()
+        let label = batch.currentPhase?.phaseType.title ?? "Stratification"
+        let complete = try taskService.createTask(
+            title: "\(label) complete — prepare for sowing",
+            workTypeID: workTypeID,
+            seedBatchIDs: [batch.id],
+            dueDate: end,
+            notes: batch.batchCode
+        )
+        batch.treatmentCompleteTaskID = complete.id
         return batch
     }
 

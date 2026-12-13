@@ -147,6 +147,7 @@ enum LibraryEmptyPersonalService {
         try save(LibraryCollectionsFile(), relativePath: LibraryPackageLayout.collectionsFileName)
         try save(LibraryPotsFile(), relativePath: LibraryPackageLayout.potsFileName)
         try save(LibraryDisplayTablesFile(), relativePath: LibraryPackageLayout.displayTablesFileName)
+        try save(LibraryGreenhousesFile(), relativePath: LibraryPackageLayout.greenhousesFileName)
         try save(LibraryYamadoriFile(), relativePath: LibraryPackageLayout.yamadoriFileName)
         try save(LibraryProjectsFile(), relativePath: LibraryPackageLayout.projectsFileName)
         try save(LibrarySeedBatchesFile(), relativePath: LibraryPackageLayout.seedBatchesFileName)

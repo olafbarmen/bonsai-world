@@ -36,7 +36,9 @@ struct MobileAssetImage: View {
         }
         .frame(width: side, height: height)
         .frame(maxWidth: style == .hero || style == .grid ? .infinity : nil)
-        .frame(maxHeight: style == .grid ? .infinity : nil)
+        .frame(maxHeight: style == .hero ? .infinity : nil)
+        // Grid tiles are always square — fill then clip (never grow past the cell).
+        .aspectRatio(style == .grid ? 1 : nil, contentMode: .fill)
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay {
@@ -44,11 +46,14 @@ struct MobileAssetImage: View {
                 .strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
         }
         .accessibilityLabel(uiImage == nil ? "No photo" : "Photo")
-        .task(id: "\(imageID.uuidString)-\(styleKey)") {
+        .task(id: "\(imageID.uuidString)-\(styleKey)-\(library.presentationRevision)") {
             await prepareAndLoad()
         }
         .onChange(of: library.imageRevision) {
             guard uiImage == nil else { return }
+            Task { await loadImage() }
+        }
+        .onChange(of: library.presentationRevision) {
             Task { await loadImage() }
         }
         .onReceive(NotificationCenter.default.publisher(for: DemoLibrary.missingImageRetry)) { _ in
@@ -97,6 +102,7 @@ struct MobileAssetImage: View {
         let plan = library.imageDisplayCandidates(for: id, preferredMaxPixel: pixel)
         let root = plan?.root
         let paths = plan?.paths ?? []
+        let recipe = library.displayPresentationMetadata(for: id)
         var image: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             MobileImageThumbnail.image(
                 imageID: id,
@@ -109,6 +115,33 @@ struct MobileAssetImage: View {
             image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 MobileImageThumbnail.imageFromJPEGData(data, imageID: id, maxPixel: pixel)
             }.value
+        }
+        if var presented = image, let recipe, !MobileImagePresentationCropping.isFullFrame(recipe.cropNormalizedRect.cgRect)
+            || recipe.rotationDegrees != 0
+            || recipe.isMirroredHorizontally
+            || abs(recipe.straightenDegrees) > 0.01 {
+            // Prefer applying recipe to fuller bytes when available.
+            if let data = library.jpegData(for: id), !data.isEmpty {
+                presented = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                    MobileImagePresentationCropping.displayImage(
+                        from: data,
+                        normalizedCrop: recipe.cropNormalizedRect.cgRect,
+                        rotationDegrees: recipe.rotationDegrees,
+                        isMirroredHorizontally: recipe.isMirroredHorizontally,
+                        straightenDegrees: recipe.straightenDegrees,
+                        maxPixelSize: Int(pixel)
+                    )
+                }.value ?? presented
+            } else {
+                presented = MobileImagePresentationCropping.croppedImage(
+                    from: presented,
+                    normalizedCrop: recipe.cropNormalizedRect.cgRect,
+                    rotationDegrees: recipe.rotationDegrees,
+                    isMirroredHorizontally: recipe.isMirroredHorizontally,
+                    straightenDegrees: recipe.straightenDegrees
+                )
+            }
+            image = presented
         }
         if let image {
             uiImage = image

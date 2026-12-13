@@ -162,6 +162,15 @@ enum MobileImageThumbnail {
         cache.removeAllObjects()
     }
 
+    /// Drop cached thumbs for image IDs after a presentation crop changes.
+    static func clearCache(for imageIDs: [UUID]) {
+        let ids = Set(imageIDs.map(\.uuidString))
+        // NSCache has no key enumeration — clear all when any crop changes (lists are small).
+        if !ids.isEmpty {
+            cache.removeAllObjects()
+        }
+    }
+
     private static func idKey(imageID: UUID, maxPixel: CGFloat) -> NSString {
         "id:\(imageID.uuidString)#\(Int(maxPixel))" as NSString
     }

@@ -6,6 +6,7 @@
 import Foundation
 
 struct NewDisplayTableDraft: Hashable, Sendable {
+    var role: DisplayTableRole = .display
     var name: String = ""
     var tableType: String = ""
     var maker: String = ""
@@ -20,8 +21,14 @@ struct NewDisplayTableDraft: Hashable, Sendable {
     var shape: String = ""
     var condition: String = ""
     var weightGrams: Int?
+    var workKind: DisplayTableWorkKind = .turntable
+    var capacityKilograms: Int?
+    var heightAdjustable: Bool = false
+    var minHeightMillimetres: Int?
+    var maxHeightMillimetres: Int?
     var purchaseDate: Date?
     var purchasePrice: Decimal?
+    var currentValue: Decimal?
     var purchaseSellerName: String = ""
     var purchaseNotes: String = ""
     var notes: String = ""

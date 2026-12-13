@@ -81,7 +81,8 @@ extension SoilComponent: ReferenceNamedItem {}
 extension SoilMix: ReferenceNamedItem {}
 extension FertilizerType: ReferenceNamedItem {}
 extension InventoryPot: ReferenceNamedItem {}
-extension Tool: ReferenceNamedItem {}
+extension ToolGroup: ReferenceNamedItem {}
+extension ToolBrand: ReferenceNamedItem {}
 extension Wire: ReferenceNamedItem {}
 extension Chemical: ReferenceNamedItem {}
 extension Consumable: ReferenceNamedItem {}

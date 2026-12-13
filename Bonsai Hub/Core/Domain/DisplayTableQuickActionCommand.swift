@@ -30,6 +30,7 @@ enum DisplayTableServiceError: Error, LocalizedError, Sendable {
     case identityLocked
     case notAvailable
     case treeNotFound
+    case workTableCannotLinkTree
 
     var errorDescription: String? {
         switch self {
@@ -39,6 +40,8 @@ enum DisplayTableServiceError: Error, LocalizedError, Sendable {
             return "That table is not Available and cannot be assigned to a tree."
         case .treeNotFound:
             return "That tree could not be found."
+        case .workTableCannotLinkTree:
+            return "Work tables cannot be linked to a tree. Use a Display table."
         }
     }
 }

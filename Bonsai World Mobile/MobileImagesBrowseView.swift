@@ -18,6 +18,7 @@ struct MobileImagesBrowseView: View {
     @State private var viewerPages: [MobilePhotoPage] = []
     @State private var viewerStartIndex = 0
     @State private var isViewerPresented = false
+    @State private var cropImageID: UUID?
     @State private var primaryOnly = false
     @State private var clearedTreeFocus = false
 
@@ -43,9 +44,11 @@ struct MobileImagesBrowseView: View {
         return list
     }
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 104, maximum: 160), spacing: FaloSpacing.small)
-    ]
+    /// Fixed three equal columns — square previews, no overlapping tiles.
+    private let columns = Array(
+        repeating: GridItem(.flexible(), spacing: FaloSpacing.small),
+        count: 3
+    )
 
     var body: some View {
         Group {
@@ -72,15 +75,15 @@ struct MobileImagesBrowseView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: FaloSpacing.small) {
-                    MobileContextualHelpButton(
-                        title: "Images",
-                        message: "Photos from trees, seeds, and finds. Primary marks a tree’s main photo. Open a photo to view it large."
-                    )
-                    Toggle("Primary Images", isOn: $primaryOnly)
-                        .toggleStyle(.button)
-                        .accessibilityLabel("Primary Images")
-                }
+                MobileContextualHelpButton(
+                    title: "Images",
+                    message: "Photos from trees, seeds, and finds. Primary marks a tree’s main photo. Open a photo to view it large."
+                )
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Toggle("Primary Images", isOn: $primaryOnly)
+                    .toggleStyle(.button)
+                    .accessibilityLabel("Primary Images")
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -104,6 +107,16 @@ struct MobileImagesBrowseView: View {
         .fullScreenCover(isPresented: $isViewerPresented) {
             MobilePhotoViewer(pages: viewerPages, startIndex: viewerStartIndex)
         }
+        .fullScreenCover(item: Binding(
+            get: { cropImageID.map { CropRoute(id: $0) } },
+            set: { cropImageID = $0?.id }
+        )) { route in
+            MobileCropWorkspaceView(imageID: route.id)
+        }
+    }
+
+    private struct CropRoute: Identifiable {
+        let id: UUID
     }
 
     private var emptyDescription: String {
@@ -125,7 +138,6 @@ struct MobileImagesBrowseView: View {
             VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
                 ZStack(alignment: .bottomLeading) {
                     MobileAssetImage(imageID: asset.id, style: .grid)
-                        .aspectRatio(1, contentMode: .fit)
                     if isPrimary {
                         Text("Primary")
                             .font(FaloTypography.caption.weight(.medium))
@@ -137,6 +149,9 @@ struct MobileImagesBrowseView: View {
                             .padding(FaloSpacing.xSmall)
                     }
                 }
+                .frame(maxWidth: .infinity)
+                .aspectRatio(1, contentMode: .fit)
+                .clipped()
                 Text(asset.photoName)
                     .font(FaloTypography.caption)
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
@@ -153,6 +168,9 @@ struct MobileImagesBrowseView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            Button("Crop") {
+                cropImageID = asset.id
+            }
             if let tree {
                 Button("Open Tree") {
                     openMobileTree(tree.id)

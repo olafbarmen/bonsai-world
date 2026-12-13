@@ -12,6 +12,7 @@ struct GardenDetailView: View {
     @Environment(AppState.self) private var appState
     @Environment(UserProfileStore.self) private var profile
     @Environment(ReferenceDataService.self) private var referenceData
+    @Environment(GreenhouseService.self) private var greenhouseService
 
     @State private var editorGarden: Garden?
     @State private var mapStyle: LocationMapStyle = .standard
@@ -31,6 +32,11 @@ struct GardenDetailView: View {
         return referenceData.locations
             .filter { $0.gardenID == garden.id }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private var greenhousesHere: [Greenhouse] {
+        guard let garden else { return [] }
+        return greenhouseService.greenhouses(inGarden: garden.id)
     }
 
     var body: some View {
@@ -126,6 +132,38 @@ struct GardenDetailView: View {
                                             Text(location.name)
                                                 .font(FaloCardTypography.fieldValue)
                                             Text(location.geographicPosition == nil ? "No pin" : "Pinned")
+                                                .font(FaloTypography.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "chevron.right")
+                                            .font(FaloTypography.caption)
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, FaloSpacing.xSmall)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    DetailCard(title: "Greenhouses") {
+                        if greenhousesHere.isEmpty {
+                            Text("No Greenhouses in this Garden yet.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(greenhousesHere) { greenhouse in
+                                Button {
+                                    appState.selectedGreenhouseID = greenhouse.id
+                                    appState.selectSection(.locationsGreenhouses)
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(greenhouse.name)
+                                                .font(FaloCardTypography.fieldValue)
+                                            Text(greenhouse.form.title)
                                                 .font(FaloTypography.caption)
                                                 .foregroundStyle(.secondary)
                                         }

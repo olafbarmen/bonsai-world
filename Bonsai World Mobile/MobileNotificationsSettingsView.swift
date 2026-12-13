@@ -19,6 +19,7 @@ struct MobileNotificationsSettingsView: View {
     @State private var springCare = MobileNotificationPreferences.delivery(for: .springCare)
     @State private var greenhouseCheck = MobileNotificationPreferences.delivery(for: .greenhouseCheck)
     @State private var fertilizerBags = MobileNotificationPreferences.delivery(for: .fertilizerBags)
+    @State private var seasonalAlerts = MobileNotificationPreferences.delivery(for: .seasonalAlerts)
     @State private var workTypeModes: [UUID: NotificationDeliveryMode] = {
         Dictionary(
             uniqueKeysWithValues: MobileNotificationPreferences.workTypesForSettings.map {
@@ -100,6 +101,18 @@ struct MobileNotificationsSettingsView: View {
                 sectionTitle("Weather")
             } footer: {
                 Text("Heat, frost, heavy rain, and strong wind. iPhone and app: morning note at 07:15, and a heads-up when risks change — including when the app is closed, when iOS allows a background refresh.")
+                    .font(FaloTypography.caption)
+            }
+
+            Section {
+                deliveryPicker("Seasonal alerts", selection: $seasonalAlerts) { mode in
+                    MobileNotificationPreferences.setDelivery(mode, for: .seasonalAlerts)
+                    library.refreshCareNotifications()
+                }
+            } header: {
+                sectionTitle("Seasonal")
+            } footer: {
+                Text("Species and Care Calendar tips on Home → Alerts. iPhone and app: morning note at 07:15 when something is active. Turn individual rows on or off under Preferences → Seasonal alerts.")
                     .font(FaloTypography.caption)
             }
 

@@ -43,6 +43,8 @@ enum MobileLibraryPackageLayout {
     static let workFileName = "Database/Work.json"
     static let collectionsFileName = "Database/Collections.json"
     static let locationsFileName = "Database/Locations.json"
+    /// Same path as Mac `LibraryPackageLayout.greenhousesFileName`.
+    static let greenhousesFileName = "Database/Greenhouses.json"
     static let gardensFileName = "Database/Gardens.json"
     static let tasksFileName = "Database/Tasks.json"
     /// Same path as Mac `LibraryPackageLayout.schedulesFileName`.
@@ -60,6 +62,8 @@ enum MobileLibraryPackageLayout {
     static let economyLedgerFileName = "Database/EconomyLedger.json"
     /// Same path as Mac `LibraryPackageLayout.potsFileName`.
     static let potsFileName = "Database/Pots.json"
+    /// Same path as Mac `LibraryPackageLayout.seasonalAlertsFileName`.
+    static let seasonalAlertsFileName = "Database/SeasonalAlerts.json"
     /// Same path as Mac `LibraryPackageLayout.displayTablesFileName`.
     static let displayTablesFileName = "Database/DisplayTables.json"
     /// Same path as Mac `LibraryPackageLayout.nurseryPropagationProjectsFileName`.
@@ -153,6 +157,15 @@ private struct MobileLibraryCollectionsFile: Codable {
 /// Envelope for `Database/Locations.json` — same JSON shape as Mac `LibraryLocationsFile`.
 private struct MobileLibraryLocationsFile: Codable {
     var locations: [Location]
+}
+
+/// Envelope for `Database/Greenhouses.json` — same JSON shape as Mac `LibraryGreenhousesFile`.
+private struct MobileLibraryGreenhousesFile: Codable {
+    var greenhouses: [Greenhouse]
+
+    init(greenhouses: [Greenhouse] = []) {
+        self.greenhouses = greenhouses
+    }
 }
 
 /// Envelope for `Database/Gardens.json` — same JSON shape as Mac `LibraryGardensFile`.
@@ -552,6 +565,28 @@ struct MobileLibraryStore {
     }
 
     /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
+    func loadGreenhouses() throws -> [Greenhouse]? {
+        guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.greenhousesFileName) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(MobileLibraryGreenhousesFile.self, from: data).greenhouses
+    }
+
+    func saveGreenhouses(_ greenhouses: [Greenhouse]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try saveJSON(
+            MobileLibraryGreenhousesFile(greenhouses: greenhouses),
+            encoder: encoder,
+            name: "greenhouses",
+            relativePath: MobileLibraryPackageLayout.greenhousesFileName
+        )
+    }
+
+    /// `nil` when the file is missing. Throws when the file exists but cannot be decoded.
     func loadGardens() throws -> [Garden]? {
         guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.gardensFileName) else {
             return nil
@@ -779,6 +814,25 @@ struct MobileLibraryStore {
             encoder: encoder,
             name: "economy ledger",
             relativePath: MobileLibraryPackageLayout.economyLedgerFileName
+        )
+    }
+
+    /// `nil` when the file is missing.
+    func loadSeasonalAlerts() throws -> SeasonalAlertsFile? {
+        guard let data = try loadPackageFile(
+            relativePath: MobileLibraryPackageLayout.seasonalAlertsFileName
+        ) else { return nil }
+        return try JSONDecoder().decode(SeasonalAlertsFile.self, from: data)
+    }
+
+    func saveSeasonalAlerts(_ file: SeasonalAlertsFile) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try saveJSON(
+            file,
+            encoder: encoder,
+            name: "seasonal alerts",
+            relativePath: MobileLibraryPackageLayout.seasonalAlertsFileName
         )
     }
 
@@ -1112,6 +1166,28 @@ struct MobileLibraryStore {
             return nil
         }
         return try? Data(contentsOf: url)
+    }
+
+    /// `nil` when Presentations.json is missing. Throws when present but unreadable.
+    func loadImagePresentations() throws -> [ImagePresentationMetadata]? {
+        guard let data = try loadPackageFile(relativePath: MobileLibraryPackageLayout.imagesPresentationsFileName) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode([ImagePresentationMetadata].self, from: data)
+    }
+
+    func saveImagePresentations(_ presentations: [ImagePresentationMetadata]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try saveJSON(
+            presentations,
+            encoder: encoder,
+            name: "presentations",
+            relativePath: MobileLibraryPackageLayout.imagesPresentationsFileName
+        )
     }
 
     func loadImageData(relativePath: String) throws -> Data? {

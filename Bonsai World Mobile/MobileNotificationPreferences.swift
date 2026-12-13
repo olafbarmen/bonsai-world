@@ -41,6 +41,7 @@ enum MobileNotificationElement: String, CaseIterable, Identifiable, Sendable {
     case springCare
     case greenhouseCheck
     case fertilizerBags
+    case seasonalAlerts
 
     var id: String { rawValue }
 
@@ -53,6 +54,7 @@ enum MobileNotificationElement: String, CaseIterable, Identifiable, Sendable {
         case .springCare: "Spring Care"
         case .greenhouseCheck: "Greenhouse check"
         case .fertilizerBags: "Fertilizer bags"
+        case .seasonalAlerts: "Seasonal alerts"
         }
     }
 

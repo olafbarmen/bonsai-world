@@ -31,6 +31,8 @@ enum DashboardCardID: String, CaseIterable, Identifiable, Hashable, Codable, Sen
     case recentWork
     /// Trees with at least one filled Shaping field.
     case shapingInProgress
+    /// Telldus Live sensors by Location (optional add-on).
+    case gardenSensors
 
     var id: Self { self }
 
@@ -51,6 +53,7 @@ enum DashboardCardID: String, CaseIterable, Identifiable, Hashable, Codable, Sen
         case .knowledge: "Knowledge"
         case .recentWork: "Recent activity"
         case .shapingInProgress: "Trees in Progress"
+        case .gardenSensors: "Garden sensors"
         }
     }
 
@@ -71,6 +74,7 @@ enum DashboardCardID: String, CaseIterable, Identifiable, Hashable, Codable, Sen
         case .knowledge: "book"
         case .recentWork: "clock.arrow.circlepath"
         case .shapingInProgress: "pencil.and.outline"
+        case .gardenSensors: "thermometer.medium"
         }
     }
 
@@ -92,6 +96,7 @@ enum DashboardCardID: String, CaseIterable, Identifiable, Hashable, Codable, Sen
         case .knowledge: "Opens Knowledge"
         case .recentWork: "Opens Tree"
         case .shapingInProgress: "Opens Shaping"
+        case .gardenSensors: "Opens API Add-on"
         }
     }
 }

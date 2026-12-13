@@ -39,3 +39,17 @@ enum CropWorkspaceExperienceLevel: Sendable {
         self == .expert
     }
 }
+
+extension CropAspectRatioMode {
+    /// Options shown in the Mac Crop Workspace aspect picker for the experience level.
+    static func menuOptions(for level: CropWorkspaceExperienceLevel) -> [CropAspectRatioMode] {
+        switch level {
+        case .novice:
+            return [.original]
+        case .experienced:
+            return [.original, .square, .landscape, .portrait, .custom]
+        case .expert:
+            return selectableMenuOptions
+        }
+    }
+}

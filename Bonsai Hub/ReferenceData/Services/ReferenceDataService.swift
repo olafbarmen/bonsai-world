@@ -167,8 +167,21 @@ final class ReferenceDataService {
         activeSorted(previewData.inventoryPots)
     }
 
+    var toolGroups: [ToolGroup] {
+        activeSorted(previewData.toolGroups)
+    }
+
     var tools: [Tool] {
-        activeSorted(previewData.tools)
+        activeSorted(
+            previewData.tools,
+            name: \.name,
+            sortOrder: \.sortOrder,
+            isActive: \.isActive
+        )
+    }
+
+    var toolBrands: [ToolBrand] {
+        activeSorted(previewData.toolBrands)
     }
 
     var wire: [Wire] {
@@ -213,7 +226,9 @@ final class ReferenceDataService {
     func fertilizerType(id: UUID) -> FertilizerType? { previewData.fertilizerTypes.first { $0.id == id } }
 
     func inventoryPot(id: UUID) -> InventoryPot? { previewData.inventoryPots.first { $0.id == id } }
+    func toolGroup(id: UUID) -> ToolGroup? { previewData.toolGroups.first { $0.id == id } }
     func tool(id: UUID) -> Tool? { previewData.tools.first { $0.id == id } }
+    func toolBrand(id: UUID) -> ToolBrand? { previewData.toolBrands.first { $0.id == id } }
     func wire(id: UUID) -> Wire? { previewData.wire.first { $0.id == id } }
     func chemical(id: UUID) -> Chemical? { previewData.chemicals.first { $0.id == id } }
     func consumable(id: UUID) -> Consumable? { previewData.consumables.first { $0.id == id } }

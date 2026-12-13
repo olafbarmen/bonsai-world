@@ -125,6 +125,10 @@ private struct DashboardAdaptiveContent: View {
                 LibraryDashboardCard(fillsRowHeight: true)
                     .frame(minWidth: columnWidth, maxWidth: columnWidth, maxHeight: .infinity, alignment: .topLeading)
             }
+            if GardenSensorDashboard.showsCard {
+                GardenSensorsDashboardCard(fillsRowHeight: false)
+                    .frame(width: contentWidth, alignment: .topLeading)
+            }
             ShapingInProgressDashboardCard(fillsRowHeight: false)
                 .frame(width: contentWidth, alignment: .topLeading)
             RecentActivityDashboardCard(fillsRowHeight: false)

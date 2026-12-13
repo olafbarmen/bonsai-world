@@ -43,7 +43,7 @@ struct CarePageIntro: View {
                 VStack(alignment: .leading, spacing: FaloSpacing.medium) {
                     HStack(alignment: .top, spacing: FaloSpacing.medium) {
                         Text(helpBody)
-                            .font(FaloTypography.caption)
+                            .font(FaloTypography.body)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
 

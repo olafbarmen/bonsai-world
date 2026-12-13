@@ -210,6 +210,9 @@ struct YamadoriWorkspaceView: View {
                     Text("Yamadori")
                         .font(FaloTypography.greeting)
                         .foregroundStyle(BonsaiWorldColors.textPrimary)
+                    #if os(macOS)
+                    BonsAIHelperButton(pageTitle: "Yamadori")
+                    #endif
                     ContextualHelpButton(
                         title: "Yamadori",
                         message: "Trips and finds. Open a trip for its finds, or a find for the tree material. Context Tools starts New Yamadori and Collect."

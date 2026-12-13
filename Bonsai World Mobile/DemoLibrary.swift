@@ -49,6 +49,8 @@ final class DemoLibrary: @unchecked Sendable {
     private(set) var workRecords: [WorkRecord]
     private(set) var collections: [Collection]
     private(set) var locations: [Location]
+    /// Greenhouses / cold frames / tunnels — 1:1 with a Location (`Database/Greenhouses.json`).
+    private(set) var greenhouses: [Greenhouse]
     private(set) var gardens: [Garden]
     private(set) var careTasks: [CareTask]
     private(set) var careSchedules: [CareSchedule]
@@ -81,6 +83,10 @@ final class DemoLibrary: @unchecked Sendable {
     private(set) var imageAssets: [UUID: ImageAsset]
     /// Original JPEG bytes keyed by ImageAsset.id (memory cache of on-disk originals).
     private(set) var imageJPEGData: [UUID: Data]
+    /// Non-destructive presentation recipes (`Images/Presentations.json`). Key = imageID + contextID.
+    @ObservationIgnored private var presentationRecipes: [String: ImagePresentationMetadata] = [:]
+    /// Bumps when a crop recipe is saved or reset so thumbs reload.
+    private(set) var presentationRevision = 0
     @ObservationIgnored private var jpegOrder: [UUID] = []
     /// Must not be observed — mutating during image layout would re-enter SwiftUI forever.
     @ObservationIgnored private var pendingImagePaths: Set<String> = []
@@ -120,6 +126,8 @@ final class DemoLibrary: @unchecked Sendable {
     @ObservationIgnored var cloudSyncApplier: MobileLibraryCloudSyncApplier?
     @ObservationIgnored private var cloudSyncEngine: LibraryCloudSyncEngine?
     @ObservationIgnored private var isApplyingCloudKit = false
+    /// Tree IDs mutated since the last persist — enqueue only these (not the full catalog).
+    @ObservationIgnored private var pendingCloudKitTreeIDs: Set<UUID> = []
 
     struct PendingCatalogAdoption: Equatable {
         var incomingTrees: [Tree]
@@ -168,6 +176,7 @@ final class DemoLibrary: @unchecked Sendable {
         self.workRecords = []
         self.collections = []
         self.locations = []
+        self.greenhouses = []
         self.gardens = []
         self.careTasks = []
         self.careSchedules = []
@@ -192,6 +201,7 @@ final class DemoLibrary: @unchecked Sendable {
         self.growerEmail = ""
         self.imageAssets = [:]
         self.imageJPEGData = [:]
+        attachSeasonalAlertsPackage(store)
         loadOrSeed()
         // scenePhase.onChange does not fire for the initial .active — request a Trees download on launch.
         if store.isICloudDrive {
@@ -309,6 +319,23 @@ final class DemoLibrary: @unchecked Sendable {
     }
 
     // MARK: - CloudKit Garden + Location sync
+
+    func enqueueTreeCloudKitIfNeeded(id: UUID, deleted: Bool = false) {
+        guard !isApplyingCloudKit else { return }
+        Task { @MainActor [weak self] in
+            if deleted {
+                self?.cloudSyncApplier?.noteLocalTreeDeleted(id: id)
+            } else {
+                self?.cloudSyncApplier?.noteLocalTreeSaved(id: id)
+            }
+        }
+    }
+
+    /// Marks a tree for a single-record CloudKit push on the next successful persist.
+    private func markTreeDirtyForCloudKit(_ id: UUID) {
+        guard !isApplyingCloudKit else { return }
+        pendingCloudKitTreeIDs.insert(id)
+    }
 
     func enqueueGardenCloudKitIfNeeded(id: UUID, deleted: Bool) {
         guard !isApplyingCloudKit else { return }
@@ -1559,6 +1586,7 @@ final class DemoLibrary: @unchecked Sendable {
         self.trees = trees
         self.collections = []
         self.locations = CanonicalLocationID.seedLocations
+        self.greenhouses = []
         self.gardens = Garden.seedCatalog
         self.careTasks = DemoLibrary.sampleTasks(for: trees)
         self.careSchedules = []
@@ -1945,6 +1973,227 @@ final class DemoLibrary: @unchecked Sendable {
         enqueueLocationCloudKitIfNeeded(id: id, deleted: false)
     }
 
+    var orderedGreenhouses: [Greenhouse] {
+        greenhouses
+            .filter(\.isActive)
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func greenhouse(id: UUID) -> Greenhouse? {
+        greenhouses.first { $0.id == id }
+    }
+
+    func greenhouse(locationID: UUID) -> Greenhouse? {
+        greenhouses.first { $0.locationID == locationID }
+    }
+
+    func greenhouses(inGarden gardenID: UUID) -> [Greenhouse] {
+        orderedGreenhouses.filter { $0.gardenID == gardenID }
+    }
+
+    /// Creates Greenhouse rows for existing Greenhouse / Cold Frame / Polytunnel Locations
+    /// that are not yet linked (e.g. “Drivhus”, “Kaldbenk”).
+    @discardableResult
+    func adoptExistingGreenhouseLocationsIfNeeded() -> Int {
+        let linked = Set(greenhouses.map(\.locationID))
+        let candidates = locations.filter { location in
+            guard !linked.contains(location.id) else { return false }
+            let typeName = CanonicalLocationID.locationTypeName(for: location.locationTypeID)
+            return Self.isGreenhouseLocationCandidate(location, typeName: typeName)
+        }
+        guard !candidates.isEmpty else { return 0 }
+
+        var created = 0
+        let now = Date.now
+        for location in candidates {
+            let typeName = CanonicalLocationID.locationTypeName(for: location.locationTypeID)
+            let form = Self.inferredGreenhouseForm(for: location, typeName: typeName)
+            let greenhouse = Greenhouse(
+                locationID: location.id,
+                gardenID: location.gardenID,
+                name: location.name,
+                form: form,
+                hasHeating: form == .heatTent,
+                needsSnowCheck: form == .freestanding || form == .wallMounted,
+                needsWashAfterWinter: true,
+                notes: location.notes,
+                isActive: location.isActive,
+                createdDate: now,
+                modifiedDate: now
+            )
+            if greenhouses.contains(where: { $0.locationID == greenhouse.locationID }) {
+                continue
+            }
+            greenhouses.append(greenhouse)
+            created += 1
+        }
+        if created > 0 {
+            persistAll()
+        }
+        return created
+    }
+
+    @discardableResult
+    func addGreenhouse(from draft: NewGreenhouseDraft) throws -> Greenhouse {
+        let trimmed = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw MobileGreenhouseError.missingName }
+        guard let gardenID = draft.gardenID else { throw MobileGreenhouseError.missingGarden }
+        guard let locationTypeID = greenhouseLocationTypeID(named: draft.form.locationTypeName) else {
+            throw MobileGreenhouseError.missingLocationType
+        }
+
+        var environment = LocationEnvironmentProfile.unset
+        environment.setting = draft.form.environmentSetting
+        let nextOrder = (locations.map(\.sortOrder).max() ?? 0) + 1
+        let location = Location(
+            name: trimmed,
+            gardenID: gardenID,
+            locationTypeID: locationTypeID,
+            sortOrder: nextOrder,
+            isSystemSeed: false,
+            environment: environment
+        )
+        locations.append(location)
+        enqueueLocationCloudKitIfNeeded(id: location.id, deleted: false)
+
+        let now = Date.now
+        let greenhouse = Greenhouse(
+            locationID: location.id,
+            gardenID: gardenID,
+            name: trimmed,
+            form: draft.form,
+            frameMaterial: draft.frameMaterial,
+            glazing: draft.glazing,
+            glazingThicknessMillimetres: draft.glazingThicknessMillimetres,
+            constructionNotes: draft.constructionNotes.trimmingCharacters(in: .whitespacesAndNewlines),
+            hasAutoWatering: draft.hasAutoWatering,
+            autoWateringNotes: draft.autoWateringNotes.trimmingCharacters(in: .whitespacesAndNewlines),
+            hasPower: draft.hasPower,
+            hasLighting: draft.hasLighting,
+            hasHeating: draft.hasHeating || draft.form == .heatTent,
+            needsSnowCheck: draft.needsSnowCheck,
+            needsWashAfterWinter: draft.needsWashAfterWinter,
+            temperatureCheckNotes: draft.temperatureCheckNotes.trimmingCharacters(in: .whitespacesAndNewlines),
+            origin: draft.origin,
+            cost: draft.cost,
+            brand: draft.brand.trimmingCharacters(in: .whitespacesAndNewlines),
+            supplierName: draft.supplierName.trimmingCharacters(in: .whitespacesAndNewlines),
+            supplierContact: draft.supplierContact.trimmingCharacters(in: .whitespacesAndNewlines),
+            notes: draft.notes.trimmingCharacters(in: .whitespacesAndNewlines),
+            createdDate: now,
+            modifiedDate: now
+        )
+        greenhouses.append(greenhouse)
+        persistAll()
+        return greenhouse
+    }
+
+    func updateGreenhouse(_ greenhouse: Greenhouse) throws {
+        guard let index = greenhouses.firstIndex(where: { $0.id == greenhouse.id }) else {
+            throw MobileGreenhouseError.notFound
+        }
+        var updated = greenhouse
+        updated.name = greenhouse.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.modifiedDate = .now
+        guard !updated.name.isEmpty else { throw MobileGreenhouseError.missingName }
+
+        syncGreenhouseLinkedLocation(from: updated)
+        greenhouses[index] = updated
+        persistAll()
+    }
+
+    func markGreenhouseSnowChecked(id: UUID, date: Date = .now) throws {
+        guard var item = greenhouse(id: id) else { throw MobileGreenhouseError.notFound }
+        item.lastSnowCheckDate = date
+        item.modifiedDate = .now
+        try updateGreenhouse(item)
+    }
+
+    func markGreenhouseWashed(id: UUID, year: Int = Calendar.current.component(.year, from: .now)) throws {
+        guard var item = greenhouse(id: id) else { throw MobileGreenhouseError.notFound }
+        item.lastWashYear = year
+        item.modifiedDate = .now
+        try updateGreenhouse(item)
+    }
+
+    func markGreenhouseSpringCheckDone(id: UUID, year: Int = Calendar.current.component(.year, from: .now)) throws {
+        guard let item = greenhouse(id: id) else { throw MobileGreenhouseError.notFound }
+        setGreenhouseSpringCheckYear(id: item.locationID, year: year)
+    }
+
+    func deleteGreenhouse(id: UUID, deleteLinkedLocation: Bool = true) throws {
+        guard let item = greenhouse(id: id) else { throw MobileGreenhouseError.notFound }
+        if !trees(at: item.locationID).isEmpty {
+            throw MobileGreenhouseError.treesStillPresent
+        }
+        greenhouses.removeAll { $0.id == id }
+        if deleteLinkedLocation {
+            deleteLocation(id: item.locationID)
+        } else {
+            persistAll()
+        }
+    }
+
+    private func syncGreenhouseLinkedLocation(from greenhouse: Greenhouse) {
+        guard let index = locations.firstIndex(where: { $0.id == greenhouse.locationID }) else { return }
+        locations[index].name = greenhouse.name
+        locations[index].gardenID = greenhouse.gardenID
+        locations[index].isActive = greenhouse.isActive
+        locations[index].environment.setting = greenhouse.form.environmentSetting
+        if let typeID = greenhouseLocationTypeID(named: greenhouse.form.locationTypeName) {
+            locations[index].locationTypeID = typeID
+        }
+        locations[index].modifiedDate = .now
+        enqueueLocationCloudKitIfNeeded(id: greenhouse.locationID, deleted: false)
+    }
+
+    private func greenhouseLocationTypeID(named name: String) -> UUID? {
+        CanonicalLocationID.locationTypeCatalog
+            .first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }?
+            .id
+    }
+
+    private static func isGreenhouseLocationCandidate(_ location: Location, typeName: String?) -> Bool {
+        if let setting = location.environment.setting, setting.needsGreenhouseSpringCheck {
+            return true
+        }
+        let type = (typeName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if type == "greenhouse" || type == "cold frame" || type == "polytunnel" {
+            return true
+        }
+        let name = location.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let markers = ["drivhus", "kaldbenk", "polytunnel", "veksthus", "varmetelt", "tunnel"]
+        return markers.contains { name.contains($0) }
+    }
+
+    private static func inferredGreenhouseForm(for location: Location, typeName: String?) -> GreenhouseForm {
+        let name = location.name.lowercased()
+        if name.contains("kaldbenk") || name.contains("cold frame") {
+            return .coldFrame
+        }
+        if name.contains("varmetelt") || name.contains("heat tent") || name.contains("telt") {
+            return .heatTent
+        }
+        if name.contains("vegg") || name.contains("wall") {
+            return .wallMounted
+        }
+        if name.contains("polytunnel") {
+            return .polytunnel
+        }
+        if name.contains("tunnel") {
+            return .tunnel
+        }
+        switch location.environment.setting {
+        case .coldGreenhouse: return .coldFrame
+        case .polytunnel: return .polytunnel
+        case .greenhouse, .indoor, .outdoor, .none: break
+        }
+        let type = (typeName ?? "").lowercased()
+        if type == "cold frame" { return .coldFrame }
+        if type == "polytunnel" { return .polytunnel }
+        return .freestanding
+    }
+
     func trees(at locationID: UUID) -> [Tree] {
         trees
             .filter { $0.locationID == locationID }
@@ -2007,6 +2256,74 @@ final class DemoLibrary: @unchecked Sendable {
             }
         }
         return nil
+    }
+
+    // MARK: - Presentation crop (Images/Presentations.json)
+
+    private static func presentationKey(imageID: UUID, contextID: String?) -> String {
+        "\(imageID.uuidString):\(contextID ?? "")"
+    }
+
+    func exactPresentationMetadata(
+        for imageID: UUID,
+        context: ImagePresentationContext?
+    ) -> ImagePresentationMetadata? {
+        presentationRecipes[Self.presentationKey(imageID: imageID, contextID: context?.rawValue)]
+    }
+
+    func legacyPresentationMetadata(for imageID: UUID) -> ImagePresentationMetadata? {
+        presentationRecipes[Self.presentationKey(imageID: imageID, contextID: nil)]
+    }
+
+    /// Best recipe for list/hero display — tree thumbnail, then gallery, then legacy.
+    func displayPresentationMetadata(for imageID: UUID) -> ImagePresentationMetadata? {
+        exactPresentationMetadata(for: imageID, context: .treeThumbnail)
+            ?? exactPresentationMetadata(for: imageID, context: .galleryCard)
+            ?? legacyPresentationMetadata(for: imageID)
+    }
+
+    func savePresentationMetadata(_ items: [ImagePresentationMetadata]) {
+        for item in items {
+            let key = Self.presentationKey(imageID: item.sourceImageID, contextID: item.contextID)
+            presentationRecipes[key] = item
+        }
+        persistPresentations()
+        MobileImageThumbnail.clearCache(for: items.map(\.sourceImageID))
+        presentationRevision += 1
+        imageRevision += 1
+    }
+
+    func resetPresentationMetadata(for imageID: UUID) {
+        presentationRecipes = presentationRecipes.filter { !$0.key.hasPrefix(imageID.uuidString) }
+        persistPresentations()
+        MobileImageThumbnail.clearCache(for: [imageID])
+        presentationRevision += 1
+        imageRevision += 1
+    }
+
+    /// Bytes for Crop Workspace — Original when available, else Preview / Thumbnail.
+    func cropWorkspaceData(for imageID: UUID) -> Data? {
+        jpegData(for: imageID)
+    }
+
+    private func persistPresentations() {
+        guard let store else { return }
+        do {
+            try store.saveImagePresentations(Array(presentationRecipes.values))
+            suppressRefreshUntil = Date().addingTimeInterval(2)
+        } catch {
+            lastSaveError = "Bonsai World could not save Presentations: \(error.localizedDescription)"
+            print(lastSaveError ?? "")
+        }
+    }
+
+    private func replacePresentationRecipes(_ items: [ImagePresentationMetadata]) {
+        var next: [String: ImagePresentationMetadata] = [:]
+        for recipe in items {
+            next[Self.presentationKey(imageID: recipe.sourceImageID, contextID: recipe.contextID)] = recipe
+        }
+        presentationRecipes = next
+        presentationRevision += 1
     }
 
     /// Original bytes when resident. Otherwise asks iCloud for the Original and returns the
@@ -5057,6 +5374,25 @@ final class DemoLibrary: @unchecked Sendable {
         }
     }
 
+    /// Seeds Tool Groups / Types / Brands when an older Reference Data file has none.
+    private func ensureToolReferenceCatalogSeeded(store: MobileLibraryStore) {
+        guard referenceCatalog.toolGroups.isEmpty,
+              referenceCatalog.tools.isEmpty,
+              referenceCatalog.toolBrands.isEmpty else { return }
+        let seed = MobileReferenceCatalog.seededFromPreview()
+        referenceCatalog.toolGroups = seed.toolGroups
+        referenceCatalog.tools = seed.tools
+        referenceCatalog.toolBrands = seed.toolBrands
+        guard !store.isICloudDrive else { return }
+        do {
+            try store.saveReferenceCatalog(referenceCatalog)
+            noteLocalWrite()
+        } catch {
+            lastSaveError = "Bonsai World could not save Reference Data: \(error.localizedDescription)"
+            print(lastSaveError ?? "")
+        }
+    }
+
     /// One-time upgrade to development-only Tree Stages (Young Plant … Developed Bonsai).
     private func migrateTreeStagesVocabularyIfNeeded() {
         let key = "bonsai.world.migration.treeStage.v2"
@@ -5856,6 +6192,75 @@ final class DemoLibrary: @unchecked Sendable {
         enqueueSoilMixCloudKitIfNeeded(id: id, deleted: true)
     }
 
+    // MARK: - Soil Stock
+
+    var orderedSoilStockItems: [SoilStockItem] {
+        soilStockItems.sorted { a, b in
+            let nameA = soilComponentName(for: a.componentID)
+            let nameB = soilComponentName(for: b.componentID)
+            if nameA != nameB {
+                return nameA.localizedStandardCompare(nameB) == .orderedAscending
+            }
+            return a.brand.localizedStandardCompare(b.brand) == .orderedAscending
+        }
+    }
+
+    func soilStockItem(id: UUID) -> SoilStockItem? {
+        soilStockItems.first { $0.id == id }
+    }
+
+    func soilComponentName(for componentID: UUID) -> String {
+        referenceCatalog.soilComponents.first { $0.id == componentID }?.name ?? "Unknown material"
+    }
+
+    @discardableResult
+    func addSoilStockItem(_ item: SoilStockItem) throws -> SoilStockItem {
+        guard item.bagSizeLiters > 0 else {
+            throw MobileSoilStockError.bagSizeMustBePositive
+        }
+        guard item.bagCount >= 0 else {
+            throw MobileSoilStockError.bagCountCannotBeNegative
+        }
+        var saved = item
+        saved.brand = item.brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.supplier = item.supplier.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.batchReference = item.batchReference.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.notes = item.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.updatedAt = .now
+        soilStockItems.append(saved)
+        persistAll()
+        enqueueSoilStockCloudKitIfNeeded(id: saved.id)
+        return saved
+    }
+
+    func updateSoilStockItem(_ item: SoilStockItem) throws {
+        guard let index = soilStockItems.firstIndex(where: { $0.id == item.id }) else {
+            throw MobileSoilStockError.notFound
+        }
+        guard item.bagSizeLiters > 0 else {
+            throw MobileSoilStockError.bagSizeMustBePositive
+        }
+        guard item.bagCount >= 0 else {
+            throw MobileSoilStockError.bagCountCannotBeNegative
+        }
+        var saved = item
+        saved.brand = item.brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.supplier = item.supplier.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.batchReference = item.batchReference.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.notes = item.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.updatedAt = .now
+        soilStockItems[index] = saved
+        persistAll()
+        enqueueSoilStockCloudKitIfNeeded(id: saved.id)
+    }
+
+    func deleteSoilStockItem(id: UUID) {
+        guard soilStockItems.contains(where: { $0.id == id }) else { return }
+        soilStockItems.removeAll { $0.id == id }
+        persistAll()
+        enqueueSoilStockCloudKitIfNeeded(id: id, deleted: true)
+    }
+
     // MARK: - Inventory
 
     var orderedInventoryStock: [InventoryStockItem] {
@@ -5880,13 +6285,15 @@ final class DemoLibrary: @unchecked Sendable {
         inventoryStock.first { $0.id == id }
     }
 
-    /// Field New Inventory — Name + Kind + Quantity + Minimum.
+    /// Field New Inventory — Name + Kind + Quantity + Minimum (+ Tool catalog fields).
     @discardableResult
     func addInventoryItem(
         name: String,
         kind: InventoryStockKind,
         quantity: Double,
-        minimumQuantity: Double = 0
+        minimumQuantity: Double = 0,
+        catalogItemID: UUID? = nil,
+        brand: String = ""
     ) -> InventoryStockItem? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -5894,7 +6301,9 @@ final class DemoLibrary: @unchecked Sendable {
         let now = Date.now
         let item = InventoryStockItem(
             kind: kind,
+            catalogItemID: catalogItemID,
             name: trimmed,
+            brand: brand.trimmingCharacters(in: .whitespacesAndNewlines),
             quantity: quantity,
             minimumQuantity: minimumQuantity,
             createdAt: now,
@@ -5910,7 +6319,9 @@ final class DemoLibrary: @unchecked Sendable {
         name: String,
         kind: InventoryStockKind,
         quantity: Double,
-        minimumQuantity: Double
+        minimumQuantity: Double,
+        catalogItemID: UUID? = nil,
+        brand: String? = nil
     ) {
         guard let index = inventoryStock.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5920,6 +6331,12 @@ final class DemoLibrary: @unchecked Sendable {
         inventoryStock[index].kind = kind
         inventoryStock[index].quantity = quantity
         inventoryStock[index].minimumQuantity = minimumQuantity
+        if kind == .tool {
+            inventoryStock[index].catalogItemID = catalogItemID
+            if let brand {
+                inventoryStock[index].brand = brand.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
         inventoryStock[index].updatedAt = .now
         persistAll()
     }
@@ -6105,6 +6522,7 @@ final class DemoLibrary: @unchecked Sendable {
         )
         tree.syncStandingLocationFromPlacement()
         trees.append(tree)
+        markTreeDirtyForCloudKit(tree.id)
         syncAutoRepottingSchedule(for: tree.id)
         persistAll()
         return trees.first { $0.id == tree.id }
@@ -6139,6 +6557,7 @@ final class DemoLibrary: @unchecked Sendable {
         if let nebariWidthMillimetres { trees[index].nebariWidthMillimetres = nebariWidthMillimetres }
         if let trunkDiameterMillimetres { trees[index].trunkDiameterMillimetres = trunkDiameterMillimetres }
         trees[index].modifiedDate = .now
+        markTreeDirtyForCloudKit(treeID)
         try? store?.appendTreeMeasurement(record)
         persistAll()
     }
@@ -6151,6 +6570,7 @@ final class DemoLibrary: @unchecked Sendable {
         let tasksBefore = careTasks
         let schedulesBefore = careSchedules
         trees.remove(at: index)
+        pendingCloudKitTreeIDs.remove(id)
         if !isApplyingCloudKit {
             let deletedID = id
             Task { @MainActor [weak self] in
@@ -6321,6 +6741,7 @@ final class DemoLibrary: @unchecked Sendable {
         trees[index].healthStatus = healthStatus
         trees[index].healthCause = healthCause.trimmingCharacters(in: .whitespacesAndNewlines)
         trees[index].modifiedDate = .now
+        markTreeDirtyForCloudKit(id)
 
         var changedCollectionIDs: [UUID] = []
         for collectionIndex in collections.indices where collections[collectionIndex].isManual {
@@ -6350,6 +6771,7 @@ final class DemoLibrary: @unchecked Sendable {
         guard let index = trees.firstIndex(where: { $0.id == treeID }) else { return }
         trees[index].shaping = shaping
         trees[index].modifiedDate = .now
+        markTreeDirtyForCloudKit(treeID)
         persistAll()
     }
 
@@ -6747,8 +7169,30 @@ final class DemoLibrary: @unchecked Sendable {
     private func reloadFromDisk() {
         lastLoadError = nil
         lastSaveError = nil
+        if let store {
+            attachSeasonalAlertsPackage(store)
+        }
         loadOrSeed()
         refreshTodayTasksNotification()
+        MobileSeasonalAlertsNotifier.sync(
+            titles: SeasonalAlertPreferences.activeAlerts(
+                trees: trees,
+                garden: defaultGarden
+            ).map(\.title)
+        )
+    }
+
+    private func attachSeasonalAlertsPackage(_ store: MobileLibraryStore) {
+        SeasonalAlertPreferences.packagePersistence = .init(
+            load: {
+                try? store.loadSeasonalAlerts()
+            },
+            save: { file in
+                try? store.saveSeasonalAlerts(file)
+            }
+        )
+        SeasonalAlertPreferences.loadFromPackageIfPresent()
+        SeasonalAlertPreferences.persistToPackage()
     }
 
     /// Single-writer warning when this library is on iCloud (A1 / S3).
@@ -6783,6 +7227,12 @@ final class DemoLibrary: @unchecked Sendable {
         MobileTodayTasksNotifier.sync(
             todayCount: notificationTasks(due: .today, channel: .onPhone).count,
             overdueCount: notificationTasks(due: .overdue, channel: .onPhone).count
+        )
+        MobileSeasonalAlertsNotifier.sync(
+            titles: SeasonalAlertPreferences.activeAlerts(
+                trees: trees,
+                garden: defaultGarden
+            ).map(\.title)
         )
     }
 
@@ -7109,6 +7559,40 @@ final class DemoLibrary: @unchecked Sendable {
                     print(lastLoadError ?? "")
                 }
                 do {
+                    if let loadedGreenhouses = try store.loadGreenhouses() {
+                        greenhouses = loadedGreenhouses
+                    } else if store.isICloudDrive {
+                        greenhouses = []
+                    } else {
+                        greenhouses = []
+                        saveSeedFileIfLocal(store: store, name: "Greenhouses") {
+                            try store.saveGreenhouses(greenhouses)
+                        }
+                    }
+                    _ = adoptExistingGreenhouseLocationsIfNeeded()
+                } catch MobileLibraryStoreError.notLocal {
+                    greenhouses = []
+                    requestICloudDownload()
+                } catch {
+                    greenhouses = []
+                    lastLoadError = "Bonsai World could not load Greenhouses: \(error.localizedDescription)"
+                    print(lastLoadError ?? "")
+                }
+                do {
+                    if let loadedPresentations = try store.loadImagePresentations() {
+                        replacePresentationRecipes(loadedPresentations)
+                    } else {
+                        replacePresentationRecipes([])
+                    }
+                } catch MobileLibraryStoreError.notLocal {
+                    replacePresentationRecipes([])
+                    requestICloudDownload()
+                } catch {
+                    replacePresentationRecipes([])
+                    lastLoadError = "Bonsai World could not load Presentations: \(error.localizedDescription)"
+                    print(lastLoadError ?? "")
+                }
+                do {
                     if let loadedGardens = try store.loadGardens() {
                         gardens = loadedGardens
                         ensureOneDefaultGarden()
@@ -7266,6 +7750,7 @@ final class DemoLibrary: @unchecked Sendable {
                 do {
                     if let loaded = try store.loadReferenceCatalog() {
                         referenceCatalog = loaded
+                        ensureToolReferenceCatalogSeeded(store: store)
                     } else if store.isICloudDrive {
                         referenceCatalog = .seededFromPreview()
                     } else {
@@ -7951,6 +8436,8 @@ final class DemoLibrary: @unchecked Sendable {
             MobileLibraryPackageLayout.workFileName,
             MobileLibraryPackageLayout.collectionsFileName,
             MobileLibraryPackageLayout.locationsFileName,
+            MobileLibraryPackageLayout.greenhousesFileName,
+            MobileLibraryPackageLayout.imagesPresentationsFileName,
             MobileLibraryPackageLayout.gardensFileName,
             MobileLibraryPackageLayout.tasksFileName,
             MobileLibraryPackageLayout.schedulesFileName,
@@ -8197,6 +8684,27 @@ final class DemoLibrary: @unchecked Sendable {
         return asset
     }
 
+    /// Adds a JPEG to the Images catalog only (no tree / pot / find link). Used by BonsAI Save to Images.
+    @discardableResult
+    func addCatalogPhoto(
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String
+    ) -> ImageAsset? {
+        guard let asset = stagePhoto(
+            jpegData: jpegData,
+            width: width,
+            height: height,
+            fileName: fileName,
+            becomesPrimary: false
+        ) else {
+            return nil
+        }
+        persistPhoto(asset, jpegData: jpegData)
+        return asset
+    }
+
     private func stagePhoto(
         jpegData: Data,
         width: Int,
@@ -8289,6 +8797,9 @@ final class DemoLibrary: @unchecked Sendable {
             try persistIfResident(store, MobileLibraryPackageLayout.locationsFileName) {
                 try persistLocationsIfSafe(store)
             }
+            try persistIfResident(store, MobileLibraryPackageLayout.greenhousesFileName) {
+                try store.saveGreenhouses(greenhouses)
+            }
             try persistIfResident(store, MobileLibraryPackageLayout.gardensFileName) {
                 try store.saveGardens(gardens)
             }
@@ -8347,9 +8858,13 @@ final class DemoLibrary: @unchecked Sendable {
             noteLocalWrite()
             updateICloudWriteEligibility(store: store)
             updateCatalogSyncBehindState(store: store)
-            if !isApplyingCloudKit {
+            let dirtyTreeIDs = pendingCloudKitTreeIDs
+            pendingCloudKitTreeIDs.removeAll()
+            if !isApplyingCloudKit, !dirtyTreeIDs.isEmpty {
                 Task { @MainActor [weak self] in
-                    self?.cloudSyncApplier?.noteLocalTreesCatalogSaved()
+                    for id in dirtyTreeIDs {
+                        self?.cloudSyncApplier?.noteLocalTreeSaved(id: id)
+                    }
                 }
             }
         } catch {

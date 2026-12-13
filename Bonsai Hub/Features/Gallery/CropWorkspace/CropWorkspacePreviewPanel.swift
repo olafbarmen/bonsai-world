@@ -2,8 +2,8 @@
 //  CropWorkspacePreviewPanel.swift
 //  Bonsai World
 //
-//  Live presentation previews and aspect ratio controls.
-//  One crop. Every frame shows that same crop at its own size.
+//  Live presentation previews, aspect, zoom, straighten.
+//  Each frame can keep its own crop; “Use on all frames” copies the active one.
 //
 
 import SwiftUI
@@ -13,14 +13,19 @@ struct CropWorkspacePreviewPanel: View {
     @Binding var crops: [CropLivePreviewSurface: CGRect]
     @Binding var aspectMode: CropAspectRatioMode
     @Binding var selectedPreview: CropLivePreviewSurface
+    @Binding var zoomLevel: Double
+    @Binding var straightenDegrees: Double
     let imageSize: CGSize
     let experienceLevel: CropWorkspaceExperienceLevel
     var rotationDegrees: Int = 0
     var isMirroredHorizontally: Bool = false
+    var onApplyCropToAll: () -> Void
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: FaloSpacing.xLarge) {
+                framingSection
+
                 if experienceLevel.showsAspectRatios {
                     aspectRatioSection
                 }
@@ -44,6 +49,56 @@ struct CropWorkspacePreviewPanel: View {
         }
     }
 
+    private var framingSection: some View {
+        VStack(alignment: .leading, spacing: FaloSpacing.medium) {
+            sectionTitle("Framing")
+
+            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                HStack {
+                    Text("Zoom")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    Spacer()
+                    Text(String(format: "%.1f×", zoomLevel))
+                        .font(FaloTypography.caption.monospacedDigit())
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                }
+                Slider(value: $zoomLevel, in: 1...5, step: 0.1)
+                    .help("Zoom the photo to place the crop more precisely. Pan when zoomed in.")
+                if zoomLevel > 1.01 {
+                    Button("Reset zoom") {
+                        zoomLevel = 1
+                    }
+                    .font(FaloTypography.caption)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: FaloSpacing.xSmall) {
+                HStack {
+                    Text("Straighten")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                    Spacer()
+                    Text(String(format: "%+.1f°", straightenDegrees))
+                        .font(FaloTypography.caption.monospacedDigit())
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                }
+                Slider(value: $straightenDegrees, in: -15...15, step: 0.5)
+                    .help("Fine angle correction. Original is never modified.")
+                if abs(straightenDegrees) > 0.01 {
+                    Button("Reset straighten") {
+                        straightenDegrees = 0
+                    }
+                    .font(FaloTypography.caption)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                }
+            }
+        }
+    }
+
     private var aspectRatioSection: some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             sectionTitle("Aspect Ratio")
@@ -51,6 +106,12 @@ struct CropWorkspacePreviewPanel: View {
             ForEach(CropAspectRatioMode.menuOptions(for: experienceLevel), id: \.self) { mode in
                 aspectRatioRow(mode)
             }
+
+            Text(aspectMode.fixedAspectRatio == nil
+                 ? "Custom / Original — drag any edge freely."
+                 : "Aspect locked — choose Custom for free resize.")
+                .font(FaloTypography.caption)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
         }
     }
 
@@ -82,9 +143,16 @@ struct CropWorkspacePreviewPanel: View {
         VStack(alignment: .leading, spacing: FaloSpacing.medium) {
             sectionTitle("Live Preview")
 
-            Text("One crop. These frames show the same crop at each size.")
+            Text("Select a frame to edit its crop. Each frame can differ.")
                 .font(FaloTypography.caption)
                 .foregroundStyle(BonsaiWorldColors.textSecondary)
+
+            Button("Use this crop on all frames") {
+                onApplyCropToAll()
+            }
+            .font(FaloTypography.caption)
+            .buttonStyle(.bordered)
+            .help("Copy the selected frame’s crop to Tree Thumbnail, Gallery, Dashboard, and Collection")
 
             ForEach(CropLivePreviewSurface.allCases) { surface in
                 previewTile(surface)
@@ -108,6 +176,7 @@ struct CropWorkspacePreviewPanel: View {
                 isActive: selectedPreview == surface,
                 rotationDegrees: rotationDegrees,
                 isMirroredHorizontally: isMirroredHorizontally,
+                straightenDegrees: straightenDegrees,
                 onActivate: { activate(surface) }
             )
         }
@@ -116,40 +185,31 @@ struct CropWorkspacePreviewPanel: View {
     private func cropBinding(for surface: CropLivePreviewSurface) -> Binding<CGRect> {
         Binding(
             get: { crops[surface, default: CropGeometry.unitBounds] },
-            set: { newValue in
-                for item in CropLivePreviewSurface.allCases {
-                    crops[item] = newValue
-                }
-            }
+            set: { crops[surface] = $0 }
         )
     }
 
     @discardableResult
     private func activate(_ surface: CropLivePreviewSurface) -> CGRect {
         selectedPreview = surface
-        aspectMode = surface.aspectMode
         return crops[surface, default: CropGeometry.unitBounds]
     }
 
     private func applyAspectMode(_ mode: CropAspectRatioMode) {
-        if let surface = CropLivePreviewSurface.matching(aspectMode: mode) {
-            _ = activate(surface)
-            return
-        }
-
         aspectMode = mode
         if let ratio = mode.fixedAspectRatio {
-            crops[selectedPreview] = CropGeometry.matchingAspect(
-                crops[selectedPreview, default: CropGeometry.unitBounds],
-                aspectRatio: ratio
-            )
-        } else if mode == .original {
             let normalized = CropGeometry.normalizedAspect(
-                visualAspect: selectedPreview.visualAspectRatio,
+                visualAspect: ratio,
                 imageSize: imageSize
             )
-            crops[selectedPreview] = CropGeometry.centeredCrop(aspectRatio: normalized)
+            crops[selectedPreview] = CropGeometry.matchingAspect(
+                crops[selectedPreview, default: CropGeometry.unitBounds],
+                aspectRatio: normalized
+            )
+        } else if mode == .original {
+            crops[selectedPreview] = CropGeometry.unitBounds
         }
+        // Custom keeps the current rect and unlocks free resize.
     }
 
     @ViewBuilder
@@ -185,7 +245,7 @@ enum CropWorkspaceLayout {
     static let collectionCardPreviewSize = GalleryLayout.portraitSize(width: 90)
 }
 
-/// Destination frames in Crop Workspace Live Preview. They share one crop.
+/// Destination frames in Crop Workspace Live Preview.
 enum CropLivePreviewSurface: String, CaseIterable, Identifiable, Hashable {
     case treeThumbnail
     case galleryCard

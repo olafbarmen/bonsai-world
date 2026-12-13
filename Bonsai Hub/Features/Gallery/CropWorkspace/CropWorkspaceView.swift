@@ -16,8 +16,10 @@ struct CropWorkspaceView: View {
     @Environment(\.dismissWindow) private var dismissWindow
 
     @State private var crops: [CropLivePreviewSurface: CGRect] = [:]
+    @State private var aspectModes: [CropLivePreviewSurface: CropAspectRatioMode] = [:]
     @State private var aspectMode: CropAspectRatioMode
     @State private var zoomLevel: Double
+    @State private var straightenDegrees: Double = 0
     @State private var rotationDegrees: Int = 0
     @State private var isMirroredHorizontally = false
     @State private var hasUnsavedChanges = false
@@ -75,18 +77,33 @@ struct CropWorkspaceView: View {
     private func loadSavedMetadata() {
         let fallback = imageService.legacyPresentationMetadata(for: imageID)?.cropNormalizedRect.cgRect
             ?? CropGeometry.unitBounds
-        let shared = sharedCrop(fallback: fallback)
         var loaded: [CropLivePreviewSurface: CGRect] = [:]
+        var modes: [CropLivePreviewSurface: CropAspectRatioMode] = [:]
         for surface in CropLivePreviewSurface.allCases {
-            loaded[surface] = shared
+            if let exact = imageService.exactPresentationMetadata(for: imageID, context: surface.context) {
+                loaded[surface] = exact.cropNormalizedRect.cgRect
+                modes[surface] = exact.aspectRatioMode
+            } else if let legacy = imageService.legacyPresentationMetadata(for: imageID) {
+                loaded[surface] = legacy.cropNormalizedRect.cgRect
+                modes[surface] = legacy.aspectRatioMode
+            } else {
+                let normalized = CropGeometry.normalizedAspect(
+                    visualAspect: surface.visualAspectRatio,
+                    imageSize: imagePixelSize
+                )
+                loaded[surface] = CropGeometry.matchingAspect(fallback, aspectRatio: normalized)
+                modes[surface] = surface.aspectMode
+            }
         }
         suppressDirty = true
         crops = loaded
+        aspectModes = modes
         selectedPreview = .galleryCard
-        aspectMode = CropLivePreviewSurface.galleryCard.aspectMode
-        zoomLevel = imageService.legacyPresentationMetadata(for: imageID)?.zoomLevel
-            ?? imageService.exactPresentationMetadata(for: imageID, context: .galleryCard)?.zoomLevel
-            ?? 1.0
+        aspectMode = modes[.galleryCard] ?? .portrait
+        let galleryRecipe = imageService.exactPresentationMetadata(for: imageID, context: .galleryCard)
+            ?? imageService.legacyPresentationMetadata(for: imageID)
+        zoomLevel = galleryRecipe?.zoomLevel ?? 1.0
+        straightenDegrees = imageService.presentationStraightenDegrees(for: imageID)
         rotationDegrees = imageService.presentationRotation(for: imageID)
         isMirroredHorizontally = imageService.presentationIsMirroredHorizontally(for: imageID)
         hasUnsavedChanges = false
@@ -111,22 +128,35 @@ struct CropWorkspaceView: View {
                         imageID: imageID,
                         cropRect: selectedCropBinding,
                         aspectMode: $aspectMode,
+                        zoomLevel: $zoomLevel,
                         hidesCropOverlay: isComparingOriginal,
                         lockedNormalizedAspect: canvasLockedAspect,
                         rotationDegrees: rotationDegrees,
-                        isMirroredHorizontally: isMirroredHorizontally
+                        isMirroredHorizontally: isMirroredHorizontally,
+                        straightenDegrees: straightenDegrees
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onChange(of: zoomLevel) { _, _ in markDirty() }
+                    .onChange(of: straightenDegrees) { _, _ in markDirty() }
+                    .onChange(of: aspectMode) { _, mode in
+                        aspectModes[selectedPreview] = mode
+                    }
+                    .onChange(of: selectedPreview) { _, surface in
+                        aspectMode = aspectModes[surface] ?? surface.aspectMode
+                    }
 
                     CropWorkspacePreviewPanel(
                         imageID: imageID,
                         crops: $crops,
                         aspectMode: $aspectMode,
                         selectedPreview: $selectedPreview,
+                        zoomLevel: $zoomLevel,
+                        straightenDegrees: $straightenDegrees,
                         imageSize: imagePixelSize,
                         experienceLevel: experienceLevel,
                         rotationDegrees: rotationDegrees,
-                        isMirroredHorizontally: isMirroredHorizontally
+                        isMirroredHorizontally: isMirroredHorizontally,
+                        onApplyCropToAll: applySelectedCropToAll
                     )
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -207,9 +237,10 @@ struct CropWorkspaceView: View {
                 cropNormalizedRect: NormalizedCropRect(
                     crops[surface] ?? CropGeometry.unitBounds
                 ),
-                aspectRatioMode: surface.aspectMode,
+                aspectRatioMode: aspectModes[surface] ?? surface.aspectMode,
                 zoomLevel: zoomLevel,
                 rotationDegrees: rotationDegrees,
+                straightenDegrees: straightenDegrees,
                 isMirroredHorizontally: isMirroredHorizontally,
                 contextID: surface.context.rawValue
             )
@@ -221,18 +252,22 @@ struct CropWorkspaceView: View {
 
     private func resetCrop() {
         var reset: [CropLivePreviewSurface: CGRect] = [:]
+        var modes: [CropLivePreviewSurface: CropAspectRatioMode] = [:]
         for surface in CropLivePreviewSurface.allCases {
             let normalized = CropGeometry.normalizedAspect(
                 visualAspect: surface.visualAspectRatio,
                 imageSize: imagePixelSize
             )
             reset[surface] = CropGeometry.centeredCrop(aspectRatio: normalized)
+            modes[surface] = surface.aspectMode
         }
         suppressDirty = true
         crops = reset
+        aspectModes = modes
         selectedPreview = .galleryCard
         aspectMode = CropLivePreviewSurface.galleryCard.aspectMode
         zoomLevel = 1.0
+        straightenDegrees = 0
         rotationDegrees = 0
         isMirroredHorizontally = false
         isComparingOriginal = false
@@ -273,35 +308,24 @@ struct CropWorkspaceView: View {
         hasUnsavedChanges = true
     }
 
-    /// One crop for every frame. Gallery Card is the saved crop when the frames used to differ.
-    private func sharedCrop(fallback: CGRect) -> CGRect {
-        if let gallery = imageService.exactPresentationMetadata(for: imageID, context: .galleryCard) {
-            return gallery.cropNormalizedRect.cgRect
-        }
-        if let any = CropLivePreviewSurface.allCases.compactMap({ surface in
-            imageService.exactPresentationMetadata(for: imageID, context: surface.context)
-        }).first {
-            return any.cropNormalizedRect.cgRect
-        }
-        let normalized = CropGeometry.normalizedAspect(
-            visualAspect: CropLivePreviewSurface.galleryCard.visualAspectRatio,
-            imageSize: imagePixelSize
-        )
-        return CropGeometry.matchingAspect(fallback, aspectRatio: normalized)
-    }
-
-    private func applySharedCrop(_ rect: CGRect) {
-        var next = crops
+    private func applySelectedCropToAll() {
+        let rect = crops[selectedPreview, default: CropGeometry.unitBounds]
+        let mode = aspectMode
+        var nextCrops = crops
+        var nextModes = aspectModes
         for surface in CropLivePreviewSurface.allCases {
-            next[surface] = rect
+            nextCrops[surface] = rect
+            nextModes[surface] = mode
         }
-        crops = next
+        crops = nextCrops
+        aspectModes = nextModes
+        markDirty()
     }
 
     private var selectedCropBinding: Binding<CGRect> {
         Binding(
             get: { crops[selectedPreview, default: CropGeometry.unitBounds] },
-            set: { applySharedCrop($0) }
+            set: { crops[selectedPreview] = $0 }
         )
     }
 
@@ -318,9 +342,11 @@ struct CropWorkspaceView: View {
         return base
     }
 
-    private var canvasLockedAspect: CGFloat {
-        CropGeometry.normalizedAspect(
-            visualAspect: selectedPreview.visualAspectRatio,
+    /// `nil` = free resize (Custom / Original). Fixed modes keep a locked ratio.
+    private var canvasLockedAspect: CGFloat? {
+        guard let visual = aspectMode.fixedAspectRatio else { return nil }
+        return CropGeometry.normalizedAspect(
+            visualAspect: visual,
             imageSize: imagePixelSize
         )
     }

@@ -21,6 +21,7 @@ final class MobileLibraryCloudSyncApplier: LibraryCloudSyncApplying {
     }
 
     func start() {
+        BonsAIDialogCloudBridge.attach(engine: syncEngine)
         syncEngine.start(applier: self)
     }
 
@@ -227,6 +228,14 @@ final class MobileLibraryCloudSyncApplier: LibraryCloudSyncApplying {
 
     func applyRemoteJournalEntryPayloads(_ payloads: [LibraryCloudJournalEntryPayload]) async {
         library.applyCloudKitJournalEntryPayloads(payloads)
+    }
+
+    func snapshotBonsAIDialogsForUpload() async -> [LibraryCloudBonsAIDialogPayload] {
+        return BonsAIDialogStore.shared.cloudSyncPayloads()
+    }
+
+    func applyRemoteBonsAIDialogPayloads(_ payloads: [LibraryCloudBonsAIDialogPayload]) async {
+        BonsAIDialogStore.shared.applyRemoteCloudPayloads(payloads)
     }
 
     func snapshotSoilStockForUpload() async -> [LibraryCloudSoilStockPayload] {

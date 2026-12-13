@@ -145,8 +145,16 @@ extension DashboardPlaceholderData {
             DashboardHoverInfo(
                 title: "Trees in Progress",
                 lines: [
-                    "Trees with shaping content (filled field or status set)",
+                    "Trees with Vision or Shaping area content",
                     "Tap opens Shaping"
+                ]
+            )
+        case .gardenSensors:
+            DashboardHoverInfo(
+                title: "Garden sensors",
+                lines: [
+                    "Telldus Live and RainPoint Home readings by Location",
+                    "Temperature, humidity, and rain when available"
                 ]
             )
         }

@@ -18,12 +18,17 @@ struct MobilePhotoViewer: View {
     let startIndex: Int
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
+    @State private var isCropPresented = false
 
     init(pages: [MobilePhotoPage], startIndex: Int) {
         self.pages = pages
         let clamped = pages.indices.contains(startIndex) ? startIndex : 0
         self.startIndex = clamped
         _index = State(initialValue: clamped)
+    }
+
+    private var currentPage: MobilePhotoPage? {
+        pages.indices.contains(index) ? pages[index] : nil
     }
 
     var body: some View {
@@ -44,9 +49,21 @@ struct MobilePhotoViewer: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    if currentPage != nil {
+                        Button("Crop") {
+                            isCropPresented = true
+                        }
+                    }
+                }
             }
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .fullScreenCover(isPresented: $isCropPresented) {
+                if let currentPage {
+                    MobileCropWorkspaceView(imageID: currentPage.id)
+                }
+            }
         }
         .preferredColorScheme(.dark)
     }

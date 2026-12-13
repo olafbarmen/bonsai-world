@@ -69,6 +69,16 @@ final class AppState {
     /// Selected location within the Locations module (master/detail).
     var selectedLocationID: UUID?
 
+    /// Selected greenhouse within Garden → Greenhouses.
+    var selectedGreenhouseID: UUID?
+
+    /// One-shot: open Add Greenhouse.
+    var wantsNewGreenhouse = false
+    /// One-shot: enter edit on Greenhouse detail.
+    var wantsEditGreenhouse = false
+    /// One-shot: confirm delete on Greenhouse detail.
+    var wantsDeleteGreenhouse = false
+
     /// Garden currently being browsed in the Locations module (map filter + Garden
     /// picker). Also the default Garden for new Locations created from that module.
     /// `nil` means "use the default Garden" — not cleared on navigation, so the
@@ -562,6 +572,12 @@ final class AppState {
     func openLibraryManagement() {
         selectSection(.settings)
         selectedSettingsPane = .libraryManagement
+    }
+
+    /// My World → Catalog → Add-on (BonsAI API keys).
+    func openBonsAIAddOn() {
+        selectSection(.settings)
+        selectedSettingsPane = .bonsAIAddOn
     }
 
     /// Opens Garden → Trees with an ephemeral overview filter (Dashboard entry points).
@@ -1074,6 +1090,12 @@ final class AppState {
         if !AppRoute.isGardenLocationRoute(section) {
             selectedLocationID = nil
             pendingLocationMapFocusID = nil
+        }
+        if section != .locationsGreenhouses {
+            selectedGreenhouseID = nil
+            wantsNewGreenhouse = false
+            wantsEditGreenhouse = false
+            wantsDeleteGreenhouse = false
         }
         if section != .gardenCollections {
             selectedCollectionID = nil

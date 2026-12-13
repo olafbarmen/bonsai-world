@@ -49,6 +49,7 @@ struct CroppedImagePreviewLoader: View {
     var isActive: Bool = false
     var rotationDegrees: Int = 0
     var isMirroredHorizontally: Bool = false
+    var straightenDegrees: Double = 0
     var onActivate: () -> CGRect
 
     @Environment(ImageService.self) private var imageService
@@ -85,8 +86,8 @@ struct CroppedImagePreviewLoader: View {
                 NSCursor.arrow.set()
             }
         }
-        .help("Drag to pan the crop. Every frame follows.")
-        .task(id: "\(imageID.uuidString)-\(rotationDegrees)-\(isMirroredHorizontally)") {
+        .help("Drag to pan this frame’s crop. Select a frame first to edit it alone.")
+        .task(id: "\(imageID.uuidString)-\(rotationDegrees)-\(isMirroredHorizontally)-\(straightenDegrees)") {
             await loadSource()
             applyCrop()
         }
@@ -97,6 +98,9 @@ struct CroppedImagePreviewLoader: View {
             applyCrop()
         }
         .onChange(of: isMirroredHorizontally) { _, _ in
+            applyCrop()
+        }
+        .onChange(of: straightenDegrees) { _, _ in
             applyCrop()
         }
     }
@@ -125,8 +129,7 @@ struct CroppedImagePreviewLoader: View {
         sourceImage = nil
         croppedDisplay = nil
         do {
-            let data = try await imageService.loadOriginalData(for: imageID)
-            guard let nsImage = NSImage(data: data) else { return }
+            let nsImage = try await imageService.loadCropWorkspaceNSImage(for: imageID)
             sourceImage = downscaled(nsImage, maxDimension: 720)
             applyCrop()
         } catch {
@@ -140,7 +143,8 @@ struct CroppedImagePreviewLoader: View {
             from: sourceImage,
             normalizedCrop: cropRect,
             rotationDegrees: rotationDegrees,
-            isMirroredHorizontally: isMirroredHorizontally
+            isMirroredHorizontally: isMirroredHorizontally,
+            straightenDegrees: straightenDegrees
         )
         croppedDisplay = Image(nsImage: cropped)
     }

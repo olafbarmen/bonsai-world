@@ -13,6 +13,16 @@ struct MobileMoreView: View {
     var body: some View {
         List {
             Section {
+                NavigationLink(value: MobileRoute.care) {
+                    Label("Care", systemImage: "drop")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                }
+                .listRowBackground(BonsaiWorldColors.surface)
+                .accessibilityLabel("Care")
+            }
+
+            Section {
                 Button {
                     onOpenSettings()
                 } label: {

@@ -95,19 +95,27 @@ struct SoilStockDetailView: View {
 
             DetailLabeledRow(label: "Material", value: name)
             if isEditing, var draft {
-                TextField("Brand (optional)", text: Binding(
-                    get: { draft.brand },
-                    set: { draft.brand = $0; self.draft = draft }
-                ))
-                TextField("Supplier (optional)", text: Binding(
-                    get: { draft.supplier },
-                    set: { draft.supplier = $0; self.draft = draft }
-                ))
-                TextField("Notes", text: Binding(
-                    get: { draft.notes },
-                    set: { draft.notes = $0; self.draft = draft }
-                ), axis: .vertical)
-                .lineLimit(2...5)
+                DetailEditableTextRow(
+                    label: "Brand",
+                    text: Binding(
+                        get: { draft.brand },
+                        set: { draft.brand = $0; self.draft = draft }
+                    )
+                )
+                DetailEditableTextRow(
+                    label: "Supplier",
+                    text: Binding(
+                        get: { draft.supplier },
+                        set: { draft.supplier = $0; self.draft = draft }
+                    )
+                )
+                DetailEditableTextRow(
+                    label: "Notes",
+                    text: Binding(
+                        get: { draft.notes },
+                        set: { draft.notes = $0; self.draft = draft }
+                    )
+                )
             } else {
                 DetailLabeledRow(label: "Grain size", value: item.grainSize.displayTitle)
                 DetailLabeledRow(label: "Brand", value: item.brand)
@@ -121,22 +129,36 @@ struct SoilStockDetailView: View {
     private func inventory(_ item: SoilStockItem) -> some View {
         DetailCard(title: "Inventory") {
             if isEditing, var draft {
-                TextField("Bag size (L)", value: Binding(
-                    get: { draft.bagSizeLiters },
-                    set: { draft.bagSizeLiters = $0; self.draft = draft }
-                ), format: .number)
-                TextField("Bags", value: Binding(
-                    get: { draft.bagCount },
-                    set: { draft.bagCount = $0; self.draft = draft }
-                ), format: .number)
-                TextField("Open bag remaining (L, optional)", value: Binding(
-                    get: { draft.openBagRemainingLiters },
-                    set: { draft.openBagRemainingLiters = $0; self.draft = draft }
-                ), format: .number)
-                TextField("Minimum stock (L)", value: Binding(
-                    get: { draft.minimumStockLiters },
-                    set: { draft.minimumStockLiters = $0; self.draft = draft }
-                ), format: .number)
+                DetailEditableNumberRow(
+                    label: "Bag size (L)",
+                    value: Binding(
+                        get: { draft.bagSizeLiters },
+                        set: { draft.bagSizeLiters = $0; self.draft = draft }
+                    )
+                )
+                DetailEditableNumberRow(
+                    label: "Bags",
+                    value: Binding(
+                        get: { draft.bagCount },
+                        set: { draft.bagCount = $0; self.draft = draft }
+                    )
+                )
+                DetailEditableNumberRow(
+                    label: "Open bag remaining (L)",
+                    value: Binding(
+                        get: { draft.openBagRemainingLiters },
+                        set: { draft.openBagRemainingLiters = $0; self.draft = draft }
+                    ),
+                    help: "Optional — liters left in an opened bag"
+                )
+                DetailEditableNumberRow(
+                    label: "Minimum stock (L)",
+                    value: Binding(
+                        get: { draft.minimumStockLiters },
+                        set: { draft.minimumStockLiters = $0; self.draft = draft }
+                    ),
+                    help: "Low-stock warning when estimated volume falls below this"
+                )
                 Text("Estimated \(SoilVolumeFormat.liters(draft.estimatedVolumeLiters))")
                     .font(FaloTypography.caption)
                     .foregroundStyle(.secondary)
@@ -165,14 +187,20 @@ struct SoilStockDetailView: View {
     private func purchase(_ item: SoilStockItem) -> some View {
         DetailCard(title: "Purchase information") {
             if isEditing, var draft {
-                TextField("Batch / reference (optional)", text: Binding(
-                    get: { draft.batchReference },
-                    set: { draft.batchReference = $0; self.draft = draft }
-                ))
-                TextField("Price per bag", value: Binding(
-                    get: { draft.purchasePricePerBag ?? 0 },
-                    set: { draft.purchasePricePerBag = $0 == 0 ? nil : $0; self.draft = draft }
-                ), format: .number)
+                DetailEditableTextRow(
+                    label: "Batch / reference",
+                    text: Binding(
+                        get: { draft.batchReference },
+                        set: { draft.batchReference = $0; self.draft = draft }
+                    )
+                )
+                DetailEditableNumberRow(
+                    label: "Price per bag",
+                    value: Binding(
+                        get: { draft.purchasePricePerBag ?? 0 },
+                        set: { draft.purchasePricePerBag = $0 == 0 ? nil : $0; self.draft = draft }
+                    )
+                )
             } else {
                 DetailLabeledRow(label: "Supplier", value: item.supplier)
                 DetailLabeledRow(
@@ -201,19 +229,28 @@ struct SoilStockDetailView: View {
                     }
                 }
                 if draft.grainSize.band == .custom {
-                    TextField("Min mm", value: Binding(
-                        get: { draft.grainSize.minimumMillimetres },
-                        set: { draft.grainSize.minimumMillimetres = $0; self.draft = draft }
-                    ), format: .number)
-                    TextField("Max mm", value: Binding(
-                        get: { draft.grainSize.maximumMillimetres },
-                        set: { draft.grainSize.maximumMillimetres = $0; self.draft = draft }
-                    ), format: .number)
+                    DetailEditableNumberRow(
+                        label: "Min mm",
+                        value: Binding(
+                            get: { draft.grainSize.minimumMillimetres },
+                            set: { draft.grainSize.minimumMillimetres = $0; self.draft = draft }
+                        )
+                    )
+                    DetailEditableNumberRow(
+                        label: "Max mm",
+                        value: Binding(
+                            get: { draft.grainSize.maximumMillimetres },
+                            set: { draft.grainSize.maximumMillimetres = $0; self.draft = draft }
+                        )
+                    )
                 }
-                TextField("Particle notes (optional)", text: Binding(
-                    get: { draft.grainSize.particleNotes },
-                    set: { draft.grainSize.particleNotes = $0; self.draft = draft }
-                ))
+                DetailEditableTextRow(
+                    label: "Particle notes",
+                    text: Binding(
+                        get: { draft.grainSize.particleNotes },
+                        set: { draft.grainSize.particleNotes = $0; self.draft = draft }
+                    )
+                )
             } else {
                 DetailLabeledRow(label: "Grain size", value: item.grainSize.displayTitle)
                 DetailLabeledRow(label: "Particle notes", value: item.grainSize.particleNotes)

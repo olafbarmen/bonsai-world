@@ -20,6 +20,7 @@ struct TasksWorkspaceView: View {
     @Environment(AppState.self) private var appState
     @Environment(TaskService.self) private var taskService
     @Environment(TreeService.self) private var treeService
+    @Environment(SeedBatchService.self) private var seedBatchService
     @Environment(GreenhouseCareService.self) private var greenhouseCare
     @Environment(WinterCareService.self) private var winterCare
     @Environment(FertilizerBagsService.self) private var fertilizerBags
@@ -245,8 +246,18 @@ struct TasksWorkspaceView: View {
             }
             return
         }
-        if let seedBatchID = occurrence.seedBatchID, !occurrence.isInstant {
-            dismissDetailThen { appState.showSeedBatch(batchID: seedBatchID) }
+        if let seedBatchID = occurrence.seedBatchID {
+            do {
+                if case .task(let task) = occurrence.source {
+                    try seedBatchService.completeTaskFromTasksWorkspace(task: task, batchID: seedBatchID)
+                    completionOutcome = CompletionOutcome(
+                        message: "Completed “\(occurrence.title)”.",
+                        results: []
+                    )
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
             return
         }
         if let yamadoriID = occurrence.yamadoriID, !occurrence.isInstant {
@@ -337,6 +348,23 @@ struct TasksWorkspaceView: View {
                         fertilizerBagsCompleted += 1
                         batchTreeIDs.append(treeID)
                         batchNames.append(treeService.getTree(id: treeID).map { TreePresentation.title(for: $0) } ?? "Tree")
+                    }
+                    continue
+                }
+                if let seedBatchID = occurrence.seedBatchID, case .task(let task) = occurrence.source {
+                    if (try? seedBatchService.completeTaskFromTasksWorkspace(task: task, batchID: seedBatchID)) != nil {
+                        results.append(
+                            TaskService.OccurrenceCompletionResult(
+                                occurrenceTitle: occurrence.title,
+                                workRecordID: nil,
+                                taskID: task.id,
+                                nextDueDate: nil,
+                                nextDueDayPart: nil
+                            )
+                        )
+                        if let batch = seedBatchService.batch(id: seedBatchID) {
+                            batchNames.append(batch.batchCode)
+                        }
                     }
                     continue
                 }

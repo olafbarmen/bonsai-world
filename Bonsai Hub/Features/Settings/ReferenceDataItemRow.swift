@@ -25,13 +25,6 @@ struct ReferenceDataItemRow: View {
 
             Spacer(minLength: FaloSpacing.medium)
 
-            Text("\(record.sortOrder)")
-                .font(FaloTypography.caption)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
-                .frame(minWidth: 28, alignment: .trailing)
-                .help("Sort order")
-
             Toggle(
                 "Active",
                 isOn: Binding(

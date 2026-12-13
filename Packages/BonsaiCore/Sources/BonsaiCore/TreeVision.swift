@@ -145,6 +145,7 @@ struct TreeVision: Codable, Hashable, Sendable {
     }
 
     /// Clears deprecated fields before persistence. Characteristics belong in Shaping areas.
+    /// ``statement`` and ``referenceImageIDs`` stay — they are the live Vision fields.
     mutating func prepareForSave() {
         targetStyleID = nil
         characteristics = []
@@ -161,6 +162,27 @@ struct TreeVision: Codable, Hashable, Sendable {
         nebari = ""
         developmentDirection = ""
         notes = ""
+    }
+
+    /// True when Vision has grower-entered content (statement, references, or legacy fields not yet cleared).
+    var hasContent: Bool {
+        !statement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !referenceImageIDs.isEmpty
+            || !trunkCharacteristic.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !branchCharacteristic.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !apexCharacteristic.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !nebariCharacteristic.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || additionalCharacteristics.contains {
+                !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            || !developmentDirection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !trunkMovement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !taper.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !branchStructure.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !overallSilhouette.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !nebari.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !characteristics.isEmpty
     }
 
     private mutating func migrateLegacyString(into fixed: VisionFixedCharacteristic, value: String) {

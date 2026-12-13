@@ -29,6 +29,7 @@ struct Bonsai_HubApp: App {
     @State private var macLibraryCloudSyncApplier: MacLibraryCloudSyncApplier
     @State private var potService: PotService
     @State private var displayTableService: DisplayTableService
+    @State private var greenhouseService: GreenhouseService
     @State private var yamadoriService: YamadoriService
     @State private var treeProjectService: TreeProjectService
     @State private var seedStratificationCatalog: SeedStratificationCatalogService
@@ -46,6 +47,8 @@ struct Bonsai_HubApp: App {
     @State private var taskService: TaskService
     @State private var growingIntelligence: GrowingIntelligenceService
     @State private var weatherService: WeatherService
+    @State private var telldusService: TelldusService
+    @State private var rainPointService: RainPointService
     @State private var photoIndexStore: TreePhotoIndexStore
     @State private var bonsaiNameSequenceStore: BonsaiNameSequenceStore
     @State private var careNotificationService: CareNotificationService
@@ -62,6 +65,10 @@ struct Bonsai_HubApp: App {
     @State private var didOfferLibraryBackupReminderThisSession = false
 
     init() {
+        // Before any window restores: drop mangled SwiftUI frame keys that
+        // locked height ≈ screen (cannot drag down / snaps to top).
+        MainWindowFrameHygiene.clearLegacyAutosavedFrames()
+
         let previewData = PreviewData()
         let referencePreviewData = ReferencePreviewData()
         let storage = StorageService.shared
@@ -117,6 +124,24 @@ struct Bonsai_HubApp: App {
         let appSettings = AppSettings()
         if library.isLibraryReady {
             appSettings.attachLibrarySettingsStorage(storage)
+            SeasonalAlertPreferences.packagePersistence = .init(
+                load: {
+                    guard let data = try? storage.loadPackageFile(
+                        relativePath: LibraryPackageLayout.seasonalAlertsFileName
+                    ) else { return nil }
+                    return try? JSONDecoder().decode(SeasonalAlertsFile.self, from: data)
+                },
+                save: { file in
+                    guard let data = try? JSONEncoder().encode(file) else { return }
+                    try? storage.savePackageFile(
+                        relativePath: LibraryPackageLayout.seasonalAlertsFileName,
+                        data: data,
+                        allowEmptyOverwrite: true
+                    )
+                }
+            )
+            SeasonalAlertPreferences.loadFromPackageIfPresent()
+            SeasonalAlertPreferences.persistToPackage()
             if let root = storage.libraryPackageRootURL {
                 try? LibrarySafetyBackupService.writeDailyCatalogSnapshotIfNeeded(libraryRootURL: root)
             }
@@ -193,6 +218,19 @@ struct Bonsai_HubApp: App {
             treeService: treeService
         )
         _displayTableService = State(initialValue: displayTableService)
+        let greenhouseRepository = Self.makeGreenhouseRepository(
+            storage: storage,
+            libraryReady: library.isLibraryReady
+        )
+        let greenhouseService = GreenhouseService(
+            repository: greenhouseRepository,
+            referenceDataManager: referenceDataManager,
+            treeService: treeService
+        )
+        if library.isLibraryReady {
+            _ = greenhouseService.adoptExistingGreenhouseLocationsIfNeeded()
+        }
+        _greenhouseService = State(initialValue: greenhouseService)
         let yamadoriRepository = Self.makeYamadoriRepository(storage: storage, libraryReady: library.isLibraryReady)
         let yamadoriService = YamadoriService(repository: yamadoriRepository, treeService: treeService)
         yamadoriService.cloudSyncApplier = cloudSyncApplier
@@ -321,6 +359,9 @@ struct Bonsai_HubApp: App {
         )
         seedBatchService.cloudSyncApplier = cloudSyncApplier
         cloudSyncApplier.attach(seedBatchService: seedBatchService)
+        if library.isLibraryReady {
+            _ = seedBatchService.healMissingStratificationChecks()
+        }
         _seedBatchService = State(initialValue: seedBatchService)
         let nurseryPropagationRepository = Self.makeNurseryPropagationRepository(
             storage: storage,
@@ -402,6 +443,12 @@ struct Bonsai_HubApp: App {
         let weatherService = WeatherService(profile: userProfile)
         weatherService.startAutoRefresh()
         _weatherService = State(initialValue: weatherService)
+        let telldusService = TelldusService()
+        telldusService.startAutoRefresh()
+        _telldusService = State(initialValue: telldusService)
+        let rainPointService = RainPointService()
+        rainPointService.startAutoRefresh()
+        _rainPointService = State(initialValue: rainPointService)
         _careNotificationService = State(
             initialValue: CareNotificationService(
                 taskService: taskService,
@@ -433,19 +480,27 @@ struct Bonsai_HubApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if libraryService.isLibraryReady {
-            ContentView()
-                } else {
-                    FirstLaunchWizardView()
+            // GeometryReader breaks Dashboard/sidebar intrinsic height (~1700pt)
+            // from driving the NSWindow size (AX shrink to 700 was blown back to 1699).
+            GeometryReader { proxy in
+                Group {
+                    if libraryService.isLibraryReady {
+                        ContentView()
+                    } else {
+                        FirstLaunchWizardView()
+                    }
                 }
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
-                .id(appSettings.theme)
-                .saveWhenLibraryCloses {
-                    appSettings.persistLibrarySettingsToPackage()
-                }
-                .bonsaiWorldChrome()
-                .environment(appState)
+            .frame(minWidth: 960, minHeight: 560)
+            // Must not intercept clicks — full-bleed NSView steals traffic lights.
+            .background(MainWindowMinSizeBridge().allowsHitTesting(false))
+            .id(appSettings.theme)
+            .saveWhenLibraryCloses {
+                appSettings.persistLibrarySettingsToPackage()
+            }
+            .bonsaiWorldChrome()
+            .environment(appState)
             .environment(appSettings)
             .environment(treeListColumnConfiguration)
             .environment(userProfile)
@@ -462,6 +517,7 @@ struct Bonsai_HubApp: App {
             .environment(treeService)
             .environment(potService)
             .environment(displayTableService)
+            .environment(greenhouseService)
             .environment(yamadoriService)
             .environment(treeProjectService)
             .environment(seedStratificationCatalog)
@@ -485,6 +541,8 @@ struct Bonsai_HubApp: App {
             .environment(seasonalPrepService)
             .environment(growingIntelligence)
             .environment(weatherService)
+            .environment(telldusService)
+            .environment(rainPointService)
             .environment(careNotificationService)
             .task(id: taskService.revision) {
                 careNotificationService.refresh()
@@ -516,6 +574,7 @@ struct Bonsai_HubApp: App {
                 for tree in treeService.trees {
                     try? repottingCareService.syncSchedule(for: tree.id)
                 }
+                _ = seedBatchService.healMissingStratificationChecks()
             }
             .task {
                 // Cold launch with an already-open library never fires isLibraryReady onChange.
@@ -638,7 +697,10 @@ struct Bonsai_HubApp: App {
                 )
             }
         }
-        .windowResizability(.contentMinSize)
+        // Automatic — contentMinSize was locking height to Dashboard scroll
+        // content (window taller than display; could not shrink / drag down).
+        // Floor comes from MainWindowMinSizeBridge → NSWindow.minSize.
+        .windowResizability(.automatic)
         .defaultSize(width: 1280, height: 840)
 
         WindowGroup(id: TreeImageViewerContext.windowID, for: TreeImageViewerContext.self) { $context in
@@ -670,6 +732,7 @@ struct Bonsai_HubApp: App {
                     .environment(treeService)
                     .environment(potService)
                     .environment(displayTableService)
+                    .environment(greenhouseService)
                     .environment(yamadoriService)
             .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
@@ -715,6 +778,7 @@ struct Bonsai_HubApp: App {
                     .environment(treeService)
                     .environment(potService)
                     .environment(displayTableService)
+                    .environment(greenhouseService)
                     .environment(yamadoriService)
             .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
@@ -761,6 +825,7 @@ struct Bonsai_HubApp: App {
                     .environment(treeService)
                     .environment(potService)
                     .environment(displayTableService)
+                    .environment(greenhouseService)
                     .environment(yamadoriService)
             .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
@@ -807,6 +872,7 @@ struct Bonsai_HubApp: App {
                     .environment(treeService)
                     .environment(potService)
                     .environment(displayTableService)
+                    .environment(greenhouseService)
                     .environment(yamadoriService)
             .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
@@ -852,6 +918,7 @@ struct Bonsai_HubApp: App {
                     .environment(treeService)
                     .environment(potService)
                     .environment(displayTableService)
+                    .environment(greenhouseService)
                     .environment(yamadoriService)
             .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
@@ -897,6 +964,7 @@ struct Bonsai_HubApp: App {
                     .environment(treeService)
                     .environment(potService)
                     .environment(displayTableService)
+                    .environment(greenhouseService)
                     .environment(yamadoriService)
             .environment(treeProjectService)
                     .environment(seedStratificationCatalog)
@@ -991,6 +1059,13 @@ struct Bonsai_HubApp: App {
         taskService.attachPotService(potService)
         let displayTableRepository = Self.makeDisplayTableRepository(storage: storageService, libraryReady: true)
         displayTableService = DisplayTableService(repository: displayTableRepository, treeService: service)
+        let greenhouseRepository = Self.makeGreenhouseRepository(storage: storageService, libraryReady: true)
+        greenhouseService = GreenhouseService(
+            repository: greenhouseRepository,
+            referenceDataManager: referenceDataManager,
+            treeService: service
+        )
+        _ = greenhouseService.adoptExistingGreenhouseLocationsIfNeeded()
         let yamadoriRepository = Self.makeYamadoriRepository(storage: storageService, libraryReady: true)
         yamadoriService = YamadoriService(repository: yamadoriRepository, treeService: service)
         yamadoriService.cloudSyncApplier = macLibraryCloudSyncApplier
@@ -1088,6 +1163,8 @@ struct Bonsai_HubApp: App {
         )
         seedBatchService.cloudSyncApplier = macLibraryCloudSyncApplier
         macLibraryCloudSyncApplier.attach(seedBatchService: seedBatchService)
+        _ = seedBatchService.healMissingStratificationChecks()
+        careNotificationService.refresh()
         nurseryPropagationService = NurseryPropagationService(
             repository: Self.makeNurseryPropagationRepository(storage: storageService, libraryReady: true),
             treeService: service,
@@ -1332,6 +1409,16 @@ struct Bonsai_HubApp: App {
             return PreviewDisplayTableRepository()
         }
         return LibraryDisplayTableRepository(storage: storage)
+    }
+
+    private static func makeGreenhouseRepository(
+        storage: StorageService,
+        libraryReady: Bool
+    ) -> any GreenhouseRepository {
+        guard libraryReady else {
+            return PreviewGreenhouseRepository()
+        }
+        return LibraryGreenhouseRepository(storage: storage)
     }
 
     private static func makeYamadoriRepository(

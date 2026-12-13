@@ -100,6 +100,9 @@ private struct BonsaiWorkspaceNavigationTitleModifier: ViewModifier {
                     .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
+                #if os(macOS)
+                BonsAIHelperButton(pageTitle: title)
+                #endif
                 if let helpMessage {
                     ContextualHelpButton(title: title, message: helpMessage)
                 }

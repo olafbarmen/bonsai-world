@@ -44,14 +44,14 @@ struct TaskListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: FaloSpacing.small) {
-                    MobileContextualHelpButton(
-                        title: "Tasks",
-                        message: "Due and planned work for your trees. Complete, postpone, or open the tree. Schedules keep recurring work on the calendar."
-                    )
-                    Button("New Task") { isShowingNewTask = true }
-                        .accessibilityLabel("New Task")
-                }
+                MobileContextualHelpButton(
+                    title: "Tasks",
+                    message: "Due and planned work for your trees. Complete, postpone, or open the tree. Schedules keep recurring work on the calendar."
+                )
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New Task") { isShowingNewTask = true }
+                    .accessibilityLabel("New Task")
             }
         }
         .sheet(isPresented: $isShowingNewTask) {

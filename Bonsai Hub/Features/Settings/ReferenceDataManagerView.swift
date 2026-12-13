@@ -39,7 +39,7 @@ struct ReferenceDataManagerView: View {
     var body: some View {
         HSplitView {
             categorySidebar
-                .frame(minWidth: 180, idealWidth: 200, maxWidth: 260)
+                .frame(minWidth: 160, idealWidth: 180, maxWidth: 210)
 
             Group {
                 if showsBotanicalLibrary {

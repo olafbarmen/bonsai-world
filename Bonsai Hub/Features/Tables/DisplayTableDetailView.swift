@@ -93,6 +93,9 @@ struct DisplayTableDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: FaloSpacing.medium) {
                 identitySection(table)
+                if table.role == .work || (isEditing && draft?.role == .work) {
+                    workSection(table)
+                }
                 physicalSection(table)
                 purchaseSection(table)
                 currentUseSection(table)
@@ -123,14 +126,33 @@ struct DisplayTableDetailView: View {
             )
 
             if isEditing, let binding = draftBinding {
+                Picker("Role", selection: binding.role) {
+                    ForEach(DisplayTableRole.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
                 DetailEditableTextRow(label: "Name", text: binding.name)
-                DetailEditableTextRow(label: "Type", text: binding.tableType)
+                if binding.role.wrappedValue == .work {
+                    Picker("Kind", selection: binding.workKind) {
+                        ForEach(DisplayTableWorkKind.allCases, id: \.self) { kind in
+                            Text(kind.title).tag(kind)
+                        }
+                    }
+                } else {
+                    DetailEditableTextRow(label: "Type", text: binding.tableType)
+                }
                 DetailEditableTextRow(label: "Maker", text: binding.maker)
                 DetailEditableTextRow(label: "Country / Origin", text: binding.countryOrigin)
                 yearEditRow(label: "Made Year", value: binding.madeYear)
             } else {
+                DetailLabeledRow(label: "Role", value: table.role.title)
                 DetailLabeledRow(label: "Name", value: table.name)
-                DetailLabeledRow(label: "Type", value: table.tableType)
+                if table.role == .work {
+                    DetailLabeledRow(label: "Kind", value: table.workKind.title)
+                } else {
+                    DetailLabeledRow(label: "Type", value: table.tableType)
+                }
                 DetailLabeledRow(label: "Maker", value: table.maker)
                 DetailLabeledRow(label: "Country / Origin", value: table.countryOrigin)
                 DetailLabeledRow(label: "Made Year", value: table.madeYear.map(String.init) ?? "")
@@ -138,38 +160,78 @@ struct DisplayTableDetailView: View {
         }
     }
 
+    private func workSection(_ table: DisplayTable) -> some View {
+        DetailCard(title: "Work") {
+            if isEditing, let binding = draftBinding, binding.role.wrappedValue == .work {
+                DetailEditableTextRow(
+                    label: "Capacity (kg)",
+                    text: Binding(
+                        get: { binding.capacityKilograms.wrappedValue.map(String.init) ?? "" },
+                        set: { newValue in
+                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            binding.capacityKilograms.wrappedValue = trimmed.isEmpty ? nil : Int(trimmed)
+                        }
+                    )
+                )
+                Toggle("Height adjustable", isOn: binding.heightAdjustable)
+                if binding.heightAdjustable.wrappedValue {
+                    dimensionEditRow(title: "Min height", dimension: .potHeight, value: binding.minHeightMillimetres)
+                    dimensionEditRow(title: "Max height", dimension: .potHeight, value: binding.maxHeightMillimetres)
+                }
+            } else {
+                DetailLabeledRow(
+                    label: "Capacity",
+                    value: table.capacityKilograms.map { "\($0) kg" } ?? ""
+                )
+                DetailLabeledRow(label: "Height adjustable", value: table.heightAdjustable ? "Yes" : "No")
+                if table.heightAdjustable {
+                    DetailLabeledRow(label: "Height range", value: workHeightRangeSummary(table))
+                }
+            }
+        }
+    }
+
     private func physicalSection(_ table: DisplayTable) -> some View {
-        DetailCard(title: "Physical") {
+        let showDisplayPhysical = (isEditing ? (draft?.role ?? table.role) : table.role) == .display
+        return DetailCard(title: "Physical") {
             if isEditing, let binding = draftBinding {
                 dimensionEditRow(title: "Length", dimension: .potLength, value: binding.lengthMillimetres)
                 dimensionEditRow(title: "Width", dimension: .potWidth, value: binding.widthMillimetres)
                 dimensionEditRow(title: "Height", dimension: .potHeight, value: binding.heightMillimetres)
                 colourPicker(binding: binding.color)
-                DetailEditableTextRow(label: "Wood species", text: binding.woodSpecies)
-                DetailEditableTextRow(label: "Finish", text: binding.finish)
+                if showDisplayPhysical {
+                    DetailEditableTextRow(label: "Wood species", text: binding.woodSpecies)
+                    DetailEditableTextRow(label: "Finish", text: binding.finish)
+                }
                 DetailEditableTextRow(label: "Shape", text: binding.shape)
                 DetailEditableTextRow(label: "Condition", text: binding.condition)
-                DetailEditableTextRow(
-                    label: "Weight (g)",
-                    text: Binding(
-                        get: { binding.weightGrams.wrappedValue.map(String.init) ?? "" },
-                        set: { newValue in
-                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                            binding.weightGrams.wrappedValue = trimmed.isEmpty ? nil : Int(trimmed)
-                        }
+                if showDisplayPhysical {
+                    DetailEditableTextRow(
+                        label: "Weight (g)",
+                        text: Binding(
+                            get: { binding.weightGrams.wrappedValue.map(String.init) ?? "" },
+                            set: { newValue in
+                                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                binding.weightGrams.wrappedValue = trimmed.isEmpty ? nil : Int(trimmed)
+                            }
+                        )
                     )
-                )
+                }
             } else {
                 DetailLabeledRow(label: "Dimensions", value: dimensionsSummary(table))
                 DetailLabeledRow(label: "Colour", value: table.color)
-                DetailLabeledRow(label: "Wood species", value: table.woodSpecies)
-                DetailLabeledRow(label: "Finish", value: table.finish)
+                if showDisplayPhysical {
+                    DetailLabeledRow(label: "Wood species", value: table.woodSpecies)
+                    DetailLabeledRow(label: "Finish", value: table.finish)
+                }
                 DetailLabeledRow(label: "Shape", value: table.shape)
                 DetailLabeledRow(label: "Condition", value: table.condition)
-                DetailLabeledRow(
-                    label: "Weight",
-                    value: table.weightGrams.map { "\($0) g" } ?? ""
-                )
+                if showDisplayPhysical {
+                    DetailLabeledRow(
+                        label: "Weight",
+                        value: table.weightGrams.map { "\($0) g" } ?? ""
+                    )
+                }
             }
         }
     }
@@ -211,25 +273,30 @@ struct DisplayTableDetailView: View {
     }
 
     private func currentUseSection(_ table: DisplayTable) -> some View {
-        DetailCard(title: "Current Use") {
+        let isDisplay = table.role == .display
+        return DetailCard(title: "Current Use") {
             DetailLabeledRow(label: "Status", value: table.status.title)
 
-            if let treeID = table.linkedTreeID, let tree = treeService.getTree(id: treeID) {
-                DetailLabeledRow(label: "Linked Tree", value: TreePresentation.registryName(for: tree))
-                if let subtitle = TreePresentation.registrySubtitle(for: tree) {
-                    DetailLabeledRow(label: "Species", value: subtitle)
+            if isDisplay {
+                if let treeID = table.linkedTreeID, let tree = treeService.getTree(id: treeID) {
+                    DetailLabeledRow(label: "Linked Tree", value: TreePresentation.registryName(for: tree))
+                    if let subtitle = TreePresentation.registrySubtitle(for: tree) {
+                        DetailLabeledRow(label: "Species", value: subtitle)
+                    }
+                    Button("Unlink from Tree") {
+                        try? displayTableService.unassign(tableID: table.id)
+                    }
+                } else {
+                    DetailLabeledRow(label: "Linked Tree", value: "")
                 }
-                Button("Unlink from Tree") {
-                    try? displayTableService.unassign(tableID: table.id)
-                }
-            } else {
-                DetailLabeledRow(label: "Linked Tree", value: "")
             }
 
             HStack(spacing: FaloSpacing.small) {
                 switch table.status {
                 case .available:
-                    Button("Assign to Tree") { assignTreeTarget = DisplayTableAssignTarget(id: table.id) }
+                    if isDisplay {
+                        Button("Assign to Tree") { assignTreeTarget = DisplayTableAssignTarget(id: table.id) }
+                    }
                     Button("Mark Sold") { statusChangeKind = .sold }
                     Button("Mark Broken") { statusChangeKind = .broken }
                     Button("Mark Retired") { statusChangeKind = .retired }
@@ -365,9 +432,32 @@ struct DisplayTableDetailView: View {
     private func displayName(for table: DisplayTable) -> String {
         let trimmed = table.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
+        if table.role == .work {
+            return table.workKind.title
+        }
         let type = table.tableType.trimmingCharacters(in: .whitespacesAndNewlines)
         if !type.isEmpty { return type }
         return "Untitled Table"
+    }
+
+    private func workHeightRangeSummary(_ table: DisplayTable) -> String {
+        let system = appSettings.measurementSystem
+        let min = MeasurementService.string(
+            millimetres: table.minHeightMillimetres,
+            dimension: .potHeight,
+            system: system,
+            empty: ""
+        )
+        let max = MeasurementService.string(
+            millimetres: table.maxHeightMillimetres,
+            dimension: .potHeight,
+            system: system,
+            empty: ""
+        )
+        if min.isEmpty, max.isEmpty { return "" }
+        if min.isEmpty { return max }
+        if max.isEmpty { return min }
+        return "\(min) – \(max)"
     }
 
     private func beginEditing(_ table: DisplayTable) {
