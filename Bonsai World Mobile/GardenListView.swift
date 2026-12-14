@@ -36,16 +36,14 @@ struct GardenListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Gardens",
-                    message: "Gardens are the properties where your trees live. Open a garden for its locations and notes."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New Garden") {
-                    isShowingNewGarden = true
+                MobileToolbarHelpAndAction(
+                    helpTitle: "Gardens",
+                    helpMessage: "Gardens are the properties where your trees live. Open a garden for its locations and notes.",
+                    actionAccessibilityLabel: "New Garden",
+                    action: { isShowingNewGarden = true }
+                ) {
+                    Text("New Garden")
                 }
-                .accessibilityLabel("New Garden")
             }
         }
         .sheet(isPresented: $isShowingNewGarden, onDismiss: {

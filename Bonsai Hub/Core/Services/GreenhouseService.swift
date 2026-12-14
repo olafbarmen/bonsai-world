@@ -2,8 +2,8 @@
 //  GreenhouseService.swift
 //  Bonsai World
 //
-//  Greenhouses are 1:1 with Locations. Creating a greenhouse creates the Location
-//  so trees can stand there via the normal placement picker.
+//  Greenhouses are 1:1 with Locations. Add Greenhouse creates (or links) the
+//  Location so trees can stand there. Locations never auto-enter this list.
 //
 
 import Foundation
@@ -56,10 +56,14 @@ final class GreenhouseService {
         greenhouses = repository.getAllGreenhouses()
     }
 
-    /// Creates Greenhouse rows for existing Greenhouse / Cold Frame / Polytunnel Locations
-    /// that are not yet linked (e.g. “Drivhus”, “Kaldbenk” from before this module).
+    /// One-shot restore after the purge: put Greenhouse rows back from existing
+    /// Locations so the grower can delete manually. Does not run again.
+    /// Ongoing rule remains: only Add Greenhouse adds to this list.
     @discardableResult
-    func adoptExistingGreenhouseLocationsIfNeeded() -> Int {
+    func restoreGreenhousesFromLocationsForManualCleanupIfNeeded() -> Int {
+        let key = "bw.greenhouses.restoredForManualCleanup.v1"
+        guard !UserDefaults.standard.bool(forKey: key) else { return 0 }
+
         _ = referenceDataManager.revision
         let linked = Set(greenhouses.map(\.locationID))
         let typeByID = Dictionary(
@@ -69,7 +73,6 @@ final class GreenhouseService {
             guard !linked.contains(location.id) else { return false }
             return Self.isGreenhouseLocation(location, typeName: typeByID[location.locationTypeID]?.name)
         }
-        guard !candidates.isEmpty else { return 0 }
 
         var created = 0
         let now = Date.now
@@ -92,13 +95,11 @@ final class GreenhouseService {
                 _ = try repository.createGreenhouse(greenhouse)
                 created += 1
             } catch {
-                // Skip duplicates / write failures; remaining candidates retry next open.
                 continue
             }
         }
-        if created > 0 {
-            reload()
-        }
+        UserDefaults.standard.set(true, forKey: key)
+        if created > 0 { reload() }
         return created
     }
 
@@ -170,32 +171,12 @@ final class GreenhouseService {
             throw GreenhouseServiceError.missingLocationType
         }
 
-        var environment = LocationEnvironmentProfile.unset
-        environment.setting = draft.form.environmentSetting
-
-        let locationDraft = LocationReferenceDraft(
-            id: UUID(),
-            entityID: nil,
+        let locationID = try resolveLocationIDForNewGreenhouse(
             name: trimmed,
             gardenID: gardenID,
             locationTypeID: locationTypeID,
-            locationDescription: "",
-            notes: "",
-            sortOrder: referenceDataManager.nextSortOrder(in: .locations),
-            isActive: true,
-            isSystemSeed: false,
-            geographicPosition: nil,
-            environment: environment,
-            greenhouseSpringCheckYear: nil
+            form: draft.form
         )
-
-        let locationID: UUID
-        switch referenceDataManager.saveLocation(locationDraft) {
-        case .success(let id):
-            locationID = id
-        case .failure:
-            throw GreenhouseServiceError.locationSaveFailed
-        }
 
         let now = Date.now
         let greenhouse = Greenhouse(
@@ -296,6 +277,53 @@ final class GreenhouseService {
         }
         location.modifiedDate = .now
         referenceDataManager.restoreLocation(location)
+    }
+
+    /// Add Greenhouse → Location. Reuses an existing same-named Location in the garden
+    /// so cleanup of auto-listed rows does not block re-adding the structure.
+    private func resolveLocationIDForNewGreenhouse(
+        name: String,
+        gardenID: UUID,
+        locationTypeID: UUID,
+        form: GreenhouseForm
+    ) throws -> UUID {
+        if let existing = referenceDataManager.locations(inGarden: gardenID).first(where: {
+            $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+        }) {
+            if greenhouse(locationID: existing.id) != nil {
+                throw GreenhouseServiceError.locationSaveFailed
+            }
+            var linked = existing
+            linked.locationTypeID = locationTypeID
+            linked.environment.setting = form.environmentSetting
+            linked.modifiedDate = .now
+            referenceDataManager.restoreLocation(linked)
+            return existing.id
+        }
+
+        var environment = LocationEnvironmentProfile.unset
+        environment.setting = form.environmentSetting
+        let locationDraft = LocationReferenceDraft(
+            id: UUID(),
+            entityID: nil,
+            name: name,
+            gardenID: gardenID,
+            locationTypeID: locationTypeID,
+            locationDescription: "",
+            notes: "",
+            sortOrder: referenceDataManager.nextSortOrder(in: .locations),
+            isActive: true,
+            isSystemSeed: false,
+            geographicPosition: nil,
+            environment: environment,
+            greenhouseSpringCheckYear: nil
+        )
+        switch referenceDataManager.saveLocation(locationDraft) {
+        case .success(let id):
+            return id
+        case .failure:
+            throw GreenhouseServiceError.locationSaveFailed
+        }
     }
 
     private func locationTypeID(named name: String) -> UUID? {

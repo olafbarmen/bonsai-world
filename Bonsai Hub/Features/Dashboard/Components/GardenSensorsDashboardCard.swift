@@ -133,12 +133,23 @@ struct GardenSensorsDashboardCard: View {
         .padding(.horizontal, FaloSpacing.small)
         .padding(.vertical, FaloSpacing.xSmall)
         .background(
-            BonsaiWorldColors.canvas,
+            sensorTemperatureFill(for: row),
             in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
         )
         .fixedSize(horizontal: true, vertical: true)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.providerName), \(row.sensorName), \(metricsLine(row))")
+    }
+
+    /// Below 0 °C: quiet critical red. At/above 0: quiet information blue.
+    private func sensorTemperatureFill(for row: TelldusDashboardRow) -> Color {
+        guard let celsius = row.temperatureCelsius else {
+            return BonsaiWorldColors.canvas
+        }
+        if celsius < 0 {
+            return BonsaiWorldColors.statusTintFill(BonsaiWorldColors.statusCritical)
+        }
+        return BonsaiWorldColors.statusTintFill(BonsaiWorldColors.statusInformation)
     }
 
     private func statusCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {

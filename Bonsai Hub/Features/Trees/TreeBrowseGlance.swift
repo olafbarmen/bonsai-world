@@ -249,12 +249,17 @@ struct TreeBrowseGlance: View {
                         TreeBrowseRow(
                             tree: tree,
                             isSelected: tree.id == highlightedID,
-                            showsDivider: tree.id != lastID
-                        ) {
-                            selectTree(tree.id)
-                        } onOpen: {
-                            selectTree(tree.id, openInPlace: true)
-                        }
+                            showsDivider: tree.id != lastID,
+                            onSelect: { selectTree(tree.id) },
+                            onOpenMainPage: {
+                                appState.treeDetailSegment = .overview
+                                selectTree(tree.id, openInPlace: true)
+                            },
+                            onOpenShaping: {
+                                appState.treeDetailSegment = .shaping
+                                selectTree(tree.id, openInPlace: true)
+                            }
+                        )
                     }
                 }
             }
@@ -406,7 +411,8 @@ struct TreeBrowseRow: View {
     let isSelected: Bool
     var showsDivider: Bool = false
     let onSelect: () -> Void
-    let onOpen: () -> Void
+    let onOpenMainPage: () -> Void
+    let onOpenShaping: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: FaloSpacing.small) {
@@ -450,9 +456,19 @@ struct TreeBrowseRow: View {
             in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
         )
         .contentShape(RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous))
-        // AF2 — select on first tap; double-click still opens without waiting for the click interval.
+        // AF2 — select on first tap; double-click opens main page without waiting for the click interval.
         .onTapGesture(perform: onSelect)
-        .simultaneousGesture(TapGesture(count: 2).onEnded { onOpen() })
+        .simultaneousGesture(TapGesture(count: 2).onEnded { onOpenMainPage() })
+        .contextMenu {
+            Button("Open Tree Main Page") {
+                onSelect()
+                onOpenMainPage()
+            }
+            Button("Open Tree in Shaping") {
+                onSelect()
+                onOpenShaping()
+            }
+        }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .overlay(alignment: .bottom) {
             if showsDivider {

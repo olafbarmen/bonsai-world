@@ -83,16 +83,14 @@ struct SeedBatchListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Seeds",
-                    message: "Seed batches and stages. Open a batch for process, photos and notes. Advance stage when the batch moves on."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New Seed Batch") {
-                    isShowingNew = true
+                MobileToolbarHelpAndAction(
+                    helpTitle: "Seeds",
+                    helpMessage: "Seed batches and stages. Open a batch for process, photos and notes. Advance stage when the batch moves on.",
+                    actionAccessibilityLabel: "New Seed Batch",
+                    action: { isShowingNew = true }
+                ) {
+                    Text("New Seed Batch")
                 }
-                .accessibilityLabel("New Seed Batch")
             }
         }
         .sheet(isPresented: $isShowingNew, onDismiss: {

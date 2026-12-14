@@ -11,6 +11,7 @@ enum BonsAICloudClient {
     static func reply(
         prompt: String,
         imageJPEG: Data?,
+        priorTurns: [BonsAITurn] = [],
         context: BonsAIContext,
         provider: BonsAIAPIProvider = BonsAIAPIConfiguration.provider
     ) async throws -> BonsAIReply {
@@ -26,8 +27,16 @@ enum BonsAICloudClient {
         }
 
         let model = BonsAIAPIConfiguration.resolvedModelID(for: provider)
-        let wantsMarks = imageJPEG != nil && BonsAIPhotoAnnotationParsing.wantsMarkup(prompt: prompt)
+        let priorGrower = priorTurns.compactMap { $0.role == .grower ? $0.text : nil }
+        let wantsMarks = imageJPEG != nil && BonsAIPhotoAnnotationParsing.wantsMarkup(
+            prompt: prompt,
+            priorGrowerTexts: priorGrower
+        )
+        let history = BonsAIPhotoAnnotationParsing.conversationBlock(priorTurns: priorTurns)
         var userText = BonsAIKnowledgeSupport.enrichedPrompt(prompt: prompt, tree: context.tree)
+        if !history.isEmpty {
+            userText = history + "\n\nLatest grower message:\n" + userText
+        }
         if imageJPEG != nil {
             userText += "\n\nA photo is attached to this message. Use what you see in that photo."
         }
@@ -37,7 +46,7 @@ enum BonsAICloudClient {
 
             After your advice, on a new line write exactly \(BonsAIPhotoAnnotationParsing.marksPrefix) then JSON only:
             {"marks":[{"kind":"circle","x":0.5,"y":0.4,"label":"short"},{"kind":"arrow","x":0.3,"y":0.6,"x2":0.45,"y2":0.5,"label":"wire"}]}
-            Use 2–5 marks. x,y are 0…1 from the top-left of the photo. Labels max 4 words in the language of the question. Do not say you cannot illustrate or cannot generate an image — the app draws marks on the photo. Do not ask for a photo — it is already attached.
+            Use 2–5 marks. x,y are 0…1 from the top-left of the photo. Labels max 4 words in the language of the question. Do not say you cannot illustrate or cannot generate an image — the app draws marks on the photo. Do not ask for a photo — it is already attached. Never write MARKS_JSON without the JSON object on the same reply.
             """
         }
 
@@ -52,7 +61,9 @@ enum BonsAICloudClient {
 
         let text = BonsAIPhotoAnnotationParsing.strippingMarksJSON(from: raw)
         var annotated: Data?
-        if wantsMarks, let imageJPEG {
+        let shouldAnnotate = imageJPEG != nil
+            && (wantsMarks || BonsAIPhotoAnnotationParsing.mentionsMarksJSON(raw))
+        if shouldAnnotate, let imageJPEG {
             var marks = BonsAIPhotoAnnotationParsing.marks(from: raw)
             if marks.isEmpty {
                 marks = await marksOnlyRetry(

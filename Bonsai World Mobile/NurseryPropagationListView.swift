@@ -49,16 +49,14 @@ struct NurseryPropagationListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: kind.title,
-                    message: "\(kind.title) in the nursery. Open a project for stage, photos, and notes. New \(kind.singularTitle) starts one."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New \(kind.singularTitle)") {
-                    isShowingNew = true
+                MobileToolbarHelpAndAction(
+                    helpTitle: kind.title,
+                    helpMessage: "\(kind.title) in the nursery. Open a project for stage, photos, and notes. New \(kind.singularTitle) starts one.",
+                    actionAccessibilityLabel: "New \(kind.singularTitle)",
+                    action: { isShowingNew = true }
+                ) {
+                    Text("New \(kind.singularTitle)")
                 }
-                .accessibilityLabel("New \(kind.singularTitle)")
             }
         }
         .sheet(isPresented: $isShowingNew, onDismiss: {

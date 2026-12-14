@@ -39,16 +39,14 @@ struct SoilMixListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: title,
-                    message: "Soil mixes for trees and seeds. Open a mix for the recipe. New Soil Mix adds one."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New Soil Mix") {
-                    isShowingNew = true
+                MobileToolbarHelpAndAction(
+                    helpTitle: title,
+                    helpMessage: "Soil mixes for trees and seeds. Open a mix for the recipe. New Soil Mix adds one.",
+                    actionAccessibilityLabel: "New Soil Mix",
+                    action: { isShowingNew = true }
+                ) {
+                    Text("New Soil Mix")
                 }
-                .accessibilityLabel("New Soil Mix")
             }
         }
         .sheet(isPresented: $isShowingNew, onDismiss: {

@@ -94,6 +94,7 @@ final class BonsAIConversationEngine {
     func reply(
         to prompt: String,
         imageJPEG: Data?,
+        priorTurns: [BonsAITurn] = [],
         useCloudAPI: Bool = false,
         cloudProvider: BonsAIAPIProvider = .anthropic
     ) async throws -> BonsAIReply {
@@ -124,6 +125,7 @@ final class BonsAIConversationEngine {
                 return try await BonsAICloudClient.reply(
                     prompt: trimmed,
                     imageJPEG: photo,
+                    priorTurns: priorTurns,
                     context: context,
                     provider: cloudProvider
                 )
@@ -149,7 +151,11 @@ final class BonsAIConversationEngine {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) {
             do {
-                return try await liveSession().reply(to: trimmed, imageJPEG: photo)
+                return try await liveSession().reply(
+                    to: trimmed,
+                    imageJPEG: photo,
+                    priorTurns: priorTurns
+                )
             } catch {
                 live = nil
                 throw BonsAIEngineError.unavailable(BonsAIGenerationFailure.message(for: error))
@@ -222,8 +228,17 @@ private final class BonsAILiveSession {
         session = LanguageModelSession(instructions: context.instructions)
     }
 
-    func reply(to prompt: String, imageJPEG: Data?) async throws -> BonsAIReply {
-        let enriched = BonsAIKnowledgeSupport.enrichedPrompt(prompt: prompt, tree: context.tree)
+    func reply(
+        to prompt: String,
+        imageJPEG: Data?,
+        priorTurns: [BonsAITurn] = []
+    ) async throws -> BonsAIReply {
+        let history = BonsAIPhotoAnnotationParsing.conversationBlock(priorTurns: priorTurns)
+        let priorGrower = priorTurns.compactMap { $0.role == .grower ? $0.text : nil }
+        var enriched = BonsAIKnowledgeSupport.enrichedPrompt(prompt: prompt, tree: context.tree)
+        if !history.isEmpty {
+            enriched = history + "\n\nLatest grower message:\n" + enriched
+        }
         guard let imageJPEG else {
             let response = try await session.respond(to: enriched)
             return BonsAIReply(text: response.content)
@@ -232,7 +247,10 @@ private final class BonsAILiveSession {
             guard let cgImage = BonsAIImageCodec.cgImage(from: imageJPEG) else {
                 throw BonsAIEngineError.unreadablePhoto
             }
-            let wantsMarks = BonsAIPhotoAnnotationParsing.wantsMarkup(prompt: prompt)
+            let wantsMarks = BonsAIPhotoAnnotationParsing.wantsMarkup(
+                prompt: prompt,
+                priorGrowerTexts: priorGrower
+            )
             let baseQuestion = prompt.isEmpty
                 ? "Look at this photo. Say what you can see that matters for a bonsai, and where you are unsure."
                 : enriched
@@ -243,7 +261,7 @@ private final class BonsAILiveSession {
 
                 After your advice, on a new line write exactly \(BonsAIPhotoAnnotationParsing.marksPrefix) then JSON only:
                 {"marks":[{"kind":"circle","x":0.5,"y":0.4,"label":"short"},{"kind":"arrow","x":0.3,"y":0.6,"x2":0.45,"y2":0.5,"label":"wire"}]}
-                Use 2–5 marks. x,y are 0…1 from the top-left of the photo. Labels max 4 words in the language of the question. Do not say you cannot illustrate.
+                Use 2–5 marks. x,y are 0…1 from the top-left of the photo. Labels max 4 words in the language of the question. Do not say you cannot illustrate. Never write MARKS_JSON without the JSON object on the same reply.
                 """
             } else {
                 question = baseQuestion
@@ -256,8 +274,9 @@ private final class BonsAILiveSession {
             let raw = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
             let text = BonsAIPhotoAnnotationParsing.strippingMarksJSON(from: raw)
             var annotated: Data?
-            if wantsMarks {
-                let marks = BonsAIPhotoAnnotationParsing.marks(from: raw)
+            let shouldAnnotate = wantsMarks || BonsAIPhotoAnnotationParsing.mentionsMarksJSON(raw)
+            if shouldAnnotate {
+                var marks = BonsAIPhotoAnnotationParsing.marks(from: raw)
                 annotated = BonsAIPhotoAnnotator.annotate(jpeg: imageJPEG, marks: marks)
                 if annotated == nil {
                     annotated = await markupJPEGFallback(imageJPEG, cgImage: cgImage)

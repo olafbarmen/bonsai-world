@@ -41,6 +41,8 @@ enum MobileRoute: Hashable {
     case collections
     case collection(UUID)
     case tree(UUID)
+    /// Tree Shaping workbook (Mac: open tree on Shaping segment).
+    case treeShaping(UUID)
     case editTree(UUID)
     case handbook
     case handbookChapter(BonsaiHandbookChapter)
@@ -68,7 +70,7 @@ enum MobileRoute: Hashable {
 
 enum MobileRootTab: Hashable {
     case home
-    case trees
+    case bonsai
     case tasks
     case search
     case more
@@ -77,11 +79,21 @@ enum MobileRootTab: Hashable {
     init?(tabBarIndex: Int) {
         switch tabBarIndex {
         case 0: self = .home
-        case 1: self = .trees
+        case 1: self = .bonsai
         case 2: self = .tasks
         case 3: self = .search
         case 4: self = .more
         default: return nil
+        }
+    }
+
+    fileprivate var helperRootTitle: String {
+        switch self {
+        case .home: "Home"
+        case .bonsai: "Home"
+        case .tasks: "Tasks"
+        case .search: "Search"
+        case .more: "More"
         }
     }
 }
@@ -90,23 +102,19 @@ struct MobileRootView: View {
     @Environment(DemoLibrary.self) private var library
     @State private var selectedTab: MobileRootTab = .home
     @State private var homePath: [MobileRoute] = []
-    @State private var treesPath: [MobileRoute] = []
     @State private var tasksPath: [MobileRoute] = []
     @State private var searchPath: [MobileRoute] = []
     @State private var morePath: [MobileRoute] = []
+    @State private var isHelperPresented = false
     @State private var isShowingSettings = false
     @State private var telldusService = TelldusService()
     @State private var rainPointService = RainPointService()
 
     var body: some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: tabSelection) {
             NavigationStack(path: $homePath) {
                 MobileHomeView()
                     .font(FaloTypography.caption)
-                    .mobileBonsAIHelperOverlay(
-                        pageTitle: helperPageTitle(for: homePath, root: "Home"),
-                        treeID: helperTreeID(for: homePath)
-                    )
                     .navigationDestination(for: MobileRoute.self) { route in
                         mobileDestination(route, path: $homePath)
                             .font(FaloTypography.caption)
@@ -115,28 +123,17 @@ struct MobileRootView: View {
             .tabItem { Label("Home", systemImage: "house.fill") }
             .tag(MobileRootTab.home)
 
-            NavigationStack(path: $treesPath) {
-                TreeListView()
-                    .font(FaloTypography.caption)
-                    .mobileBonsAIHelperOverlay(
-                        pageTitle: helperPageTitle(for: treesPath, root: "Trees"),
-                        treeID: helperTreeID(for: treesPath)
-                    )
-                    .navigationDestination(for: MobileRoute.self) { route in
-                        mobileDestination(route, path: $treesPath)
-                            .font(FaloTypography.caption)
-                    }
+            NavigationStack {
+                BonsaiWorldColors.canvas
+                    .ignoresSafeArea()
             }
-            .tabItem { Label("Trees", systemImage: "leaf.fill") }
-            .tag(MobileRootTab.trees)
+            .tabItem { Label("BonsAI", systemImage: BonsAIHelperGlyph.systemName) }
+            .accessibilityLabel("Ask BonsAI")
+            .tag(MobileRootTab.bonsai)
 
             NavigationStack(path: $tasksPath) {
                 TaskListView()
                     .font(FaloTypography.caption)
-                    .mobileBonsAIHelperOverlay(
-                        pageTitle: helperPageTitle(for: tasksPath, root: "Tasks"),
-                        treeID: helperTreeID(for: tasksPath)
-                    )
                     .navigationDestination(for: MobileRoute.self) { route in
                         mobileDestination(route, path: $tasksPath)
                             .font(FaloTypography.caption)
@@ -152,10 +149,6 @@ struct MobileRootView: View {
                     appendRoute(route)
                 }
                 .font(FaloTypography.caption)
-                .mobileBonsAIHelperOverlay(
-                    pageTitle: helperPageTitle(for: searchPath, root: "Search"),
-                    treeID: helperTreeID(for: searchPath)
-                )
                 .navigationDestination(for: MobileRoute.self) { route in
                     mobileDestination(route, path: $searchPath)
                         .font(FaloTypography.caption)
@@ -169,10 +162,6 @@ struct MobileRootView: View {
                     isShowingSettings = true
                 }
                 .font(FaloTypography.caption)
-                .mobileBonsAIHelperOverlay(
-                    pageTitle: helperPageTitle(for: morePath, root: "More"),
-                    treeID: helperTreeID(for: morePath)
-                )
                 .navigationDestination(for: MobileRoute.self) { route in
                     mobileDestination(route, path: $morePath)
                         .font(FaloTypography.caption)
@@ -222,6 +211,17 @@ struct MobileRootView: View {
         .environment(\.appendMobileRoute, appendRoute)
         .environment(\.openMobileTree, openTree)
         .environment(\.openMobileSearch, openSearchTab)
+        .sheet(isPresented: $isHelperPresented) {
+            MobileBonsAIHelperButton(
+                pageTitle: currentHelperPageTitle,
+                treeID: currentHelperTreeID,
+                isPresented: $isHelperPresented
+            )
+            .environment(library)
+            .environment(telldusService)
+            .environment(rainPointService)
+            .environment(\.appendMobileRoute, appendRoute)
+        }
         .sheet(isPresented: $isShowingSettings) {
             MobileSettingsView()
                 .font(FaloTypography.caption)
@@ -242,10 +242,42 @@ struct MobileRootView: View {
         library.pendingTasks(due: .overdue).count
     }
 
+    /// BonsAI tab opens the helper sheet and stays on the current screen.
+    private var tabSelection: Binding<MobileRootTab> {
+        Binding(
+            get: { selectedTab },
+            set: { newValue in
+                if newValue == .bonsai {
+                    isHelperPresented = true
+                } else {
+                    selectedTab = newValue
+                }
+            }
+        )
+    }
+
+    private var currentHelperTreeID: UUID? {
+        helperTreeID(for: path(for: selectedTab))
+    }
+
+    private var currentHelperPageTitle: String {
+        helperPageTitle(for: path(for: selectedTab), root: selectedTab.helperRootTitle)
+    }
+
+    private func path(for tab: MobileRootTab) -> [MobileRoute] {
+        switch tab {
+        case .home: homePath
+        case .bonsai: homePath
+        case .tasks: tasksPath
+        case .search: searchPath
+        case .more: morePath
+        }
+    }
+
     private func helperTreeID(for path: [MobileRoute]) -> UUID? {
         guard let last = path.last else { return nil }
         switch last {
-        case .tree(let id), .editTree(let id), .imagesForTree(let id):
+        case .tree(let id), .treeShaping(let id), .editTree(let id), .imagesForTree(let id):
             return id
         case .bonsai(let id):
             return id
@@ -262,6 +294,10 @@ struct MobileRootView: View {
                 return MobileTreePresentation.title(for: tree)
             }
             return root
+        case .treeShaping:
+            return "Shaping"
+        case .myTrees:
+            return "Trees"
         case .collections, .collection:
             return "Collections"
         case .yamadori, .yamadoriTrip, .yamadoriFind:
@@ -281,10 +317,14 @@ struct MobileRootView: View {
 
     /// A second tap on the current tab leaves Handbook, a lesson, or any other pushed screen.
     private func popToRoot(_ tab: MobileRootTab) {
+        if tab == .bonsai {
+            isHelperPresented = true
+            return
+        }
         withAnimation {
             switch tab {
             case .home: homePath = []
-            case .trees: treesPath = []
+            case .bonsai: break
             case .tasks: tasksPath = []
             case .search: searchPath = []
             case .more: morePath = []
@@ -298,8 +338,20 @@ struct MobileRootView: View {
     }
 
     private func openTree(_ treeID: UUID) {
-        selectedTab = .trees
-        treesPath = [.tree(treeID)]
+        let route = MobileRoute.tree(treeID)
+        switch selectedTab {
+        case .home:
+            if homePath.last != route { homePath.append(route) }
+        case .tasks:
+            if tasksPath.last != route { tasksPath.append(route) }
+        case .search:
+            if searchPath.last != route { searchPath.append(route) }
+        case .more:
+            if morePath.last != route { morePath.append(route) }
+        case .bonsai:
+            selectedTab = .home
+            if homePath.last != route { homePath.append(route) }
+        }
     }
 
     private func appendRoute(_ route: MobileRoute) {
@@ -307,8 +359,12 @@ struct MobileRootView: View {
         case .tree(let id):
             openTree(id)
         case .myTrees:
-            selectedTab = .trees
-            treesPath = []
+            if selectedTab == .home {
+                if homePath.last != .myTrees { homePath.append(.myTrees) }
+            } else {
+                selectedTab = .more
+                morePath = [.myTrees]
+            }
         case .tasks:
             selectedTab = .tasks
             tasksPath = []
@@ -319,25 +375,25 @@ struct MobileRootView: View {
             selectedTab = .more
             morePath = [.care, route]
         case .editTree(let id):
-            selectedTab = .trees
-            if treesPath.contains(.tree(id)) {
-                treesPath.append(.editTree(id))
-            } else {
-                treesPath = [.tree(id), .editTree(id)]
-            }
+            openTree(id)
+            appendOnCurrentTab(.editTree(id))
         default:
-            switch selectedTab {
-            case .home:
-                homePath.append(route)
-            case .trees:
-                treesPath.append(route)
-            case .tasks:
-                tasksPath.append(route)
-            case .search:
-                searchPath.append(route)
-            case .more:
-                morePath.append(route)
-            }
+            appendOnCurrentTab(route)
+        }
+    }
+
+    private func appendOnCurrentTab(_ route: MobileRoute) {
+        switch selectedTab {
+        case .home:
+            homePath.append(route)
+        case .bonsai:
+            homePath.append(route)
+        case .tasks:
+            tasksPath.append(route)
+        case .search:
+            searchPath.append(route)
+        case .more:
+            morePath.append(route)
         }
     }
 
@@ -444,6 +500,8 @@ struct MobileRootView: View {
             } else {
                 ContentUnavailableView("Tree not found", systemImage: "leaf")
             }
+        case .treeShaping(let treeID):
+            TreeShapingView(treeID: treeID)
         case .editTree(let treeID):
             EditTreeView(treeID: treeID)
         case .handbook:

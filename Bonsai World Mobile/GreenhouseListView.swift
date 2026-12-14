@@ -21,7 +21,7 @@ struct GreenhouseListView: View {
                 ContentUnavailableView {
                     Label("No Greenhouses yet", systemImage: "building.2")
                 } description: {
-                    Text("Add a glass house, wall greenhouse, tunnel, cold frame, or heat tent. Each one becomes a Location so trees can stand there.")
+                    Text("Add a glass house, wall greenhouse, tunnel, cold frame, or heat tent with Add Greenhouse. That also creates the Location so trees can stand there.")
                 } actions: {
                     Button("Add Greenhouse") { isShowingNew = true }
                 }
@@ -45,17 +45,15 @@ struct GreenhouseListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Greenhouses",
-                    message: "Structures in the garden — glass houses, tunnels, cold frames, and heat tents. Opening one shows trees that stand there."
-                )
+                MobileToolbarHelpAndAction(
+                    helpTitle: "Greenhouses",
+                    helpMessage: "Only structures you add with Add Greenhouse. Each one also becomes a Location so trees can stand there.",
+                    actionAccessibilityLabel: "Add Greenhouse",
+                    action: { isShowingNew = true }
+                ) {
+                    Text("Add Greenhouse")
+                }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Add Greenhouse") { isShowingNew = true }
-            }
-        }
-        .onAppear {
-            _ = library.adoptExistingGreenhouseLocationsIfNeeded()
         }
         .sheet(isPresented: $isShowingNew, onDismiss: {
             if let id = pendingCreatedID {

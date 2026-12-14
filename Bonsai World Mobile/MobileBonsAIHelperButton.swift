@@ -2,8 +2,8 @@
 //  MobileBonsAIHelperButton.swift
 //  Bonsai World
 //
-//  Floating sparkles control (not menu bar). Sheet asks in place via API key;
-//  optional Open in BonsAI for more. Same dual-mode as Mac: app how-to + grower advice.
+//  Tab-bar Ask BonsAI sheet. Asks in place via API key; optional Open in BonsAI
+//  for more. Same dual-mode as Mac: app how-to + grower advice.
 //
 
 import PhotosUI
@@ -13,12 +13,12 @@ import UIKit
 struct MobileBonsAIHelperButton: View {
     var pageTitle: String
     var treeID: UUID? = nil
+    @Binding var isPresented: Bool
 
     @Environment(DemoLibrary.self) private var library
     @Environment(TelldusService.self) private var telldusService
     @Environment(RainPointService.self) private var rainPointService
     @Environment(\.appendMobileRoute) private var appendMobileRoute
-    @State private var isPresented = false
     /// Class session so sheet remounts cannot wipe Ask mid-typing.
     @State private var compose = BonsAIComposeSession()
     @State private var photoPickerItem: PhotosPickerItem?
@@ -28,26 +28,7 @@ struct MobileBonsAIHelperButton: View {
     @State private var engine: BonsAIConversationEngine?
 
     var body: some View {
-        Button {
-            isPresented = true
-        } label: {
-            Image(systemName: BonsAIHelperGlyph.systemName)
-                .font(MobileHelpGlyph.font)
-                .foregroundStyle(BonsaiWorldColors.accent)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-                .background(
-                    Circle()
-                        .fill(BonsaiWorldColors.surface)
-                        .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
-                )
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel("Ask BonsAI")
-        .accessibilityHint(pageTitle)
-        .sheet(isPresented: $isPresented) {
-            helperSheet
-        }
+        helperSheet
     }
 
     private var canAsk: Bool {
@@ -352,22 +333,3 @@ struct MobileBonsAIHelperButton: View {
     }
 }
 
-/// Floating sparkles over the screen (top trailing), not the menu bar.
-struct MobileBonsAIHelperOverlay: ViewModifier {
-    var pageTitle: String
-    var treeID: UUID? = nil
-
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .topTrailing) {
-            MobileBonsAIHelperButton(pageTitle: pageTitle, treeID: treeID)
-                .padding(.top, FaloSpacing.small)
-                .padding(.trailing, FaloSpacing.medium)
-        }
-    }
-}
-
-extension View {
-    func mobileBonsAIHelperOverlay(pageTitle: String, treeID: UUID? = nil) -> some View {
-        modifier(MobileBonsAIHelperOverlay(pageTitle: pageTitle, treeID: treeID))
-    }
-}

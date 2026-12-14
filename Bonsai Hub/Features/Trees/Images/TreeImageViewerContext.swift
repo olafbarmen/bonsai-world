@@ -28,6 +28,8 @@ struct TreeImageViewerContext: Identifiable, Codable, Hashable, Sendable {
     var presentationMode: TreeImageViewerPresentationMode = .single
     /// Which saved display crop to apply when loading pixels.
     var displayContext: ImagePresentationContext = .treeThumbnail
+    /// When true, the viewer offers Delete This Photo (Shaping / sketch opens).
+    var allowsDelete: Bool = false
 
     init(
         id: UUID = UUID(),
@@ -36,7 +38,8 @@ struct TreeImageViewerContext: Identifiable, Codable, Hashable, Sendable {
         selectedImageID: UUID,
         comparisonImageID: UUID? = nil,
         presentationMode: TreeImageViewerPresentationMode = .single,
-        displayContext: ImagePresentationContext = .treeThumbnail
+        displayContext: ImagePresentationContext = .treeThumbnail,
+        allowsDelete: Bool = false
     ) {
         self.id = id
         self.treeID = treeID
@@ -45,6 +48,7 @@ struct TreeImageViewerContext: Identifiable, Codable, Hashable, Sendable {
         self.comparisonImageID = comparisonImageID
         self.presentationMode = presentationMode
         self.displayContext = displayContext
+        self.allowsDelete = allowsDelete
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -55,6 +59,7 @@ struct TreeImageViewerContext: Identifiable, Codable, Hashable, Sendable {
         case comparisonImageID
         case presentationMode
         case displayContext
+        case allowsDelete
     }
 
     init(from decoder: Decoder) throws {
@@ -66,6 +71,7 @@ struct TreeImageViewerContext: Identifiable, Codable, Hashable, Sendable {
         comparisonImageID = try container.decodeIfPresent(UUID.self, forKey: .comparisonImageID)
         presentationMode = try container.decodeIfPresent(TreeImageViewerPresentationMode.self, forKey: .presentationMode) ?? .single
         displayContext = try container.decodeIfPresent(ImagePresentationContext.self, forKey: .displayContext) ?? .treeThumbnail
+        allowsDelete = try container.decodeIfPresent(Bool.self, forKey: .allowsDelete) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -77,6 +83,7 @@ struct TreeImageViewerContext: Identifiable, Codable, Hashable, Sendable {
         try container.encodeIfPresent(comparisonImageID, forKey: .comparisonImageID)
         try container.encode(presentationMode, forKey: .presentationMode)
         try container.encode(displayContext, forKey: .displayContext)
+        try container.encode(allowsDelete, forKey: .allowsDelete)
     }
 
     var selectedIndex: Int? {

@@ -11,6 +11,7 @@ struct VisionEditorView: View {
     let treeID: UUID
 
     @Environment(TreeService.self) private var treeService
+    @Environment(ImageService.self) private var imageService
 
     @State private var vision = TreeVision.empty
     @State private var saveTask: Task<Void, Never>?
@@ -32,6 +33,12 @@ struct VisionEditorView: View {
         }
         .onChange(of: vision) { _, _ in
             scheduleSave()
+        }
+        .onChange(of: imageService.presentationRevision) { _, _ in
+            let liveIDs = sanitizedVision(from: tree).referenceImageIDs
+            guard vision.referenceImageIDs != liveIDs else { return }
+            saveTask?.cancel()
+            vision.referenceImageIDs = liveIDs
         }
         .onDisappear {
             saveTask?.cancel()
@@ -65,8 +72,7 @@ struct VisionEditorView: View {
             ShapingReferenceImagesSection(
                 treeID: treeID,
                 imageIDs: $vision.referenceImageIDs,
-                showsTitle: false,
-                helperText: "Inspiration for this Vision — not photos of this tree."
+                showsTitle: false
             )
         }
     }

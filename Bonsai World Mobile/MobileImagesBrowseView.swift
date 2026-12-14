@@ -75,15 +75,15 @@ struct MobileImagesBrowseView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Images",
-                    message: "Photos from trees, seeds, and finds. Primary marks a tree’s main photo. Open a photo to view it large."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Toggle("Primary Images", isOn: $primaryOnly)
-                    .toggleStyle(.button)
-                    .accessibilityLabel("Primary Images")
+                HStack(spacing: FaloSpacing.medium) {
+                    MobileContextualHelpButton(
+                        title: "Images",
+                        message: "Photos from trees, seeds, and finds. Primary marks a tree’s main photo. Open a photo to view it large."
+                    )
+                    Toggle("Primary Images", isOn: $primaryOnly)
+                        .toggleStyle(.button)
+                        .accessibilityLabel("Primary Images")
+                }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {

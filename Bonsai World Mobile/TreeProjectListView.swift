@@ -43,14 +43,14 @@ struct TreeProjectListView: View {
         .toolbarColorScheme(.light, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Projects",
-                    message: "Tree projects in progress. Open a project for steps, photos, and linked trees. New Project adds one."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New Project") { isShowingNew = true }
-                    .accessibilityLabel("New Project")
+                MobileToolbarHelpAndAction(
+                    helpTitle: "Projects",
+                    helpMessage: "Tree projects in progress. Open a project for steps, photos, and linked trees. New Project adds one.",
+                    actionAccessibilityLabel: "New Project",
+                    action: { isShowingNew = true }
+                ) {
+                    Text("New Project")
+                }
             }
         }
         .sheet(isPresented: $isShowingNew, onDismiss: {

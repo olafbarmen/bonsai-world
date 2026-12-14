@@ -109,12 +109,15 @@ struct TreeWorkspaceView: View {
                             TreeBrowseRow(
                                 tree: tree,
                                 isSelected: tree.id == appState.selectedTreeID,
-                                showsDivider: tree.id != rows.last?.id
-                            ) {
-                                selectShapingTree(tree.id)
-                            } onOpen: {
-                                selectShapingTree(tree.id, openInPlace: true)
-                            }
+                                showsDivider: tree.id != rows.last?.id,
+                                onSelect: { selectShapingTree(tree.id) },
+                                onOpenMainPage: {
+                                    selectShapingTree(tree.id, openInPlace: true, segment: .overview)
+                                },
+                                onOpenShaping: {
+                                    selectShapingTree(tree.id, openInPlace: true, segment: .shaping)
+                                }
+                            )
                         }
                     }
                 }
@@ -154,12 +157,16 @@ struct TreeWorkspaceView: View {
         }
     }
 
-    private func selectShapingTree(_ id: UUID, openInPlace: Bool = false) {
-        appState.treeDetailSegment = .shaping
+    private func selectShapingTree(
+        _ id: UUID,
+        openInPlace: Bool = false,
+        segment: TreeDetailSegment = .shaping
+    ) {
+        appState.treeDetailSegment = segment
         appState.selectedTreeID = id
         if openInPlace {
             appState.openTreeInPlace(treeID: id)
-            appState.treeDetailSegment = .shaping
+            appState.treeDetailSegment = segment
         }
     }
 

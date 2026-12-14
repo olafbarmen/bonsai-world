@@ -2,7 +2,7 @@
 //  MobileMoreView.swift
 //  Bonsai World
 //
-//  More tab — My World. Field worlds live on Home.
+//  More tab — Trees, Care, My World. Field worlds live on Home.
 //
 
 import SwiftUI
@@ -13,6 +13,13 @@ struct MobileMoreView: View {
     var body: some View {
         List {
             Section {
+                NavigationLink(value: MobileRoute.myTrees) {
+                    Label("Trees", systemImage: "leaf.fill")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textPrimary)
+                }
+                .listRowBackground(BonsaiWorldColors.surface)
+                .accessibilityLabel("Trees")
                 NavigationLink(value: MobileRoute.care) {
                     Label("Care", systemImage: "drop")
                         .font(FaloTypography.caption)

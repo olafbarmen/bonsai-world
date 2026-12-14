@@ -1991,17 +1991,20 @@ final class DemoLibrary: @unchecked Sendable {
         orderedGreenhouses.filter { $0.gardenID == gardenID }
     }
 
-    /// Creates Greenhouse rows for existing Greenhouse / Cold Frame / Polytunnel Locations
-    /// that are not yet linked (e.g. “Drivhus”, “Kaldbenk”).
+    /// One-shot restore after the purge: Greenhouse rows from Locations again
+    /// so the grower can delete manually. Does not run again.
+    /// Ongoing rule: only Add Greenhouse adds to this list.
     @discardableResult
-    func adoptExistingGreenhouseLocationsIfNeeded() -> Int {
+    func restoreGreenhousesFromLocationsForManualCleanupIfNeeded() -> Int {
+        let key = "bw.greenhouses.restoredForManualCleanup.v1"
+        guard !UserDefaults.standard.bool(forKey: key) else { return 0 }
+
         let linked = Set(greenhouses.map(\.locationID))
         let candidates = locations.filter { location in
             guard !linked.contains(location.id) else { return false }
             let typeName = CanonicalLocationID.locationTypeName(for: location.locationTypeID)
             return Self.isGreenhouseLocationCandidate(location, typeName: typeName)
         }
-        guard !candidates.isEmpty else { return 0 }
 
         var created = 0
         let now = Date.now
@@ -2027,10 +2030,52 @@ final class DemoLibrary: @unchecked Sendable {
             greenhouses.append(greenhouse)
             created += 1
         }
+        UserDefaults.standard.set(true, forKey: key)
         if created > 0 {
             persistAll()
         }
         return created
+    }
+
+    private static func isGreenhouseLocationCandidate(_ location: Location, typeName: String?) -> Bool {
+        if let setting = location.environment.setting, setting.needsGreenhouseSpringCheck {
+            return true
+        }
+        let type = (typeName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if type == "greenhouse" || type == "cold frame" || type == "polytunnel" {
+            return true
+        }
+        let name = location.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let markers = ["drivhus", "kaldbenk", "polytunnel", "veksthus", "varmetelt", "tunnel"]
+        return markers.contains { name.contains($0) }
+    }
+
+    private static func inferredGreenhouseForm(for location: Location, typeName: String?) -> GreenhouseForm {
+        let name = location.name.lowercased()
+        if name.contains("kaldbenk") || name.contains("cold frame") {
+            return .coldFrame
+        }
+        if name.contains("varmetelt") || name.contains("heat tent") || name.contains("telt") {
+            return .heatTent
+        }
+        if name.contains("vegg") || name.contains("wall") {
+            return .wallMounted
+        }
+        if name.contains("polytunnel") {
+            return .polytunnel
+        }
+        if name.contains("tunnel") {
+            return .tunnel
+        }
+        switch location.environment.setting {
+        case .coldGreenhouse: return .coldFrame
+        case .polytunnel: return .polytunnel
+        case .greenhouse, .indoor, .outdoor, .none: break
+        }
+        let type = (typeName ?? "").lowercased()
+        if type == "cold frame" { return .coldFrame }
+        if type == "polytunnel" { return .polytunnel }
+        return .freestanding
     }
 
     @discardableResult
@@ -2042,23 +2087,41 @@ final class DemoLibrary: @unchecked Sendable {
             throw MobileGreenhouseError.missingLocationType
         }
 
-        var environment = LocationEnvironmentProfile.unset
-        environment.setting = draft.form.environmentSetting
-        let nextOrder = (locations.map(\.sortOrder).max() ?? 0) + 1
-        let location = Location(
-            name: trimmed,
-            gardenID: gardenID,
-            locationTypeID: locationTypeID,
-            sortOrder: nextOrder,
-            isSystemSeed: false,
-            environment: environment
-        )
-        locations.append(location)
-        enqueueLocationCloudKitIfNeeded(id: location.id, deleted: false)
+        let locationID: UUID
+        if let existing = locations.first(where: {
+            $0.gardenID == gardenID
+                && $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            if greenhouses.contains(where: { $0.locationID == existing.id }) {
+                throw MobileGreenhouseError.duplicateLocation
+            }
+            if let index = locations.firstIndex(where: { $0.id == existing.id }) {
+                locations[index].locationTypeID = locationTypeID
+                locations[index].environment.setting = draft.form.environmentSetting
+                locations[index].modifiedDate = .now
+                enqueueLocationCloudKitIfNeeded(id: existing.id, deleted: false)
+            }
+            locationID = existing.id
+        } else {
+            var environment = LocationEnvironmentProfile.unset
+            environment.setting = draft.form.environmentSetting
+            let nextOrder = (locations.map(\.sortOrder).max() ?? 0) + 1
+            let location = Location(
+                name: trimmed,
+                gardenID: gardenID,
+                locationTypeID: locationTypeID,
+                sortOrder: nextOrder,
+                isSystemSeed: false,
+                environment: environment
+            )
+            locations.append(location)
+            enqueueLocationCloudKitIfNeeded(id: location.id, deleted: false)
+            locationID = location.id
+        }
 
         let now = Date.now
         let greenhouse = Greenhouse(
-            locationID: location.id,
+            locationID: locationID,
             gardenID: gardenID,
             name: trimmed,
             form: draft.form,
@@ -2151,47 +2214,6 @@ final class DemoLibrary: @unchecked Sendable {
         CanonicalLocationID.locationTypeCatalog
             .first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }?
             .id
-    }
-
-    private static func isGreenhouseLocationCandidate(_ location: Location, typeName: String?) -> Bool {
-        if let setting = location.environment.setting, setting.needsGreenhouseSpringCheck {
-            return true
-        }
-        let type = (typeName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if type == "greenhouse" || type == "cold frame" || type == "polytunnel" {
-            return true
-        }
-        let name = location.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let markers = ["drivhus", "kaldbenk", "polytunnel", "veksthus", "varmetelt", "tunnel"]
-        return markers.contains { name.contains($0) }
-    }
-
-    private static func inferredGreenhouseForm(for location: Location, typeName: String?) -> GreenhouseForm {
-        let name = location.name.lowercased()
-        if name.contains("kaldbenk") || name.contains("cold frame") {
-            return .coldFrame
-        }
-        if name.contains("varmetelt") || name.contains("heat tent") || name.contains("telt") {
-            return .heatTent
-        }
-        if name.contains("vegg") || name.contains("wall") {
-            return .wallMounted
-        }
-        if name.contains("polytunnel") {
-            return .polytunnel
-        }
-        if name.contains("tunnel") {
-            return .tunnel
-        }
-        switch location.environment.setting {
-        case .coldGreenhouse: return .coldFrame
-        case .polytunnel: return .polytunnel
-        case .greenhouse, .indoor, .outdoor, .none: break
-        }
-        let type = (typeName ?? "").lowercased()
-        if type == "cold frame" { return .coldFrame }
-        if type == "polytunnel" { return .polytunnel }
-        return .freestanding
     }
 
     func trees(at locationID: UUID) -> [Tree] {
@@ -7569,7 +7591,7 @@ final class DemoLibrary: @unchecked Sendable {
                             try store.saveGreenhouses(greenhouses)
                         }
                     }
-                    _ = adoptExistingGreenhouseLocationsIfNeeded()
+                    _ = restoreGreenhousesFromLocationsForManualCleanupIfNeeded()
                 } catch MobileLibraryStoreError.notLocal {
                     greenhouses = []
                     requestICloudDownload()
@@ -8682,6 +8704,66 @@ final class DemoLibrary: @unchecked Sendable {
         trees[index].modifiedDate = .now
         persistPhoto(asset, jpegData: jpegData)
         return asset
+    }
+
+    /// Sketch from a tree photo: Images catalog + Shaping link only (not tree Overview gallery).
+    @discardableResult
+    func addShapingSketchPhoto(
+        treeID: UUID,
+        area: ShapingAreaID,
+        jpegData: Data,
+        width: Int,
+        height: Int,
+        fileName: String
+    ) -> ImageAsset? {
+        guard let index = trees.firstIndex(where: { $0.id == treeID }) else { return nil }
+        guard let asset = stagePhoto(
+            jpegData: jpegData,
+            width: width,
+            height: height,
+            fileName: fileName,
+            becomesPrimary: false
+        ) else { return nil }
+        var shaping = trees[index].shaping ?? .empty
+        if !shaping.didMigrateVision {
+            if let vision = trees[index].vision {
+                shaping.migrateFromVision(vision)
+            }
+            shaping.didMigrateVision = true
+        }
+        var record = shaping.record(for: area)
+        if !record.referenceImageIDs.contains(asset.id) {
+            record.referenceImageIDs.append(asset.id)
+        }
+        shaping.setRecord(record, for: area)
+        trees[index].shaping = shaping
+        trees[index].modifiedDate = .now
+        persistPhoto(asset, jpegData: jpegData)
+        return asset
+    }
+
+    /// Removes a sketch / reference photo from the tree gallery and all shaping / vision links.
+    func detachShapingSketchPhoto(treeID: UUID, imageID: UUID) {
+        guard let index = trees.firstIndex(where: { $0.id == treeID }) else { return }
+        trees[index].imageIDs.removeAll { $0 == imageID }
+        if trees[index].primaryImageID == imageID {
+            trees[index].primaryImageID = trees[index].imageIDs.first
+        }
+        if var vision = trees[index].vision {
+            vision.referenceImageIDs.removeAll { $0 == imageID }
+            trees[index].vision = vision
+        }
+        if var shaping = trees[index].shaping {
+            for key in Array(shaping.areas.keys) {
+                var record = shaping.areas[key] ?? .empty
+                record.referenceImageIDs.removeAll { $0 == imageID }
+                shaping.areas[key] = record
+            }
+            trees[index].shaping = shaping
+        }
+        trees[index].modifiedDate = .now
+        discardImageAsset(id: imageID)
+        persistAll()
     }
 
     /// Adds a JPEG to the Images catalog only (no tree / pot / find link). Used by BonsAI Save to Images.

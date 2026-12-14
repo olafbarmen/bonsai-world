@@ -115,4 +115,24 @@ struct TelldusDashboardRow: Identifiable, Equatable, Sendable {
     var rain: String?
     var wind: String?
     var detail: String?
+
+    /// Celsius from the display string (`5,1°`, `-1,0°`). Nil when no temperature.
+    var temperatureCelsius: Double? {
+        guard let temperature else { return nil }
+        var digits = ""
+        var sawDigit = false
+        for character in temperature {
+            if character == "-" && digits.isEmpty {
+                digits.append(character)
+            } else if character.isNumber {
+                digits.append(character)
+                sawDigit = true
+            } else if (character == "," || character == ".") && sawDigit && !digits.contains(".") {
+                digits.append(".")
+            } else if sawDigit {
+                break
+            }
+        }
+        return Double(digits)
+    }
 }

@@ -36,16 +36,14 @@ struct LocationListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Locations",
-                    message: "Places inside a garden — benches, shelves, and zones. Open a location to see which trees stand there."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New Location") {
-                    isShowingNewLocation = true
+                MobileToolbarHelpAndAction(
+                    helpTitle: "Locations",
+                    helpMessage: "Places inside a garden — benches, shelves, and zones. Open a location to see which trees stand there.",
+                    actionAccessibilityLabel: "New Location",
+                    action: { isShowingNewLocation = true }
+                ) {
+                    Text("New Location")
                 }
-                .accessibilityLabel("New Location")
             }
         }
         .sheet(isPresented: $isShowingNewLocation, onDismiss: {

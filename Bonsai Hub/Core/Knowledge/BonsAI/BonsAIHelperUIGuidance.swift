@@ -55,8 +55,8 @@ enum BonsAIHelperUIGuidance {
         case "Home":
             return [
                 "Weather / forecast is already on this Home screen under the greeting",
-                "Garden sensors (Telldus) also appear on Home when configured",
-                "Trees, Tasks, and Search are bottom tabs; More is only Care and My World"
+                "Garden sensors appear on Home above Care Calendar when configured",
+                "Bottom tabs are Home, BonsAI, Tasks, Search, More. Trees is on Home and under More"
             ]
         case "Trees":
             return ["Add Tree", "Open a tree for Edit and work"]
@@ -66,8 +66,8 @@ enum BonsAIHelperUIGuidance {
             return ["Search the library"]
         case "More":
             return [
-                "Only Care and My World",
-                "Collections, Yamadori, Inventory, Knowledge, and BonsAI are Home doorways, not More",
+                "Trees, Care, and My World",
+                "Collections, Yamadori, Inventory, Knowledge, and full BonsAI are Home doorways, not More",
                 "Weather is on the Home tab under the greeting"
             ]
         default:
@@ -115,13 +115,13 @@ enum BonsAIHelperUIGuidance {
     System: version.
     API Add-on holds BonsAI keys (Claude or OpenAI) and Other APIs (Telldus Live, RainPoint Home). Add add-on stays on Other APIs so another garden API can be added. Each add-on has its own keys: Telldus four keys, RainPoint email, password, and country code (same as RainPoint Home). Keys stay on this device. Garden sensors on Dashboard / Home need keys and a Location on each sensor.
 
-    iPhone bottom tabs: Home, Trees, Tasks, Search, More. There is no Context Tools sidebar. Creates are buttons on the page or the Home shortcuts.
+    iPhone bottom tabs: Home, BonsAI (Ask helper), Tasks, Search, More. There is no Context Tools sidebar. Creates are buttons on the page or the Home shortcuts. Trees is on Home and under More.
 
-    Home, top to bottom: greeting, then Weather (needs Garden position in My World — not under More), then Garden sensors when Telldus Live or RainPoint Home is set up, then counts (My Trees, Pots, Yamadori trees), Today, Attention (Attention, Alerts, Collections, Library, and a Care Calendar bar), shortcuts Add Tree, Add Work, Take Photo, Notes, then My Trees and Recent activity.
+    Home, top to bottom: greeting, then Weather (needs Garden position in My World — not under More), then counts (My Trees, Pots, Yamadori trees), Today, Attention (Attention, Alerts, Collections, Library), then Garden sensors when Telldus Live or RainPoint Home is set up, then the Care Calendar bar, shortcuts Add Tree, Add Work, Take Photo, Notes, then My Trees and Recent activity.
     Home doorways, in order: Garden (Trees, Projects, Collections, Locations, Greenhouses, Gardens), Nursery (Seeds, Cuttings, Air Layers), Yamadori, Inventory (Pots, Soil, Soil Mixes, Fertilizers, Wire, Tools, Chemicals, Consumables — no Tables, no Stock Report), Economy, Media (Images only), Knowledge (BonsAI, Bonsai Handbook, Care Calendar, Species Library, Fertilizer Guides, Seed Stratification).
 
-    Trees tab is the tree list. Tasks tab uses the same horizons as Mac. Search finds trees, gardens, collections, pots, yamadori, seeds, projects, propagation, work, inventory, soil, tasks, images, Handbook, Species Library, and places.
+    The BonsAI tab opens the Ask helper for the screen you were on. Full BonsAI is a Home Knowledge doorway. Tasks tab uses the same horizons as Mac. Search finds trees, gardens, collections, pots, yamadori, seeds, projects, propagation, work, inventory, soil, tasks, images, Handbook, Species Library, and places.
 
-    More contains only Care and My World. It does not contain Weather, Collections, Yamadori, Inventory, Knowledge, or BonsAI. My World on iPhone is the same list as Mac, opened from More → My World. Library export/import is My World → Library Management.
+    More contains Trees, Care, and My World. It does not contain Weather, Collections, Yamadori, Inventory, Knowledge, or BonsAI. My World on iPhone is the same list as Mac, opened from More → My World. Library export/import is My World → Library Management.
     """
 }

@@ -34,6 +34,17 @@ struct BonsAIReply: Sendable {
     var showsOpenAddOn: Bool = false
 }
 
+/// Prior chat turns so BonsAI answers follow-ups in context.
+struct BonsAITurn: Sendable, Equatable {
+    enum Role: Sendable {
+        case grower
+        case bonsai
+    }
+
+    var role: Role
+    var text: String
+}
+
 enum BonsAIPhotoAnnotationParsing {
     /// Line the model appends so we can strip it from chat text.
     static let marksPrefix = "MARKS_JSON:"
@@ -65,13 +76,39 @@ enum BonsAIPhotoAnnotationParsing {
         }
     }
 
-    /// Removes trailing MARKS_JSON block from the visible reply.
+    /// True when the model mentioned MARKS_JSON (even with broken formatting).
+    static func mentionsMarksJSON(_ text: String) -> Bool {
+        text.range(of: "MARKS_JSON", options: .caseInsensitive) != nil
+    }
+
+    /// Removes MARKS_JSON block (and broken variants like "(MARKS_JSON):") from the visible reply.
     static func strippingMarksJSON(from text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let range = trimmed.range(of: marksPrefix, options: .caseInsensitive) else {
+        guard let range = trimmed.range(of: "MARKS_JSON", options: .caseInsensitive) else {
             return trimmed
         }
-        return trimmed[..<range.lowerBound]
+        var start = range.lowerBound
+        // Include a leading "(" or intro clause on the same line.
+        if start > trimmed.startIndex {
+            let before = trimmed[..<start]
+            if let lineStart = before.lastIndex(of: "\n") {
+                let sameLine = trimmed[trimmed.index(after: lineStart)..<start]
+                if sameLine.count < 80 {
+                    start = trimmed.index(after: lineStart)
+                }
+            } else if before.count < 80 {
+                start = trimmed.startIndex
+            }
+            while start > trimmed.startIndex {
+                let prev = trimmed.index(before: start)
+                if trimmed[prev] == "(" || trimmed[prev].isWhitespace {
+                    start = prev
+                } else {
+                    break
+                }
+            }
+        }
+        return trimmed[..<start]
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -91,7 +128,16 @@ enum BonsAIPhotoAnnotationParsing {
     }
 
     /// Photo + illustrate / mark phrasing → draw marks on the grower's photo.
-    static func wantsMarkup(prompt: String) -> Bool {
+    static func wantsMarkup(prompt: String, priorGrowerTexts: [String] = []) -> Bool {
+        if wantsMarkupSingle(prompt) { return true }
+        let q = prompt.lowercased()
+        let aboutImage = ["bilde", "bildet", "image", "picture", "markering", "tegn", "visuell"]
+            .contains { q.contains($0) }
+        guard aboutImage else { return false }
+        return priorGrowerTexts.suffix(4).contains { wantsMarkupSingle($0) }
+    }
+
+    private static func wantsMarkupSingle(_ prompt: String) -> Bool {
         if wantsImageGeneration(prompt: prompt) { return false }
         let q = prompt.lowercased()
         if q.isEmpty { return true }
@@ -99,13 +145,37 @@ enum BonsAIPhotoAnnotationParsing {
             // Common misspelling: ilustrer (one L)
             "illustrer", "illustrere", "ilustrer", "ilustrere", "illustrate",
             "vis med", "vise med", "vis på", "vise på", "vis meg", "vise meg",
-            "ved bilde", "med bilde", "på bilde", "på bildet", "i bilde", "i bildet",
-            "show with", "show me", "draw on", "tegn", "tegne", "tegning",
+            "vise det", "vis det", "vis hvordan", "vise hvordan",
+            "ved bilde", "med bilde", "med et bilde", "på bilde", "på bildet", "i bilde", "i bildet",
+            "show with", "show me", "show it", "show that", "with a picture", "with an image",
+            "draw on", "tegn", "tegne", "tegning",
             "annotate", "marker", "merk på", "merker", "on the photo",
             "forbedre", "improve", "retning", "direction", "klipp", "wire", "beskjær",
-            "markup", "overlay", "pek ut", "pek på"
+            "markup", "overlay", "pek ut", "pek på", "visuell", "visuelt"
         ]
-        return keys.contains { q.contains($0) }
+        if keys.contains(where: { q.contains($0) }) { return true }
+        // “vis … bilde” / “show … photo” without an exact phrase match
+        let asksShow = q.contains("vis") || q.contains("show") || q.contains("tegn")
+        let mentionsPhoto = q.contains("bilde") || q.contains("photo") || q.contains("picture") || q.contains("image")
+        return asksShow && mentionsPhoto
+    }
+
+    /// Recent dialog turns as prompt context (text only).
+    static func conversationBlock(priorTurns: [BonsAITurn], limit: Int = 12) -> String {
+        let turns = Array(priorTurns.suffix(limit)).filter {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !turns.isEmpty else { return "" }
+        var lines = [
+            "Earlier in this dialog — answer the latest grower message in light of this. Do not restart with generic care tips unless they asked for that:"
+        ]
+        for turn in turns {
+            let who = turn.role == .grower ? "Grower" : "BonsAI"
+            let cleaned = strippingMarksJSON(from: turn.text)
+            let clipped = String(cleaned.prefix(900))
+            lines.append("\(who): \(clipped)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     static let marksOnlyInstruction = """
@@ -116,8 +186,12 @@ enum BonsAIPhotoAnnotationParsing {
 
     private static func jsonData(in text: String) -> Data? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let marked = trimmed.range(of: marksPrefix, options: .caseInsensitive) {
-            let after = trimmed[marked.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        if let marked = trimmed.range(of: "MARKS_JSON", options: .caseInsensitive) {
+            var after = trimmed[marked.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            // Drop optional ") :" / ":" noise after the token.
+            while after.first == ")" || after.first == ":" || after.first?.isWhitespace == true {
+                after = after.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+            }
             if let data = extractJSONObject(from: String(after)) { return data }
         }
         if let data = extractJSONObject(from: trimmed) { return data }

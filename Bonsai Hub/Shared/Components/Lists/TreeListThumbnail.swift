@@ -55,9 +55,12 @@ struct TreeListThumbnail: View {
                 shape.strokeBorder(BonsaiWorldColors.border, lineWidth: 1)
             }
             .contentShape(shape)
-            .onTapGesture(count: 2) {
-                onDoubleClick?()
-            }
+            // highPriorityGesture keeps parent `.contextMenu` working (onTapGesture blocks it on Mac).
+            .highPriorityGesture(
+                TapGesture(count: 2).onEnded {
+                    onDoubleClick?()
+                }
+            )
             .accessibilityHidden(onDoubleClick == nil)
             .accessibilityLabel(onDoubleClick == nil ? "" : "Open image")
             .accessibilityAddTraits(onDoubleClick == nil ? [] : .isButton)

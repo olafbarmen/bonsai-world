@@ -81,14 +81,14 @@ struct PotListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Pots",
-                    message: "Inventory pots. Open a pot for size, brand, and the tree using it. New Pot adds one."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New Pot") { isShowingNew = true }
-                    .accessibilityLabel("New Pot")
+                MobileToolbarHelpAndAction(
+                    helpTitle: "Pots",
+                    helpMessage: "Inventory pots. Open a pot for size, brand, and the tree using it. New Pot adds one.",
+                    actionAccessibilityLabel: "New Pot",
+                    action: { isShowingNew = true }
+                ) {
+                    Text("New Pot")
+                }
             }
         }
         .sheet(isPresented: $isShowingNew, onDismiss: {

@@ -14,7 +14,7 @@ struct MobileGardenSensorsCard: View {
     @Environment(RainPointService.self) private var rainPointService
 
     private var groups: [TelldusDashboardGroup] {
-        GardenSensorDashboard.merged(
+        let live = GardenSensorDashboard.merged(
             telldusService.dashboardRows { id in
                 library.locationName(for: id)
             },
@@ -22,11 +22,17 @@ struct MobileGardenSensorsCard: View {
                 library.locationName(for: id)
             }
         )
+        if !live.isEmpty { return live }
+        #if targetEnvironment(simulator)
+        return Self.simulatorPreviewGroups
+        #else
+        return live
+        #endif
     }
 
     var body: some View {
         Group {
-            if GardenSensorDashboard.showsCard {
+            if GardenSensorDashboard.showsCard || showsSimulatorPreview {
                 content
                     .task {
                         await telldusService.refreshIfNeeded()
@@ -36,23 +42,98 @@ struct MobileGardenSensorsCard: View {
         }
     }
 
+    private var showsSimulatorPreview: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    #if targetEnvironment(simulator)
+    /// Temporary — remove once translucency check is done.
+    private static var simulatorPreviewGroups: [TelldusDashboardGroup] {
+        [
+            TelldusDashboardGroup(
+                id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
+                locationName: "Under altan",
+                sensors: [
+                    TelldusDashboardRow(
+                        id: "sim-ute",
+                        providerName: "Telldus",
+                        sensorName: "Ute",
+                        temperature: "5,1°",
+                        humidity: nil,
+                        rain: nil,
+                        wind: nil,
+                        detail: nil
+                    )
+                ]
+            ),
+            TelldusDashboardGroup(
+                id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
+                locationName: "Wiilab Heat -tent",
+                sensors: [
+                    TelldusDashboardRow(
+                        id: "sim-tent",
+                        providerName: "Telldus",
+                        sensorName: "Klima Varmetelt Willab Drivhus",
+                        temperature: "5,3°",
+                        humidity: "68,6 %",
+                        rain: nil,
+                        wind: nil,
+                        detail: nil
+                    )
+                ]
+            ),
+            TelldusDashboardGroup(
+                id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
+                locationName: "Willab Garden",
+                sensors: [
+                    TelldusDashboardRow(
+                        id: "sim-willab",
+                        providerName: "Telldus",
+                        sensorName: "Klima Willab Drivhus",
+                        temperature: "-1,0°",
+                        humidity: "72,4 %",
+                        rain: nil,
+                        wind: nil,
+                        detail: nil
+                    ),
+                    TelldusDashboardRow(
+                        id: "sim-drivus",
+                        providerName: "Telldus",
+                        sensorName: "Drivus Willab",
+                        temperature: "18,5°",
+                        humidity: "43 %",
+                        rain: nil,
+                        wind: nil,
+                        detail: nil
+                    )
+                ]
+            )
+        ]
+    }
+    #endif
+
     @ViewBuilder
     private var content: some View {
         if !groups.isEmpty {
-            VStack(alignment: .leading, spacing: FaloSpacing.large) {
+            VStack(alignment: .leading, spacing: FaloSpacing.small) {
                 sectionHeader
-                GardenSensorTwoColumn(spacing: FaloSpacing.small, rowSpacing: FaloSpacing.large) {
+                VStack(alignment: .leading, spacing: FaloSpacing.large) {
                     ForEach(groups) { group in
                         locationSection(group)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .padding(FaloSpacing.medium)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    homeCardFill,
+                    in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                )
             }
-            .padding(FaloSpacing.medium)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                BonsaiWorldColors.surface,
-                in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
-            )
         } else if (TelldusAPIConfiguration.isInstalled && (telldusService.state == .idle || telldusService.state == .loading))
                     || (RainPointAPIConfiguration.isInstalled && (rainPointService.state == .idle || rainPointService.state == .loading)) {
             statusCard {
@@ -70,11 +151,18 @@ struct MobileGardenSensorsCard: View {
         }
     }
 
+    /// Same wash as Attention / Alerts / Care Calendar — logo shows through.
+    private var homeCardFill: Color {
+        BonsaiWorldColors.surface.opacity(0.92)
+    }
+
     private var sectionHeader: some View {
-        HStack {
-            Text("Garden sensors")
-                .font(FaloTypography.cardRowTitle)
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
+        HStack(alignment: .firstTextBaseline) {
+            Text("Garden sensors".uppercased())
+                .font(FaloCardTypography.sectionTitle)
+                .tracking(FaloCardTypography.sectionTitleTracking)
+                .foregroundStyle(BonsaiWorldColors.textSecondary)
+                .lineLimit(1)
             Spacer(minLength: 0)
         }
     }
@@ -82,7 +170,8 @@ struct MobileGardenSensorsCard: View {
     private func locationSection(_ group: TelldusDashboardGroup) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             Text(group.locationName)
-                .font(FaloTypography.sectionHeading)
+                .font(FaloTypography.caption)
+                .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
 
@@ -102,13 +191,14 @@ struct MobileGardenSensorsCard: View {
                 .foregroundStyle(BonsaiWorldColors.textSecondary)
                 .lineLimit(1)
             Text(metricsLine(row))
-                .font(FaloTypography.body)
+                .font(FaloTypography.caption)
+                .fontWeight(.semibold)
                 .foregroundStyle(BonsaiWorldColors.textPrimary)
         }
         .padding(.horizontal, FaloSpacing.small)
         .padding(.vertical, FaloSpacing.xSmall)
         .background(
-            BonsaiWorldColors.canvas,
+            sensorTemperatureFill(for: row),
             in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
         )
         .fixedSize(horizontal: true, vertical: true)
@@ -116,17 +206,28 @@ struct MobileGardenSensorsCard: View {
         .accessibilityLabel("\(row.providerName), \(row.sensorName), \(metricsLine(row))")
     }
 
+    /// Below 0 °C: quiet critical red. At/above 0: quiet information blue.
+    private func sensorTemperatureFill(for row: TelldusDashboardRow) -> Color {
+        guard let celsius = row.temperatureCelsius else {
+            return BonsaiWorldColors.canvas.opacity(0.92)
+        }
+        if celsius < 0 {
+            return BonsaiWorldColors.statusTintFill(BonsaiWorldColors.statusCritical)
+        }
+        return BonsaiWorldColors.statusTintFill(BonsaiWorldColors.statusInformation)
+    }
+
     private func statusCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: FaloSpacing.small) {
             sectionHeader
             content()
+                .padding(FaloSpacing.medium)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    homeCardFill,
+                    in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
+                )
         }
-        .padding(FaloSpacing.medium)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            BonsaiWorldColors.surface,
-            in: RoundedRectangle(cornerRadius: FaloRadius.medium, style: .continuous)
-        )
     }
 
     private func metricsLine(_ row: TelldusDashboardRow) -> String {

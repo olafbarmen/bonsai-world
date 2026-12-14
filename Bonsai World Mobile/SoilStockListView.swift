@@ -57,13 +57,14 @@ struct SoilStockListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Soil",
-                    message: "Bag stock for soil materials. Open a line to edit bags and minimum stock. Soil Mixes are a separate list."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Add Soil") { isShowingNew = true }
+                MobileToolbarHelpAndAction(
+                    helpTitle: "Soil",
+                    helpMessage: "Bag stock for soil materials. Open a line to edit bags and minimum stock. Soil Mixes are a separate list.",
+                    actionAccessibilityLabel: "Add Soil",
+                    action: { isShowingNew = true }
+                ) {
+                    Text("Add Soil")
+                }
             }
         }
         .sheet(isPresented: $isShowingNew, onDismiss: {

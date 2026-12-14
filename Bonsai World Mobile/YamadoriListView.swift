@@ -70,17 +70,18 @@ struct YamadoriListView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Yamadori",
-                    message: "Trips and finds. Open a trip for its finds, or a find for the tree material. New Yamadori starts a trip."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if selectedTab == .yamadories {
-                    Button("New Yamadori") {
-                        isShowingNew = true
+                HStack(spacing: FaloSpacing.medium) {
+                    MobileContextualHelpButton(
+                        title: "Yamadori",
+                        message: "Trips and finds. Open a trip for its finds, or a find for the tree material. New Yamadori starts a trip."
+                    )
+                    if selectedTab == .yamadories {
+                        Button("New Yamadori") {
+                            isShowingNew = true
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("New Yamadori")
                     }
-                    .accessibilityLabel("New Yamadori")
                 }
             }
         }

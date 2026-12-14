@@ -13,6 +13,7 @@ struct ShapingEditorView: View {
     @Environment(TreeService.self) private var treeService
     @Environment(AppState.self) private var appState
     @Environment(ReferenceDataService.self) private var referenceData
+    @Environment(ImageService.self) private var imageService
 
     @State private var shaping = TreeShaping.empty
     @State private var saveTask: Task<Void, Never>?
@@ -40,6 +41,9 @@ struct ShapingEditorView: View {
         }
         .onChange(of: shaping) { _, _ in
             scheduleSave()
+        }
+        .onChange(of: imageService.presentationRevision) { _, _ in
+            syncReferenceImageIDsFromTree()
         }
         .onDisappear {
             saveTask?.cancel()
@@ -92,6 +96,24 @@ struct ShapingEditorView: View {
     private func loadShaping() {
         _ = try? treeService.ensureShapingMigrated(treeID: treeID)
         shaping = treeService.shaping(for: treeID)
+    }
+
+    /// Keeps local reference strips in sync after Delete This Photo in the image viewer.
+    private func syncReferenceImageIDsFromTree() {
+        let live = treeService.shaping(for: treeID)
+        var updated = shaping
+        var changed = false
+        for area in ShapingAreaID.allCases {
+            var record = updated.record(for: area)
+            let liveIDs = live.record(for: area).referenceImageIDs
+            guard record.referenceImageIDs != liveIDs else { continue }
+            record.referenceImageIDs = liveIDs
+            updated.setRecord(record, for: area)
+            changed = true
+        }
+        guard changed else { return }
+        saveTask?.cancel()
+        shaping = updated
     }
 
     private func scheduleSave() {

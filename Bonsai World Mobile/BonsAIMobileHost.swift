@@ -96,6 +96,7 @@ struct BonsAIMobileHost: View {
                 dialogID: item.id,
                 title: item.title,
                 context: item.context,
+                libraryTreeID: store.dialogs.first(where: { $0.id == item.id })?.treeID ?? treeID,
                 compose: item.compose,
                 onOpenAddOn: { showAddOn = true },
                 onSaveImageToLibrary: { jpeg in saveToImages(jpeg) }
@@ -292,6 +293,7 @@ private struct BonsAIMobileDialogSheet: View {
     let dialogID: UUID
     let title: String
     let context: BonsAIContext
+    var libraryTreeID: UUID?
     /// Held as @State so sheet remounts keep the same class instance.
     @State private var compose: BonsAIComposeSession
     var onOpenAddOn: () -> Void
@@ -302,6 +304,7 @@ private struct BonsAIMobileDialogSheet: View {
         dialogID: UUID,
         title: String,
         context: BonsAIContext,
+        libraryTreeID: UUID? = nil,
         compose: BonsAIComposeSession,
         onOpenAddOn: @escaping () -> Void,
         onSaveImageToLibrary: @escaping (Data) -> Void
@@ -310,6 +313,7 @@ private struct BonsAIMobileDialogSheet: View {
         self.dialogID = dialogID
         self.title = title
         self.context = context
+        self.libraryTreeID = libraryTreeID
         _compose = State(initialValue: compose)
         self.onOpenAddOn = onOpenAddOn
         self.onSaveImageToLibrary = onSaveImageToLibrary
@@ -321,6 +325,7 @@ private struct BonsAIMobileDialogSheet: View {
                 context: context,
                 dialogID: dialogID,
                 store: store,
+                libraryTreeID: libraryTreeID,
                 onOpenAddOn: onOpenAddOn,
                 onSaveImageToLibrary: onSaveImageToLibrary,
                 keepOnBothDevices: Binding(

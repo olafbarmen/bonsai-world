@@ -228,7 +228,7 @@ struct Bonsai_HubApp: App {
             treeService: treeService
         )
         if library.isLibraryReady {
-            _ = greenhouseService.adoptExistingGreenhouseLocationsIfNeeded()
+            _ = greenhouseService.restoreGreenhousesFromLocationsForManualCleanupIfNeeded()
         }
         _greenhouseService = State(initialValue: greenhouseService)
         let yamadoriRepository = Self.makeYamadoriRepository(storage: storage, libraryReady: library.isLibraryReady)
@@ -707,6 +707,7 @@ struct Bonsai_HubApp: App {
             if let context {
                 TreeImageViewerView(context: context)
                     .environment(imageService)
+                    .environment(treeService)
             }
         }
         .defaultSize(width: 960, height: 720)
@@ -1065,7 +1066,7 @@ struct Bonsai_HubApp: App {
             referenceDataManager: referenceDataManager,
             treeService: service
         )
-        _ = greenhouseService.adoptExistingGreenhouseLocationsIfNeeded()
+        _ = greenhouseService.restoreGreenhousesFromLocationsForManualCleanupIfNeeded()
         let yamadoriRepository = Self.makeYamadoriRepository(storage: storageService, libraryReady: true)
         yamadoriService = YamadoriService(repository: yamadoriRepository, treeService: service)
         yamadoriService.cloudSyncApplier = macLibraryCloudSyncApplier

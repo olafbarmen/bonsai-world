@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct TreeListView: View {
-    /// Pushed from Home. The Trees tab is the root and has no back button.
+    /// Pushed from Home or More. Root tab lists used to omit Back.
     var showsBackButton = false
 
     @Environment(DemoLibrary.self) private var library

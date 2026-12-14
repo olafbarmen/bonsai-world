@@ -22,7 +22,7 @@ extension EnvironmentValues {
         set { self[AppendMobileRouteKey.self] = newValue }
     }
 
-    /// Switches to the Trees tab and opens the tree (G1).
+    /// Opens the tree on the current tab (Home, Tasks, Search, or More).
     var openMobileTree: (UUID) -> Void {
         get { self[OpenMobileTreeKey.self] }
         set { self[OpenMobileTreeKey.self] = newValue }

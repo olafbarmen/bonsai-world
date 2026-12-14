@@ -37,6 +37,7 @@ struct TreeShapingView: View {
                 .sheet(item: $editingArea) { area in
                     NavigationStack {
                         TreeShapingAreaEditView(
+                            treeID: treeID,
                             area: area,
                             record: shaping.record(for: area)
                         ) { updated in
@@ -92,21 +93,30 @@ struct TreeShapingView: View {
 
 struct TreeShapingAreaEditView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(DemoLibrary.self) private var library
 
+    let treeID: UUID
     let area: ShapingAreaID
     let onSave: (ShapingAreaRecord) -> Void
 
     @State private var draft: ShapingAreaRecord
+    @State private var showSketchFlow = false
+    @State private var sketchInitialImageID: UUID?
+    @State private var pendingDeleteID: UUID?
 
     init(
+        treeID: UUID,
         area: ShapingAreaID,
         record: ShapingAreaRecord,
         onSave: @escaping (ShapingAreaRecord) -> Void
     ) {
+        self.treeID = treeID
         self.area = area
         self.onSave = onSave
         _draft = State(initialValue: record)
     }
+
+    private var tree: Tree? { library.tree(id: treeID) }
 
     var body: some View {
         Form {
@@ -120,6 +130,41 @@ struct TreeShapingAreaEditView: View {
                 TextField("Next Action", text: $draft.nextAction, axis: .vertical)
                     .lineLimit(2...4)
                     .accessibilityLabel("Next Action")
+            }
+
+            Section("Reference Images") {
+                Button {
+                    sketchInitialImageID = nil
+                    showSketchFlow = true
+                } label: {
+                    Label("Draw on Tree Photo", systemImage: "pencil.tip.crop.circle")
+                }
+                .accessibilityLabel("Draw on Tree Photo")
+
+                if draft.referenceImageIDs.isEmpty {
+                    Text("No sketches or reference photos yet.")
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                } else if let tree {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: FaloSpacing.small) {
+                            ForEach(draft.referenceImageIDs, id: \.self) { imageID in
+                                MobileTreeImage(tree: tree, imageID: imageID, style: .thumbnail)
+                                    .contextMenu {
+                                        Button("Draw on This Photo") {
+                                            sketchInitialImageID = imageID
+                                            showSketchFlow = true
+                                        }
+                                        if isShapingSketch(imageID) {
+                                            Button("Delete This Photo", role: .destructive) {
+                                                pendingDeleteID = imageID
+                                            }
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                }
             }
 
             Section("Observation") {
@@ -155,5 +200,41 @@ struct TreeShapingAreaEditView: View {
         .toolbarColorScheme(.light, for: .navigationBar)
         .tint(BonsaiWorldColors.accent)
         .preferredColorScheme(.light)
+        .fullScreenCover(isPresented: $showSketchFlow, onDismiss: {
+            sketchInitialImageID = nil
+        }) {
+            MobileShapingSketchFlow(
+                treeID: treeID,
+                area: area,
+                referenceImageIDs: $draft.referenceImageIDs,
+                initialImageID: sketchInitialImageID
+            )
+            .environment(library)
+        }
+        .confirmationDialog(
+            "Are you sure you will delete this photo?",
+            isPresented: Binding(
+                get: { pendingDeleteID != nil },
+                set: { if !$0 { pendingDeleteID = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete This Photo", role: .destructive) {
+                if let id = pendingDeleteID, isShapingSketch(id) {
+                    draft.referenceImageIDs.removeAll { $0 == id }
+                    library.detachShapingSketchPhoto(treeID: treeID, imageID: id)
+                }
+                pendingDeleteID = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDeleteID = nil
+            }
+        }
+    }
+
+    /// Tree gallery originals stay on the tree; only sketch-only catalog photos may be deleted here.
+    private func isShapingSketch(_ imageID: UUID) -> Bool {
+        let treeIDs = tree?.imageIDs ?? []
+        return !treeIDs.contains(imageID)
     }
 }

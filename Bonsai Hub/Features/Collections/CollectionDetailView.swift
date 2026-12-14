@@ -627,14 +627,24 @@ struct CollectionMemberBrowse: View {
                         TreeBrowseRow(
                             tree: tree,
                             isSelected: tree.id == selectedMemberID,
-                            showsDivider: tree.id != members.last?.id
-                        ) {
-                            appState.selectedTreeID = tree.id
-                        } onOpen: {
-                            appState.openTreeInPlace(treeID: tree.id)
-                        }
+                            showsDivider: tree.id != members.last?.id,
+                            onSelect: { appState.selectedTreeID = tree.id },
+                            onOpenMainPage: {
+                                appState.treeDetailSegment = .overview
+                                appState.openTreeInPlace(treeID: tree.id)
+                            },
+                            onOpenShaping: {
+                                appState.treeDetailSegment = .shaping
+                                appState.openTreeInPlace(treeID: tree.id)
+                            }
+                        )
                         .contextMenu {
-                            Button("Open") {
+                            Button("Open Tree Main Page") {
+                                appState.treeDetailSegment = .overview
+                                appState.openTreeInPlace(treeID: tree.id)
+                            }
+                            Button("Open Tree in Shaping") {
+                                appState.treeDetailSegment = .shaping
                                 appState.openTreeInPlace(treeID: tree.id)
                             }
                             if collection?.isManual == true {

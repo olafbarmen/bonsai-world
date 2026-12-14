@@ -68,7 +68,11 @@ struct GardenSensorTwoColumn: Layout {
     var rowSpacing: CGFloat = FaloSpacing.large
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 0
+        let proposed = proposal.width ?? 0
+        if !proposed.isFinite || proposed < 280 {
+            return stackedSize(proposal: proposal, subviews: subviews)
+        }
+        let width = proposed
         let columnWidth = columnWidth(in: width)
         let rows = rowCount(subviews.count)
         var height: CGFloat = 0
@@ -87,6 +91,10 @@ struct GardenSensorTwoColumn: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if bounds.width < 280 {
+            placeStacked(in: bounds, subviews: subviews)
+            return
+        }
         let columnWidth = columnWidth(in: bounds.width)
         let rows = rowCount(subviews.count)
         var y = bounds.minY
@@ -109,6 +117,32 @@ struct GardenSensorTwoColumn: Layout {
                 )
             }
             y += rowHeight + rowSpacing
+        }
+    }
+
+    private func stackedSize(proposal: ProposedViewSize, subviews: Subviews) -> CGSize {
+        let childWidth = (proposal.width ?? 0).isFinite && (proposal.width ?? 0) > 0 ? proposal.width : nil
+        var height: CGFloat = 0
+        var maxWidth: CGFloat = 0
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: childWidth, height: nil))
+            maxWidth = max(maxWidth, size.width)
+            height += size.height
+            if index < subviews.count - 1 { height += rowSpacing }
+        }
+        let width = childWidth ?? maxWidth
+        return CGSize(width: width, height: height)
+    }
+
+    private func placeStacked(in bounds: CGRect, subviews: Subviews) {
+        var y = bounds.minY
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX, y: y),
+                proposal: ProposedViewSize(width: bounds.width, height: size.height)
+            )
+            y += size.height + rowSpacing
         }
     }
 

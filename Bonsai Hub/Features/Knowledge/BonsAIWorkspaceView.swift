@@ -145,6 +145,7 @@ struct BonsAIWorkspaceView: View {
                 context: context(for: dialog),
                 dialogID: dialog.id,
                 store: store,
+                libraryTreeID: dialog.treeID ?? appState.bonsaiContextTreeID,
                 onOpenAddOn: { appState.openBonsAIAddOn() },
                 onSaveImageToLibrary: { jpeg in
                     Task { await saveToImages(jpeg) }

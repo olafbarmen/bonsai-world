@@ -11,6 +11,7 @@ enum MobileGreenhouseError: Error, LocalizedError, Sendable {
     case missingName
     case missingGarden
     case missingLocationType
+    case duplicateLocation
     case treesStillPresent
     case notFound
 
@@ -22,6 +23,8 @@ enum MobileGreenhouseError: Error, LocalizedError, Sendable {
             return "Choose a garden."
         case .missingLocationType:
             return "Reference Data is missing the Greenhouse or Cold Frame location type."
+        case .duplicateLocation:
+            return "A greenhouse already uses this Location name."
         case .treesStillPresent:
             return "Move or reassign trees before deleting this greenhouse."
         case .notFound:

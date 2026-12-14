@@ -30,7 +30,7 @@ struct GreenhouseListView: View {
                 FeaturedEmptyState(
                     title: "No Greenhouses yet",
                     systemImage: "building.2",
-                    description: "Add a glass house, wall greenhouse, tunnel, cold frame, or heat tent. Each one becomes a Location so trees can stand there."
+                    description: "Add a glass house, wall greenhouse, tunnel, cold frame, or heat tent with Add Greenhouse. That also creates the Location so trees can stand there."
                 )
                 .faloWorkspaceCanvas()
             } else {
@@ -51,16 +51,14 @@ struct GreenhouseListView: View {
         }
         .bonsaiWorkspaceNavigationTitle(
             "Greenhouses",
-            helpMessage: "Structures in the garden — glass houses, tunnels, cold frames, and heat tents. Opening one shows trees that stand there. Context Tools has Add Greenhouse."
+            helpMessage: "Only structures you add with Add Greenhouse. That also creates the Location so trees can stand there. Context Tools has Add Greenhouse."
         )
         .navigationSplitViewColumnWidth(min: 220, ideal: 300)
         .onAppear {
-            _ = greenhouseService.adoptExistingGreenhouseLocationsIfNeeded()
             ensureDefaultSelection()
         }
         .onChange(of: appState.selectedSection) { _, section in
             if section == .locationsGreenhouses {
-                _ = greenhouseService.adoptExistingGreenhouseLocationsIfNeeded()
                 ensureDefaultSelection()
             }
         }

@@ -44,6 +44,8 @@ struct BonsAIChatView: View {
     var context: BonsAIContext
     var dialogID: UUID? = nil
     var store: BonsAIDialogStore? = nil
+    /// When set, Add photo prefers this tree’s gallery (AP2); otherwise Images catalog.
+    var libraryTreeID: UUID? = nil
     /// Opens My World → Catalog → Add-on. Nil hides the Open Add-on control.
     var onOpenAddOn: (() -> Void)? = nil
     /// Saves a chat photo into Media → Images.
@@ -59,8 +61,10 @@ struct BonsAIChatView: View {
     @State private var engine: BonsAIConversationEngine?
     /// Generated or annotated image — ask before Save to Images (library sync).
     @State private var pendingSaveJPEG: Data?
+    @State private var showLibraryPhotoPicker = false
     #if os(iOS)
     @State private var photoPickerItem: PhotosPickerItem?
+    @State private var showExternalPhotosPicker = false
     #endif
 
     private let bottomAnchorID = "bonsai-chat-bottom"
@@ -122,6 +126,43 @@ struct BonsAIChatView: View {
         } message: {
             Text("Images sync with your library. Chat photos stay on this device unless you save them.")
         }
+        .sheet(isPresented: $showLibraryPhotoPicker) {
+            #if os(iOS)
+            NavigationStack {
+                BonsAILibraryPhotoPicker(
+                    treeID: libraryTreeID,
+                    onSelectJPEG: { jpeg in
+                        compose.pendingJPEG = jpeg
+                    },
+                    onPickExternal: {
+                        showExternalPhotosPicker = true
+                    }
+                )
+            }
+            #else
+            BonsAILibraryPhotoPicker(
+                treeID: libraryTreeID,
+                onSelectJPEG: { jpeg in
+                    compose.pendingJPEG = jpeg
+                },
+                onPickExternal: {
+                    Task { await attachPhotoFromFilePicker() }
+                }
+            )
+            .frame(minWidth: 520, minHeight: 480)
+            #endif
+        }
+        #if os(iOS)
+        .photosPicker(
+            isPresented: $showExternalPhotosPicker,
+            selection: $photoPickerItem,
+            matching: .images,
+            photoLibrary: .shared()
+        )
+        .onChange(of: photoPickerItem) { _, item in
+            Task { await attachPickedPhoto(item) }
+        }
+        #endif
     }
 
     /// Scrollable chat + Ask row without GeometryReader (nested GR blanked Mac BonsAI).
@@ -449,7 +490,7 @@ struct BonsAIChatView: View {
             HStack(alignment: .center, spacing: FaloSpacing.small) {
                 #if os(macOS)
                 Button {
-                    Task { await attachPhotoFromFilePicker() }
+                    showLibraryPhotoPicker = true
                 } label: {
                     Image(systemName: "photo")
                         .font(.body.weight(.medium))
@@ -476,18 +517,18 @@ struct BonsAIChatView: View {
                     }
                     .accessibilityLabel("Ask BonsAI")
                 #else
-                PhotosPicker(selection: $photoPickerItem, matching: .images, photoLibrary: .shared()) {
+                Button {
+                    showLibraryPhotoPicker = true
+                } label: {
                     Image(systemName: "photo")
                         .font(.body.weight(.medium))
                         .foregroundStyle(BonsaiWorldColors.accent)
                         .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(isResponding)
                 .accessibilityLabel("Add photo")
-                .onChange(of: photoPickerItem) { _, item in
-                    Task { await attachPickedPhoto(item) }
-                }
 
                 Button {
                     attachClipboardImageIfAvailable()
@@ -752,6 +793,12 @@ struct BonsAIChatView: View {
             )
         }
         isResponding = true
+        let priorTurns: [BonsAITurn] = messages.dropLast().suffix(12).map { message in
+            BonsAITurn(
+                role: message.role == .grower ? .grower : .bonsai,
+                text: message.text
+            )
+        }
         let engine = engine ?? BonsAIConversationEngine(context: context)
         self.engine = engine
         Task { @MainActor in
@@ -762,6 +809,7 @@ struct BonsAIChatView: View {
                 let reply = try await engine.reply(
                     to: prompt,
                     imageJPEG: photoForAPI,
+                    priorTurns: Array(priorTurns),
                     useCloudAPI: askWithAPI,
                     cloudProvider: askProvider
                 )

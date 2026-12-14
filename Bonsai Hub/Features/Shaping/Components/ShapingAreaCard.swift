@@ -62,8 +62,7 @@ struct ShapingAreaCard: View {
 
             ShapingReferenceImagesSection(
                 treeID: treeID,
-                imageIDs: $record.referenceImageIDs,
-                helperText: "Reference for this area — not photos of this tree."
+                imageIDs: $record.referenceImageIDs
             )
             .padding(.top, FaloSpacing.xSmall)
 

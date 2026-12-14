@@ -107,8 +107,6 @@ struct MobileHomeView: View {
             }
             homeWeather
                 .padding(.top, FaloSpacing.small)
-            MobileGardenSensorsCard()
-                .padding(.top, FaloSpacing.small)
         }
     }
 
@@ -169,7 +167,7 @@ struct MobileHomeView: View {
                     List(shapingTrees) { tree in
                         Button {
                             showsShapingTrees = false
-                            appendMobileRoute(.tree(tree.id))
+                            appendMobileRoute(.treeShaping(tree.id))
                         } label: {
                             HStack(alignment: .center, spacing: FaloSpacing.small) {
                                 MobileTreeImage(tree: tree, style: .attentionRow)
@@ -299,6 +297,8 @@ struct MobileHomeView: View {
                 adoptHeight { collectionBox(collections) }
                 adoptHeight { libraryBox }
             }
+            MobileGardenSensorsCard()
+                .frame(maxWidth: .infinity, alignment: .leading)
             careCalendarBar
         }
     }

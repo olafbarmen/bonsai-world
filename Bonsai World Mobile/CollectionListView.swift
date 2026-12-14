@@ -77,16 +77,14 @@ struct CollectionListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileContextualHelpButton(
-                    title: "Collections",
-                    message: "Groups of trees you name yourself. Open a collection to see its trees. New Collection adds one."
-                )
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New Collection") {
-                    isShowingNewCollection = true
+                MobileToolbarHelpAndAction(
+                    helpTitle: "Collections",
+                    helpMessage: "Groups of trees you name yourself. Open a collection to see its trees. New Collection adds one.",
+                    actionAccessibilityLabel: "New Collection",
+                    action: { isShowingNewCollection = true }
+                ) {
+                    Text("New Collection")
                 }
-                .accessibilityLabel("New Collection")
             }
         }
         .sheet(isPresented: $isShowingNewCollection, onDismiss: {

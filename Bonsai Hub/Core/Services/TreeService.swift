@@ -1134,7 +1134,8 @@ final class TreeService {
         guard var tree = getTree(id: treeID) else {
             throw TreeRepositoryError.notFound(treeID)
         }
-        guard !isReferenceImage(imageID) else { return }
+        // Exclusive shaping/vision references stay out of Primary; gallery-owned sketches may.
+        if isReferenceImage(imageID), !tree.imageIDs.contains(imageID) { return }
         tree.primaryImageID = imageID
         if !tree.imageIDs.contains(imageID) {
             tree.imageIDs.insert(imageID, at: 0)
@@ -1158,6 +1159,30 @@ final class TreeService {
             relatedTreeIDs: [treeID],
             relatedNames: [title]
         )
+    }
+
+    /// Removes gallery membership and any Vision / Shaping reference links for one image.
+    func detachImageEverywhere(treeID: UUID, imageID: UUID) throws {
+        guard var tree = getTree(id: treeID) else {
+            throw TreeRepositoryError.notFound(treeID)
+        }
+        tree.imageIDs.removeAll { $0 == imageID }
+        if tree.primaryImageID == imageID {
+            tree.primaryImageID = tree.imageIDs.first
+        }
+        if var vision = tree.vision {
+            vision.referenceImageIDs.removeAll { $0 == imageID }
+            tree.vision = vision
+        }
+        if var shaping = tree.shaping {
+            for key in Array(shaping.areas.keys) {
+                var record = shaping.areas[key] ?? .empty
+                record.referenceImageIDs.removeAll { $0 == imageID }
+                shaping.areas[key] = record
+            }
+            tree.shaping = shaping
+        }
+        try updateTree(tree)
     }
 
     /// Replaces gallery order (e.g. after Capture Date sort).
@@ -1379,12 +1404,9 @@ final class TreeService {
         tree.wateringModeOverride = draft.wateringModeOverride
         tree.autoTimesPerDayOverride = draft.autoTimesPerDayOverride.map(TreeWateringPolicyResolver.clampedTimes)
 
-        let referenceIDs = referenceImageIDs(for: tree)
-        var gallery = draft.imageIDs.filter { !referenceIDs.contains($0) }
-        var primaryImageID = draft.primaryImageID
-        if let primary = primaryImageID, referenceIDs.contains(primary) {
-            primaryImageID = nil
-        }
+        // Gallery ownership is imageIDs. Sketches may also sit on shaping referenceImageIDs.
+        var gallery = draft.imageIDs
+        let primaryImageID = draft.primaryImageID
         tree.primaryImageID = primaryImageID
 
         // Prefer explicit gallery order from the draft; ensure primary is included.

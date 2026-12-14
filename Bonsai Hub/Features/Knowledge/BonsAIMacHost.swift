@@ -20,6 +20,7 @@ struct BonsAIMacHost: View {
     var body: some View {
         BonsAIChatView(
             context: context,
+            libraryTreeID: appState.bonsaiContextTreeID,
             onOpenAddOn: { appState.openBonsAIAddOn() },
             compose: compose
         )

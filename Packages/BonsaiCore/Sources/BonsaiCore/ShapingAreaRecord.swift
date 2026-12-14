@@ -12,7 +12,7 @@ struct ShapingAreaRecord: Codable, Hashable, Sendable {
     var observation: String
     var developmentPlan: String
     var nextAction: String
-    /// Inspiration / reference photos for this area — not tree gallery photos.
+    /// Inspiration / reference photos for this area (Finder imports, or tree sketches).
     var referenceImageIDs: [UUID]
     var history: [ShapingHistoryEntry]
 

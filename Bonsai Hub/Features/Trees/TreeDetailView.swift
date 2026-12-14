@@ -190,6 +190,22 @@ struct TreeDetailView: View {
             }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contextMenu {
+                if let tree {
+                    Button("Open Tree Main Page") {
+                        appState.treeDetailSegment = .overview
+                        if appState.treeWorkspaceTreeID != tree.id {
+                            appState.openTreeInPlace(treeID: tree.id)
+                        }
+                    }
+                    Button("Open Tree in Shaping") {
+                        appState.treeDetailSegment = .shaping
+                        if appState.treeWorkspaceTreeID != tree.id {
+                            appState.openTreeInPlace(treeID: tree.id)
+                        }
+                    }
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .faloWorkspaceCanvas()
@@ -2102,20 +2118,17 @@ struct TreeDetailView: View {
         } else {
             ids = tree.imageIDs
         }
-        let referenceIDs = treeService.referenceImageIDs(for: tree)
-        let visible = ids.filter { !referenceIDs.contains($0) && imageService.isCatalogued($0) }
+        let visible = ids.filter { imageService.isCatalogued($0) }
         return sortedImageIDs(visible)
     }
 
     private func displayedPrimaryImageID(for tree: Tree) -> UUID? {
-        let referenceIDs = treeService.referenceImageIDs(for: tree)
         let primary: UUID?
         if isEditing, let draft {
             primary = draft.primaryImageID
         } else {
             primary = tree.primaryImageID
         }
-        if let primary, referenceIDs.contains(primary) { return nil }
         guard let primary, imageService.isCatalogued(primary) else { return nil }
         return primary
     }
@@ -2399,7 +2412,8 @@ struct TreeDetailView: View {
     }
 
     private func setPrimaryPhoto(_ imageID: UUID) {
-        guard !treeService.isReferenceImage(imageID) else { return }
+        let galleryOwned = (isEditing ? draft?.imageIDs : tree?.imageIDs)?.contains(imageID) == true
+        if treeService.isReferenceImage(imageID), !galleryOwned { return }
         selectedImageID = imageID
         if isEditing {
             draft?.primaryImageID = imageID

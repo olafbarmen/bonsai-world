@@ -47,7 +47,10 @@ final class GalleryService {
         }
 
         let referenceIDs = treeService.referenceImageIDs()
-        let treePhotos = all.filter { !referenceIDs.contains($0.id) }
+        let galleryOwnedIDs = Set(treeService.trees.flatMap(\.imageIDs))
+        // Keep sketches that are both gallery + shaping reference.
+        let exclusiveReferenceIDs = referenceIDs.subtracting(galleryOwnedIDs)
+        let treePhotos = all.filter { !exclusiveReferenceIDs.contains($0.id) }
 
         let filtered: [GalleryEntry]
         switch filter {
