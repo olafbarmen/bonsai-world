@@ -5,7 +5,6 @@
 //  Picks a Tree (in care) to receive this Available pot.
 //  PotService.assignPot owns the Tree ↔ Pot sync and history.
 //  Rows identify Trees by immutable bonsaiName (registry), not species alone.
-//  Text-only list — no thumbnails — so opening the sheet cannot stall on image I/O.
 //
 
 import SwiftUI
@@ -14,6 +13,7 @@ struct PotAssignTreeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(TreeService.self) private var treeService
     @Environment(PotService.self) private var potService
+    @Environment(ImageService.self) private var imageService
 
     let potID: UUID
 
@@ -100,18 +100,22 @@ struct PotAssignTreeSheet: View {
     }
 
     private func treeRow(_ tree: Tree) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(TreePresentation.registryName(for: tree))
-                .font(FaloTypography.body.weight(.semibold))
-                .foregroundStyle(BonsaiWorldColors.textPrimary)
-                .lineLimit(1)
-
-            if let subtitle = TreePresentation.registrySubtitle(for: tree) {
-                Text(subtitle)
-                    .font(FaloTypography.caption)
-                    .foregroundStyle(BonsaiWorldColors.textSecondary)
+        HStack(alignment: .center, spacing: FaloSpacing.medium) {
+            TreeListThumbnail(imageID: tree.listImageID, imageService: imageService)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(TreePresentation.registryName(for: tree))
+                    .font(FaloTypography.body.weight(.semibold))
+                    .foregroundStyle(BonsaiWorldColors.textPrimary)
                     .lineLimit(1)
+
+                if let subtitle = TreePresentation.registrySubtitle(for: tree) {
+                    Text(subtitle)
+                        .font(FaloTypography.caption)
+                        .foregroundStyle(BonsaiWorldColors.textSecondary)
+                        .lineLimit(1)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)

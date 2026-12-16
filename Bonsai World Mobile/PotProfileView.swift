@@ -32,13 +32,18 @@ struct PotProfileView: View {
     @State private var isShowingCamera = false
     @State private var photoPendingRemoval: UUID?
     @State private var confirmRemovePhoto = false
+    @State private var showAssignTree = false
 
     private var pot: Pot? { library.pot(id: potID) }
 
+    /// In Use is set only via Assign to Tree (Mac). Reserved comes from Care Repotting.
     private var editableStatuses: [PotStatus] {
-        var cases = PotStatus.allCases.filter { $0 != .reserved }
+        var cases = PotStatus.allCases.filter { $0 != .reserved && $0 != .inUse }
         if status == .reserved {
             cases.insert(.reserved, at: 0)
+        }
+        if status == .inUse {
+            cases.insert(.inUse, at: 0)
         }
         return cases
     }
@@ -103,6 +108,20 @@ struct PotProfileView: View {
                     }
                 }
                 .accessibilityLabel("Status")
+            }
+
+            if pot.status == .available {
+                Section {
+                    Button("Assign to Tree") {
+                        showAssignTree = true
+                    }
+                    .font(FaloTypography.caption)
+                    .foregroundStyle(BonsaiWorldColors.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .listRowBackground(BonsaiWorldColors.surface)
+                    .accessibilityLabel("Assign to Tree")
+                }
             }
 
             photosSection(pot)
@@ -231,6 +250,12 @@ struct PotProfileView: View {
                 onCancel: { isShowingCamera = false }
             )
             .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showAssignTree) {
+            AssignTreeToPotView(potID: potID) {
+                status = .inUse
+            }
+            .environment(library)
         }
     }
 
